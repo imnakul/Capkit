@@ -1,6 +1,15 @@
-import { Geist } from "next/font/google";
+import { Geist, Plus_Jakarta_Sans } from "next/font/google";
 import localFont from "next/font/local";
 
+/** Body copy (`font-sans`). */
+export const jakarta = Plus_Jakarta_Sans({
+  variable: "--font-jakarta",
+  subsets: ["latin"],
+  weight: ["200", "300", "400", "500", "600", "700", "800"],
+  display: "swap",
+});
+
+/** Headings and UI labels (`font-geist`). */
 export const geist = Geist({
   variable: "--font-geist-sans",
   subsets: ["latin"],

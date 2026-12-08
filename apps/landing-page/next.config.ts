@@ -1,7 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // The Framer page was previewed at /v2 before it replaced the home page.
+  async redirects() {
+    return [{ source: "/v2", destination: "/", permanent: false }];
+  },
 };
 
 export default nextConfig;

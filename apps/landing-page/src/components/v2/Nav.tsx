@@ -5,7 +5,7 @@ import { DOWNLOAD_URL, FOCUS_RING, TEXT } from "./typography";
 
 export function Logo(): React.JSX.Element {
   return (
-    <Link href="/v2" aria-label="CapKit home" className={`flex items-center gap-2.5 rounded-md ${FOCUS_RING}`}>
+    <Link href="/" aria-label="CapKit home" className={`flex items-center gap-2.5 rounded-md ${FOCUS_RING}`}>
       <span aria-hidden="true" className="flex size-[22px] items-center justify-center rounded-[6px] bg-v2-accent">
         <span className="size-2 rounded-[2px] bg-v2-on-accent" />
       </span>

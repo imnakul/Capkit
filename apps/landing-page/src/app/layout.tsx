@@ -1,18 +1,16 @@
 import type { Metadata } from "next";
-import { jakarta, jetbrainsMono, caveat } from "@/lib/fonts";
+import { jakarta } from "./fonts";
 import "./globals.css";
 
+const TITLE = "CapKit: Capture. Record. Showcase.";
+const DESCRIPTION =
+  "CapKit is the Capture Kit for Windows 11. Snap anything with one shortcut, mark it up on screen, draw live during calls, record with auto zoom and polish it in Studio. No account, no uploads, no bloat.";
+
 export const metadata: Metadata = {
-  title: "CapKit — Capture, record, and showcase.",
-  description:
-    "A lightweight, always-available screenshot and visual communication utility for Windows. Frozen-screen capture, real annotation, and secure redaction — without opening another app.",
+  title: TITLE,
+  description: DESCRIPTION,
   metadataBase: new URL("https://snaphub.app"),
-  openGraph: {
-    title: "CapKit — Capture, record, and showcase.",
-    description:
-      "The useful tools missing from system snipping, exactly where you need them. Fast while active, nearly invisible while idle.",
-    type: "website",
-  },
+  openGraph: { title: TITLE, description: DESCRIPTION, type: "website" },
 };
 
 export default function RootLayout({
@@ -21,11 +19,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>): React.JSX.Element {
   return (
-    <html
-      lang="en"
-      className={`${jakarta.variable} ${jetbrainsMono.variable} ${caveat.variable} h-full`}
-    >
-      <body className="flex min-h-full flex-col bg-paper text-ink antialiased">
+    <html lang="en" className={`${jakarta.variable} h-full`}>
+      <body className="flex min-h-full flex-col bg-v2-bg text-v2-text antialiased">
         {children}
       </body>
     </html>

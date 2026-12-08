@@ -1,39 +1,9 @@
 @import "tailwindcss";
 
-:root {
-  --ink: #000000;
-  --paper: #ffffff;
-  --panel: #f2f0ec;
-  --muted: #8f8f8f;
-  --muted-on-dark: #7a7a7a;
-  --line-on-dark: #262626;
-  --line-on-light: #d9d6cf;
-  --focus: #ff5a1f;
-  --focus-dim: #7a2c10;
-
-  --radius-pill: 999px;
-  --radius-panel: 20px;
-  --radius-panel-sm: 12px;
-
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
-}
-
 @theme inline {
-  --color-ink: var(--ink);
-  --color-paper: var(--paper);
-  --color-panel: var(--panel);
-  --color-muted: var(--muted);
-  --color-muted-on-dark: var(--muted-on-dark);
-  --color-line-on-dark: var(--line-on-dark);
-  --color-line-on-light: var(--line-on-light);
-  --color-focus: var(--focus);
-  --color-focus-dim: var(--focus-dim);
   --font-sans: var(--font-jakarta);
-  --font-mono: var(--font-jetbrains);
-  --font-hand: var(--font-caveat);
 
-  /* /v2 dark theme (ported from the Framer page). */
+  /* Dark theme ported from the Framer page. */
   --color-v2-bg: #18191d;
   --color-v2-surface: #1f2025;
   --color-v2-raised: #27292f;
@@ -48,7 +18,7 @@
 }
 
 @theme {
-  /* Framer breakpoints for /v2: phone < 810 <= tablet < 1200 <= desktop. */
+  /* Framer breakpoints: phone < 810 <= tablet < 1200 <= desktop. */
   --breakpoint-tablet: 810px;
   --breakpoint-desktop: 1200px;
 }
@@ -68,11 +38,6 @@
   color: var(--token-ATIq2UhXP);
 }
 
-/* Keeps overscroll and the area behind the sticky nav dark on /v2. */
-body:has(.v2-theme) {
-  background: #18191d;
-}
-
 * {
   box-sizing: border-box;
 }
@@ -82,16 +47,9 @@ html {
 }
 
 body {
-  background: var(--paper);
-  color: var(--ink);
   font-family: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-}
-
-::selection {
-  background: var(--focus);
-  color: var(--paper);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -105,85 +63,5 @@ body {
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
-  }
-}
-
-.marching-ants {
-  background-image: repeating-linear-gradient(
-      90deg,
-      var(--focus) 0 6px,
-      transparent 6px 12px
-    ),
-    repeating-linear-gradient(90deg, var(--focus) 0 6px, transparent 6px 12px),
-    repeating-linear-gradient(0deg, var(--focus) 0 6px, transparent 6px 12px),
-    repeating-linear-gradient(0deg, var(--focus) 0 6px, transparent 6px 12px);
-  background-position: 0 0, 0 100%, 0 0, 100% 0;
-  background-size: 12px 1.5px, 12px 1.5px, 1.5px 12px, 1.5px 12px;
-  background-repeat: repeat-x, repeat-x, repeat-y, repeat-y;
-  animation: ants 0.7s linear infinite;
-}
-
-@keyframes ants {
-  to {
-    background-position: 12px 0, -12px 100%, 0 -12px, 100% 12px;
-  }
-}
-
-.bg-grid {
-  background-image: linear-gradient(to right, rgba(255, 255, 255, 0.06) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.06) 1px, transparent 1px);
-  background-size: 28px 28px;
-}
-
-/* Subtle grain for depth on flat dark panels — texture, not gradient/shadow. */
-.bg-noise {
-  position: relative;
-  isolation: isolate;
-}
-
-.bg-noise::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  opacity: 0.05;
-  mix-blend-mode: overlay;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-}
-
-.bg-noise > * {
-  position: relative;
-  z-index: 1;
-}
-
-/* Oversized poster-style numeral watermark behind a section heading. */
-.ghost-numeral {
-  position: absolute;
-  top: 0.5rem;
-  right: 1.5rem;
-  font-family: var(--font-jetbrains), ui-monospace, monospace;
-  font-weight: 600;
-  font-size: clamp(5rem, 11vw, 9rem);
-  line-height: 1;
-  letter-spacing: -0.04em;
-  pointer-events: none;
-  user-select: none;
-  z-index: 0;
-}
-
-.scroll-cue {
-  animation: scroll-cue-bounce 2.2s var(--ease-in-out) infinite;
-}
-
-@keyframes scroll-cue-bounce {
-  0%,
-  100% {
-    transform: translateY(0);
-    opacity: 0.35;
-  }
-  50% {
-    transform: translateY(6px);
-    opacity: 0.9;
   }
 }
