@@ -1,20 +1,27 @@
 # What's new
 
-## Unreleased
+User-facing changes only, grouped by date under Added / Improved / Fixed.
+
+## 0.8.0 — 2026-12-08
+
+### Added
 
 - Stop a recording and open a playable MP4 with mic and system sound.
-- Edit smooth cursor motion and automatic or manual zooms in Studio.
-- Trim, split, join, and import clips, then add crossfades or fades to black.
-- Export MP4 and GIF with fewer media buffers kept in memory.
+- Studio: edit smooth cursor motion and automatic or manual zooms.
+- Studio: trim, split, join, and import clips, then add crossfades or fades to black.
+- Studio: use any image from your computer as the video background. Images you add are shared with Showcase and stay listed for next time.
+- Studio: press Space or click the preview to play and pause.
 - Website: a new, darker home page with live demos of every tool and an accent colour picker you can try.
 - Website: the logo and browser-tab icon follow the accent colour you pick, and links shared on social media show a preview card.
-- Fixed: recorded system sound and microphone audio no longer crackle.
-- Fixed: editing a recording in Studio while it plays no longer turns the preview black, and jumping around a long recording is now instant.
-- Studio: press Space or click the preview to play and pause.
-- Studio: use any image from your computer as the video background. Images you add are shared with Showcase and stay listed for next time.
 
+### Improved
 
-User-facing changes only, grouped by date under Added / Improved / Fixed.
+- Studio exports MP4 and GIF with fewer media buffers kept in memory.
+
+### Fixed
+
+- Recorded system sound and microphone audio no longer crackle.
+- Editing a recording in Studio while it plays no longer turns the preview black, and jumping around a long recording is now instant.
 
 ## 0.7.1 — 2026-11-27
 
