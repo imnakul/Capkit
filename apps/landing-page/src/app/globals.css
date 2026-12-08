@@ -32,6 +32,45 @@
   --font-sans: var(--font-jakarta);
   --font-mono: var(--font-jetbrains);
   --font-hand: var(--font-caveat);
+
+  /* /v2 dark theme (ported from the Framer page). */
+  --color-v2-bg: #18191d;
+  --color-v2-surface: #1f2025;
+  --color-v2-raised: #27292f;
+  --color-v2-line: rgba(255, 255, 255, 0.08);
+  --color-v2-text: #f2f2f3;
+  --color-v2-muted: #8b909a;
+  --color-v2-dim: #6b707a;
+  --color-v2-heading-muted: #71767f;
+  --color-v2-accent: var(--token-e8nrHowCo);
+  --color-v2-on-accent: var(--token-ATIq2UhXP);
+  --font-geist: var(--font-geist-sans);
+}
+
+@theme {
+  /* Framer breakpoints for /v2: phone < 810 <= tablet < 1200 <= desktop. */
+  --breakpoint-tablet: 810px;
+  --breakpoint-desktop: 1200px;
+}
+
+/*
+ * Accent tokens keep the Framer token names because the ported demo components and the
+ * Personalise picker read and override them at runtime (`* { --token-…: … !important }`).
+ */
+.v2-theme {
+  --token-e8nrHowCo: #e2774f;
+  --token-ATIq2UhXP: #1a0d07;
+  font-feature-settings: "cv03", "cv04", "cv09", "cv11";
+}
+
+.v2-theme ::selection {
+  background: var(--token-e8nrHowCo);
+  color: var(--token-ATIq2UhXP);
+}
+
+/* Keeps overscroll and the area behind the sticky nav dark on /v2. */
+body:has(.v2-theme) {
+  background: #18191d;
 }
 
 * {

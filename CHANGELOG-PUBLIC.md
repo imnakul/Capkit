@@ -6,6 +6,7 @@
 - Edit smooth cursor motion and automatic or manual zooms in Studio.
 - Trim, split, join, and import clips, then add crossfades or fades to black.
 - Export MP4 and GIF with fewer media buffers kept in memory.
+- Website: a new, darker CapKit page at /v2 with live demos of every tool and an accent colour picker you can try.
 
 
 User-facing changes only, grouped by date under Added / Improved / Fixed.
