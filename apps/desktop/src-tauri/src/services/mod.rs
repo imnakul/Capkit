@@ -5,4 +5,5 @@ pub mod notes;
 pub mod paths;
 pub mod recording;
 pub mod scrolling;
+pub mod studio;
 pub mod updates;

@@ -166,6 +166,8 @@ export type VideoSources = {
   readonly cursor: { readonly x: number; readonly y: number } | null;
   /** 0 to 1, ramping down after a click for the highlight ring. */
   readonly clickPulse: number;
+  readonly clickPoint?: { readonly x: number; readonly y: number } | null;
+  readonly zoom?: { readonly scale: number; readonly cx: number; readonly cy: number };
   /** Key and click labels visible at this frame. */
   readonly keystrokes: readonly KeystrokeChip[];
 };

@@ -62,6 +62,13 @@ describe("keyframe generation", () => {
     expect(zoomed?.time).toBeCloseTo(5 - defaultZoomOptions.leadSeconds, 5);
   });
 
+  it("eases into a click in the first 100 milliseconds", () => {
+    const keyframes = generateZoomKeyframes(clusterClicks([press(0.1, 500, 400)]), source);
+    expect(zoomAt(keyframes, 0).scale).toBe(1);
+    expect(zoomAt(keyframes, 1 / 60).scale).toBeGreaterThan(1);
+    expect(zoomAt(keyframes, 1 / 60).scale).toBeLessThan(1.05);
+  });
+
   it("holds the zoom and pans between clicks that are close together", () => {
     const clusters = clusterClicks([press(2, 300, 300), press(3, 1500, 800)]);
     const keyframes = generateZoomKeyframes(clusters, source);

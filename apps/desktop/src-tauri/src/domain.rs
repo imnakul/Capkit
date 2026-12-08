@@ -447,13 +447,12 @@ pub struct RecordingSourceDto {
 
 /// What the user asked to record.
 ///
-/// Every mode resolves to one display plus a crop rectangle: the sink writer
-/// cannot change input media type mid-stream, so a per-window capture would
-/// break the moment the window is resized.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordingRequestDto {
     pub display_id: String,
+    #[serde(default)]
+    pub window_id: Option<u32>,
     /// Physical-pixel crop within the display, or `None` for the whole display.
     pub region: Option<Rect>,
     pub fps: u32,
@@ -477,6 +476,7 @@ pub struct RecordingRequestDto {
 #[serde(rename_all = "camelCase")]
 pub struct RecordingStatsDto {
     pub paused: bool,
+    pub ended: bool,
     pub elapsed_seconds: f64,
     pub encoded_frames: u64,
     pub dropped_frames: u64,
@@ -487,6 +487,7 @@ pub struct RecordingStatsDto {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordingArtifactsDto {
+    pub embedded_audio: bool,
     pub id: String,
     pub directory: String,
     pub video_path: String,
@@ -494,6 +495,7 @@ pub struct RecordingArtifactsDto {
     pub system_audio_path: Option<String>,
     pub microphone_path: Option<String>,
     pub camera_path: Option<String>,
+    pub camera_offset_seconds: f64,
     /// The hardware pointer is drawn into the video frames, so the editor
     /// should not draw a second one from the cursor track.
     #[serde(default)]
@@ -584,6 +586,7 @@ mod request_tests {
     #[test]
     fn camera_path_serializes_in_camel_case() {
         let value = serde_json::to_value(super::RecordingArtifactsDto {
+            embedded_audio: false,
             id: "rec-1".into(),
             directory: "dir".into(),
             video_path: "video.mp4".into(),
@@ -591,6 +594,7 @@ mod request_tests {
             system_audio_path: None,
             microphone_path: None,
             camera_path: Some("camera.mp4".into()),
+            camera_offset_seconds: 0.0,
             cursor_in_video: true,
             width: 1920,
             height: 1080,

@@ -185,18 +185,21 @@ export function MotionPanel({
     <div className="space-y-2.5">
       {hasCursorTrack ? null : (
         <p className="rounded-md border border-dashed border-content/10 px-2.5 py-2 text-[12px] leading-5 text-content/60">
-          This recording has no cursor track, so smoothing and zoom on click are unavailable. Recordings made from now on always include one.
+          This clip has no cursor track. You can still add zooms manually.
         </p>
       )}
 
       <div className={hasCursorTrack ? "space-y-2.5" : "pointer-events-none space-y-2.5 opacity-40"}>
         <CollapsibleSection defaultOpen icon={SelectPointer} title="Cursor">
-          <Toggle checked={scene.cursor.show} label="Show cursor" onChange={(value) => onPatchCursor({ show: value })} />
           {cursorInVideo ? (
-            <p className="text-[12px] leading-5 text-content/55">
-              The pointer is already in this video. Turning this on draws a smoothed one on top.
-            </p>
+            <p className="text-[12px] leading-5 text-content/55">The system cursor is part of this video.</p>
           ) : null}
+          <fieldset className="min-w-0 space-y-2 border-0 p-0 disabled:opacity-50" disabled={cursorInVideo || !hasCursorTrack}>
+          <Toggle checked={scene.cursor.show && !cursorInVideo} disabled={cursorInVideo || !hasCursorTrack} label="Show cursor" onChange={(value) => onPatchCursor({ show: value })} />
+          <div className="flex gap-1.5">
+            <Chip active={scene.cursor.smoothing === 25} label="Natural cursor motion" onClick={() => onPatchCursor({ smoothing: 25 })}>Natural</Chip>
+            <Chip active={scene.cursor.smoothing === 65} label="Smooth cursor motion" onClick={() => onPatchCursor({ smoothing: 65 })}>Smooth</Chip>
+          </div>
           <Slider
             hint="Higher removes more jitter"
             label="Smoothing"
@@ -208,6 +211,7 @@ export function MotionPanel({
           />
           <Slider label="Size" max={220} min={60} suffix="%" value={scene.cursor.size} onChange={(value) => onPatchCursor({ size: value })} />
           <Toggle checked={scene.cursor.clickHighlight} label="Ring on click" onChange={(value) => onPatchCursor({ clickHighlight: value })} />
+          </fieldset>
         </CollapsibleSection>
 
         <CollapsibleSection defaultOpen icon={Sparkles} title="Zoom on click">

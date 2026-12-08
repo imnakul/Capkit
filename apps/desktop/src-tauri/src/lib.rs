@@ -2038,11 +2038,154 @@ fn set_recording_paused(
     paused: bool,
 ) -> Result<bool, SnaphubError> {
     let settled = service.set_paused(paused)?;
+    service.pause_notification_changed(settled);
     let _ = app.emit(
         "snaphub://recording-paused",
         serde_json::json!({ "paused": settled }),
     );
     Ok(settled)
+}
+
+fn ensure_studio(window: &tauri::WebviewWindow) -> Result<(), SnaphubError> {
+    if window.label() == "dashboard" {
+        Ok(())
+    } else {
+        Err(SnaphubError::Export(
+            "Open Studio from the dashboard".into(),
+        ))
+    }
+}
+
+#[tauri::command]
+fn begin_studio_export(
+    window: tauri::WebviewWindow,
+    service: tauri::State<'_, services::studio::StudioExport>,
+    destination: PathBuf,
+    sources: Vec<PathBuf>,
+) -> Result<String, SnaphubError> {
+    ensure_studio(&window)?;
+    if let Ok(existing) = destination.canonicalize()
+        && sources
+            .iter()
+            .filter_map(|source| source.canonicalize().ok())
+            .any(|source| source == existing)
+    {
+        return Err(SnaphubError::Export(
+            "Choose a different file to keep the source clip intact".into(),
+        ));
+    }
+    service.begin(destination)
+}
+
+#[tauri::command]
+fn write_studio_export(
+    window: tauri::WebviewWindow,
+    service: tauri::State<'_, services::studio::StudioExport>,
+    request: tauri::ipc::Request,
+) -> Result<(), SnaphubError> {
+    ensure_studio(&window)?;
+    let id = request
+        .headers()
+        .get("x-capkit-export")
+        .and_then(|value| value.to_str().ok());
+    let position = request
+        .headers()
+        .get("x-capkit-position")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse().ok());
+    match (id, position, request.body()) {
+        (Some(id), Some(position), tauri::ipc::InvokeBody::Raw(bytes)) => {
+            service.write(id, position, bytes)
+        }
+        _ => Err(SnaphubError::Export("Invalid Studio export chunk".into())),
+    }
+}
+
+#[tauri::command]
+fn studio_export_size(
+    window: tauri::WebviewWindow,
+    service: tauri::State<'_, services::studio::StudioExport>,
+    id: String,
+) -> Result<u64, SnaphubError> {
+    ensure_studio(&window)?;
+    service.size(&id)
+}
+
+#[tauri::command]
+fn restart_studio_export(
+    window: tauri::WebviewWindow,
+    service: tauri::State<'_, services::studio::StudioExport>,
+    id: String,
+) -> Result<(), SnaphubError> {
+    ensure_studio(&window)?;
+    service.restart(&id)
+}
+
+#[tauri::command]
+async fn finish_studio_export(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+    #[cfg(target_os = "windows")] mut audio: Option<platform::windows_recorder::mux::AudioPlan>,
+) -> Result<u64, SnaphubError> {
+    ensure_studio(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<services::studio::StudioExport>()
+            .finish(&id, |path, cancelled| {
+                #[cfg(target_os = "windows")]
+                if let Some(mut plan) = audio.take() {
+                    app.state::<RecordingService>()
+                        .validate_studio_audio(&mut plan)?;
+                    platform::windows_recorder::mux::mux_audio_in_place(
+                        path,
+                        plan,
+                        Some(cancelled),
+                    )?;
+                }
+                Ok(())
+            })
+    })
+    .await
+    .map_err(SnaphubError::encode)?
+}
+
+#[tauri::command]
+async fn import_studio_video(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    path: PathBuf,
+) -> Result<RecordingArtifactsDto, SnaphubError> {
+    ensure_studio(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "windows")]
+        {
+            let artifacts = app.state::<RecordingService>().import_studio_video(&path)?;
+            let _ = app
+                .asset_protocol_scope()
+                .allow_directory(&artifacts.directory, false);
+            Ok(artifacts)
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = (app, path);
+            Err(SnaphubError::Record(
+                "Import is only available on Windows".into(),
+            ))
+        }
+    })
+    .await
+    .map_err(SnaphubError::record)?
+}
+
+#[tauri::command]
+fn cancel_studio_export(
+    window: tauri::WebviewWindow,
+    service: tauri::State<'_, services::studio::StudioExport>,
+    id: String,
+) -> Result<(), SnaphubError> {
+    ensure_studio(&window)?;
+    service.cancel(&id);
+    Ok(())
 }
 
 /// Starts the camera sidecar for the recording in flight.
@@ -2437,12 +2580,21 @@ fn close_camera(app: AppHandle) -> Result<(), SnaphubError> {
 
 #[tauri::command]
 async fn recording_status(app: AppHandle) -> Result<Option<RecordingStatsDto>, SnaphubError> {
-    // `stats()` stats the output file on disk; kept off the main thread so a
-    // once-a-second poll from the dock can never contribute to UI jank.
-    tauri::async_runtime::spawn_blocking(move || app.state::<RecordingService>().stats())
-        .await
-        .map_err(|error| SnaphubError::Record(format!("Recording worker failed: {error}")))
-        .and_then(|result| result)
+    tauri::async_runtime::spawn_blocking(move || {
+        let service = app.state::<RecordingService>();
+        let stats = service.stats()?;
+        if let Some(stats) = stats
+            && service.pause_notification_changed(stats.paused)
+        {
+            let _ = app.emit(
+                "snaphub://recording-paused",
+                serde_json::json!({ "paused": stats.paused }),
+            );
+        }
+        Ok(stats)
+    })
+    .await
+    .map_err(SnaphubError::record)?
 }
 
 /// Hides a window from screen capture so the recorder's own chrome never lands
@@ -2967,6 +3119,7 @@ pub fn run() {
         )
         .manage(CaptureService::new(backend))
         .manage(recording_service())
+        .manage(services::studio::StudioExport::default())
         .manage(ShortcutConfiguration(Mutex::new(shortcuts)))
         .manage(PinnedCaptureRegistry(Mutex::new(HashMap::new())))
         .manage(RecordRegionRegistry(Mutex::new(None)))
@@ -3042,6 +3195,13 @@ pub fn run() {
             recording_supported,
             list_recording_sources,
             list_audio_devices,
+            import_studio_video,
+            begin_studio_export,
+            write_studio_export,
+            studio_export_size,
+            restart_studio_export,
+            finish_studio_export,
+            cancel_studio_export,
             start_recording,
             stop_recording,
             cancel_recording,

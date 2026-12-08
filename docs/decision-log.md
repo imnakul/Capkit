@@ -1,5 +1,12 @@
 # Decision Log
 
+## 2026-12-08 - Editable cursor and a single-track Studio timeline
+
+- **Confirmed:** Editable cursor is the default. A raw MP4 opens with mixed system and mic audio. Studio preview and export render the editable pointer; System cursor mode includes the Windows pointer in the raw file.
+- **Confirmed:** Studio uses a single clip lane, editable zoom blocks, and basic fades. The existing Tauri, WebView2, and Media Foundation stack supplies the capture and export capabilities.
+- **Provisional:** Packaged Windows playback, GPU behavior, and long-session memory measurements remain release verification. See [the recorder and Studio spec](specs/recording-and-studio.md).
+
+
 ## 2026-10-29 - OCR, colour picking, and redaction suggestions leave Think Later
 
 - **Confirmed:** OCR uses the built-in Windows engine (`Windows.Media.Ocr`) through the existing `windows` crate: offline, no model download, 0 MB added, languages from the user's installed language packs. Copy text and Find sensitive text are hidden where it is unavailable.

@@ -1,3 +1,6 @@
+use std::fs::{self, File};
+use std::io::{BufWriter, Write, copy};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -12,8 +15,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IDC_NO, IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, IDC_WAIT, LoadCursorW,
 };
 
-use crate::domain::{CursorEventDto, CursorShapeSpanDto, CursorTrackDto, KeyEventDto, Rect};
+use crate::domain::{CursorEventDto, CursorShapeSpanDto, KeyEventDto, Rect};
 use crate::error::SnaphubError;
+
+use super::{PointerGeometry, clock::RecordingClock};
 
 /// Sampling rate. Fine enough to reconstruct motion and catch any real click,
 /// and cheap enough to disappear into the noise floor: each tick is two reads
@@ -184,6 +189,101 @@ struct Samples {
     keys: Vec<KeyEventDto>,
 }
 
+const BATCH: usize = 256;
+const TRACK_FIELDS: [&str; 6] = ["times", "xs", "ys", "events", "shapes", "keys"];
+
+/// Each array in the v1 file is spooled independently to keep its existing
+/// format without retaining the samples or a serialized copy in memory.
+struct CursorSpool {
+    directory: PathBuf,
+    writers: Vec<BufWriter<File>>,
+    nonempty: [bool; 6],
+}
+
+impl CursorSpool {
+    fn new(directory: PathBuf) -> Result<Self, SnaphubError> {
+        fs::create_dir(&directory).map_err(SnaphubError::record)?;
+        let mut spool = Self {
+            directory,
+            writers: Vec::new(),
+            nonempty: [false; 6],
+        };
+        for name in TRACK_FIELDS {
+            let file =
+                File::create_new(spool.directory.join(name)).map_err(SnaphubError::record)?;
+            spool.writers.push(BufWriter::with_capacity(8192, file));
+        }
+        Ok(spool)
+    }
+
+    fn append<T: serde::Serialize>(
+        &mut self,
+        field: usize,
+        values: &mut Vec<T>,
+    ) -> Result<(), SnaphubError> {
+        let writer = &mut self.writers[field];
+        for value in values.drain(..) {
+            if self.nonempty[field] {
+                writer.write_all(b",").map_err(SnaphubError::record)?;
+            }
+            serde_json::to_writer(&mut *writer, &value).map_err(SnaphubError::record)?;
+            self.nonempty[field] = true;
+        }
+        Ok(())
+    }
+
+    fn write(&mut self, samples: &mut Samples) -> Result<(), SnaphubError> {
+        self.append(0, &mut samples.times)?;
+        self.append(1, &mut samples.xs)?;
+        self.append(2, &mut samples.ys)?;
+        self.append(3, &mut samples.events)?;
+        self.append(4, &mut samples.shapes)?;
+        self.append(5, &mut samples.keys)
+    }
+
+    fn finish(
+        mut self,
+        destination: &Path,
+        bounds: Rect,
+        scale: f64,
+        keys: bool,
+    ) -> Result<(), SnaphubError> {
+        let temporary = self.directory.join("complete.json");
+        for writer in &mut self.writers {
+            writer.flush().map_err(SnaphubError::record)?;
+        }
+        self.writers.clear();
+        let mut final_file =
+            BufWriter::new(File::create_new(&temporary).map_err(SnaphubError::record)?);
+        write!(
+            &mut final_file,
+            r#"{{"version":1,"keysRecorded":{keys},"scaleFactor":{scale},"displayBounds":"#
+        )
+        .map_err(SnaphubError::record)?;
+        serde_json::to_writer(&mut final_file, &bounds).map_err(SnaphubError::record)?;
+        for field in TRACK_FIELDS {
+            write!(&mut final_file, r#","{field}":["#).map_err(SnaphubError::record)?;
+            copy(
+                &mut File::open(self.directory.join(field)).map_err(SnaphubError::record)?,
+                &mut final_file,
+            )
+            .map_err(SnaphubError::record)?;
+            final_file.write_all(b"]").map_err(SnaphubError::record)?;
+        }
+        final_file.write_all(b"}").map_err(SnaphubError::record)?;
+        final_file.flush().map_err(SnaphubError::record)?;
+        drop(final_file);
+        fs::rename(&temporary, destination).map_err(SnaphubError::record)
+    }
+}
+
+impl Drop for CursorSpool {
+    fn drop(&mut self) {
+        self.writers.clear();
+        let _ = fs::remove_dir_all(&self.directory);
+    }
+}
+
 /// Records where the cursor went and what it clicked, alongside the video.
 ///
 /// This data cannot be reconstructed after the fact, which is why it is
@@ -192,8 +292,7 @@ struct Samples {
 /// a smoothed one later.
 pub struct PointerSampler {
     running: Arc<AtomicBool>,
-    samples: Arc<Mutex<Samples>>,
-    handle: Option<JoinHandle<()>>,
+    handle: Option<JoinHandle<Result<CursorSpool, SnaphubError>>>,
     display_bounds: Rect,
     scale_factor: f64,
     keys_recorded: bool,
@@ -282,19 +381,23 @@ fn poll_key_presses(keys: &[PolledKey], held: &mut [bool], time: f64) -> Vec<Key
 impl PointerSampler {
     /// `capture_keys` is the user's opt-in. When it is off no key state is ever
     /// read, so a recording without the overlay carries no keyboard data at all.
-    pub fn start(display_bounds: Rect, scale_factor: f64, capture_keys: bool) -> Self {
+    pub(super) fn start(
+        display_bounds: Rect,
+        scale_factor: f64,
+        capture_keys: bool,
+        clock: Arc<RecordingClock>,
+        geometry: Arc<Mutex<PointerGeometry>>,
+        directory: &Path,
+    ) -> Self {
         let running = Arc::new(AtomicBool::new(true));
-        let samples = Arc::new(Mutex::new(Samples::default()));
-
         let thread_running = Arc::clone(&running);
-        let thread_samples = Arc::clone(&samples);
-        let origin_x = display_bounds.x;
-        let origin_y = display_bounds.y;
+        let spool_path = directory.join(".cursor");
 
         let handle = thread::spawn(move || {
+            let mut spool = CursorSpool::new(spool_path)?;
+            let mut buffer = Samples::default();
             let known = standard_shapes();
             let interval = Duration::from_nanos(1_000_000_000 / SAMPLE_HZ);
-            let started = std::time::Instant::now();
             let mut pressed = [false; BUTTONS.len()];
             let mut last_shape = "";
             let keys = if capture_keys {
@@ -304,56 +407,78 @@ impl PointerSampler {
             };
             let mut keys_held = vec![false; keys.len()];
             let mut tick: u64 = 0;
+            let mut was_active = false;
+            let mut position = PointerGeometry {
+                origin: (display_bounds.x, display_bounds.y),
+                offset: (0.0, 0.0),
+                scale: (1.0, 1.0),
+            };
 
             while thread_running.load(Ordering::Relaxed) {
-                let elapsed = started.elapsed().as_secs_f64();
-                if capture_keys && tick.is_multiple_of(KEY_POLL_EVERY) {
-                    let pressed_now = poll_key_presses(&keys, &mut keys_held, elapsed);
-                    if !pressed_now.is_empty()
-                        && let Ok(mut buffer) = thread_samples.lock()
-                    {
-                        buffer.keys.extend(pressed_now);
+                let Some(elapsed) = clock.active_time() else {
+                    was_active = false;
+                    thread::sleep(interval);
+                    continue;
+                };
+                let elapsed = elapsed.as_secs_f64();
+                if !was_active {
+                    pressed = BUTTONS.map(|(vk, _)| button_down(vk));
+                    if capture_keys {
+                        let _ = poll_key_presses(&keys, &mut keys_held, elapsed);
                     }
+                    was_active = true;
+                }
+                if capture_keys && tick.is_multiple_of(KEY_POLL_EVERY) {
+                    buffer
+                        .keys
+                        .extend(poll_key_presses(&keys, &mut keys_held, elapsed));
                 }
                 tick = tick.wrapping_add(1);
                 if let Some(point) = cursor_position() {
-                    let x = (f64::from(point.x) - origin_x) as f32;
-                    let y = (f64::from(point.y) - origin_y) as f32;
+                    if let Ok(value) = geometry.try_lock() {
+                        position = *value;
+                    }
+                    let x = ((f64::from(point.x) - position.origin.0) * position.scale.0
+                        + position.offset.0) as f32;
+                    let y = ((f64::from(point.y) - position.origin.1) * position.scale.1
+                        + position.offset.1) as f32;
                     let shape = current_shape(&known);
 
-                    if let Ok(mut buffer) = thread_samples.lock() {
-                        buffer.times.push(elapsed);
-                        buffer.xs.push(x);
-                        buffer.ys.push(y);
-                        if shape != last_shape {
-                            buffer.shapes.push(CursorShapeSpanDto {
+                    buffer.times.push(elapsed);
+                    buffer.xs.push(x);
+                    buffer.ys.push(y);
+                    if shape != last_shape {
+                        buffer.shapes.push(CursorShapeSpanDto {
+                            time: elapsed,
+                            shape,
+                        });
+                        last_shape = shape;
+                    }
+                    for (index, (vk, name)) in BUTTONS.iter().enumerate() {
+                        let down = button_down(*vk);
+                        if down != pressed[index] {
+                            pressed[index] = down;
+                            buffer.events.push(CursorEventDto {
                                 time: elapsed,
-                                shape,
+                                kind: if down { "down" } else { "up" },
+                                button: name,
+                                x,
+                                y,
                             });
-                            last_shape = shape;
-                        }
-                        for (index, (vk, name)) in BUTTONS.iter().enumerate() {
-                            let down = button_down(*vk);
-                            if down != pressed[index] {
-                                pressed[index] = down;
-                                buffer.events.push(CursorEventDto {
-                                    time: elapsed,
-                                    kind: if down { "down" } else { "up" },
-                                    button: name,
-                                    x,
-                                    y,
-                                });
-                            }
                         }
                     }
                 }
+                if buffer.times.len() + buffer.keys.len() >= BATCH {
+                    spool.write(&mut buffer)?;
+                }
                 thread::sleep(interval);
             }
+            spool.write(&mut buffer)?;
+            Ok(spool)
         });
 
         Self {
             running,
-            samples,
             handle: Some(handle),
             display_bounds,
             scale_factor,
@@ -361,29 +486,21 @@ impl PointerSampler {
         }
     }
 
-    /// Stops sampling and returns the track. Everything is written once, here,
-    /// so nothing touches the filesystem on the sampling path.
-    pub fn finish(mut self) -> Result<CursorTrackDto, SnaphubError> {
+    pub fn finish(mut self, path: &Path) -> Result<(), SnaphubError> {
         self.running.store(false, Ordering::Relaxed);
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
-        }
-        let samples = self
-            .samples
-            .lock()
-            .map_err(|_| SnaphubError::Record("Cursor samples were poisoned".into()))?;
-        Ok(CursorTrackDto {
-            version: 1,
-            times: samples.times.clone(),
-            xs: samples.xs.clone(),
-            ys: samples.ys.clone(),
-            events: samples.events.clone(),
-            shapes: samples.shapes.clone(),
-            keys_recorded: self.keys_recorded,
-            keys: samples.keys.clone(),
-            display_bounds: self.display_bounds,
-            scale_factor: self.scale_factor,
-        })
+        let handle = self
+            .handle
+            .take()
+            .ok_or_else(|| SnaphubError::Record("Cursor track is closed".into()))?;
+        let spool = handle
+            .join()
+            .map_err(|_| SnaphubError::Record("Cursor sampler stopped unexpectedly".into()))??;
+        spool.finish(
+            path,
+            self.display_bounds,
+            self.scale_factor,
+            self.keys_recorded,
+        )
     }
 }
 

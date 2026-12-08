@@ -1,4 +1,5 @@
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
 import {
   audioDeviceSchema,
   recordingArtifactsSchema,
@@ -248,4 +249,11 @@ export async function revealRecording(path: string): Promise<void> {
 /** Renderable URL for a recorded artefact. */
 export function recordingSrc(path: string): string {
   return isTauri() ? convertFileSrc(path) : path;
+}
+
+
+export async function pickStudioVideo(): Promise<RecordingArtifacts | null> {
+  const path = await open({ multiple: false, directory: false, filters: [{ name: "MP4 video", extensions: ["mp4"] }] });
+  if (path === null) return null;
+  return recordingArtifactsSchema.parse(await invoke("import_studio_video", { path }));
 }

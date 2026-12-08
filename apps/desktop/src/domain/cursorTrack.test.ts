@@ -113,6 +113,17 @@ describe("smoothing", () => {
     expect(resampled.at(-1)?.x).toBeCloseTo(100, 0);
   });
 
+  it("preserves a dwell followed by travel in a straight line", () => {
+    const points = Array.from({ length: 101 }, (_, index) => ({
+      t: index / 100,
+      x: Math.max(0, index - 50) * 2,
+      y: 0,
+    }));
+    const path = smoothCursorPath(points, { fps: 60 });
+    expect(cursorAt(path, 0.25)?.x).toBeLessThan(0.1);
+    expect(cursorAt(path, 0.75)?.x).toBeCloseTo(50, 0);
+  });
+
   it("runs the whole pipeline without inventing a path across a jump", () => {
     const points: CursorPoint[] = [
       ...line(10, 4),
@@ -123,6 +134,8 @@ describe("smoothing", () => {
     // Nothing should land in the empty middle of the screen.
     const strays = smoothed.filter((point) => point.x > 200 && point.x < 1400);
     expect(strays).toHaveLength(0);
+    expect(cursorAt(smoothed, 0.3)?.x).toBeLessThan(200);
+    expect(cursorAt(smoothed, 0.5)?.x).toBe(1600);
   });
 });
 

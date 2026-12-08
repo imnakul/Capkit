@@ -127,7 +127,7 @@ describe("StudioView", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Background" }));
     await waitFor(
       () => {
-        expect(window.localStorage.getItem("capkit.studio.scene.v1")).toContain("rec-1");
+        expect(window.localStorage.getItem("capkit.studio.project.v1.rec-1")).toContain("rec-1");
       },
       { timeout: 3000 },
     );

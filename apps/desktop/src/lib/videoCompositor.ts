@@ -5,6 +5,30 @@ import { zoomAt, type ZoomKeyframe } from "../domain/zoomKeyframes";
 
 type Canvas2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
+export function videoBounds(scene: VideoScene, mediaSize: Size, stage: Size): {
+  x: number; y: number; width: number; height: number;
+} {
+  const padding = scene.scene.backgroundEnabled
+    ? {
+        top: scene.scene.paddingTop,
+        right: scene.scene.paddingRight,
+        bottom: scene.scene.paddingBottom,
+        left: scene.scene.paddingLeft,
+      }
+    : { top: 0, right: 0, bottom: 0, left: 0 };
+
+  const bounds: Size = {
+    width: Math.max(2, stage.width - padding.left - padding.right),
+    height: Math.max(2, stage.height - padding.top - padding.bottom),
+  };
+  const fit = containScale(mediaSize, bounds);
+  const width = Math.round(mediaSize.width * fit);
+  const height = Math.round(mediaSize.height * fit);
+  const x = padding.left + Math.round((bounds.width - width) / 2);
+  const y = padding.top + Math.round((bounds.height - height) / 2);
+  return { x, y, width, height };
+}
+
 /**
  * Paints one composed frame.
  *
@@ -34,24 +58,7 @@ export function paintFrame(
     paintEffects(context, scene.scene.effects, stage);
   }
 
-  const padding = scene.scene.backgroundEnabled
-    ? {
-        top: scene.scene.paddingTop,
-        right: scene.scene.paddingRight,
-        bottom: scene.scene.paddingBottom,
-        left: scene.scene.paddingLeft,
-      }
-    : { top: 0, right: 0, bottom: 0, left: 0 };
-
-  const bounds: Size = {
-    width: Math.max(2, stage.width - padding.left - padding.right),
-    height: Math.max(2, stage.height - padding.top - padding.bottom),
-  };
-  const fit = containScale(sources.mediaSize, bounds);
-  const width = Math.round(sources.mediaSize.width * fit);
-  const height = Math.round(sources.mediaSize.height * fit);
-  const x = padding.left + Math.round((bounds.width - width) / 2);
-  const y = padding.top + Math.round((bounds.height - height) / 2);
+  const { x, y, width, height } = videoBounds(scene, sources.mediaSize, stage);
   const radius = Math.max(0, scene.scene.cornerRadius);
 
   // Shadow is painted as its own rounded rect, because a shadow set while
@@ -73,7 +80,7 @@ export function paintFrame(
   roundedRect(context, x, y, width, height, radius);
   context.clip();
 
-  const zoom = scene.zoom.enabled ? zoomAt(keyframes, time) : { scale: 1, cx: 0.5, cy: 0.5 };
+  const zoom = sources.zoom ?? (scene.zoom.enabled ? zoomAt(keyframes, time) : { scale: 1, cx: 0.5, cy: 0.5 });
   if (sources.media !== null) {
     // Zooming means drawing a larger image and letting the clip crop it, with
     // the focal point held under the same place on screen.

@@ -56,7 +56,7 @@ windows = { version = "0.62.2", features = [
   "Graphics_Capture", "Graphics_DirectX_Direct3D11",
   "Win32_System_WinRT", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture",
   "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi",
-  "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi",
+  "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm",
   # Encoding through the OS sink writer, and WASAPI for system/microphone audio.
   "Win32_Media_MediaFoundation", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints",
   "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Devices_FunctionDiscovery",

@@ -1,5 +1,13 @@
 # What's new
 
+## Unreleased
+
+- Stop a recording and open a playable MP4 with mic and system sound.
+- Edit smooth cursor motion and automatic or manual zooms in Studio.
+- Trim, split, join, and import clips, then add crossfades or fades to black.
+- Export MP4 and GIF with fewer media buffers kept in memory.
+
+
 User-facing changes only, grouped by date under Added / Improved / Fixed.
 
 ## 0.7.1 — 2026-11-27

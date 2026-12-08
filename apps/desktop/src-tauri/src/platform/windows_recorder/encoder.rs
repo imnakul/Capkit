@@ -5,11 +5,11 @@ use windows::Win32::Media::MediaFoundation::{
     IMF2DBuffer, IMFDXGIDeviceManager, IMFMediaType, IMFSinkWriter, MF_MT_AVG_BITRATE,
     MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE,
     MF_MT_MPEG2_PROFILE, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE,
-    MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MF_SINK_WRITER_D3D_MANAGER,
-    MF_SINK_WRITER_DISABLE_THROTTLING, MF_VERSION, MFCreateAttributes, MFCreateDXGIDeviceManager,
-    MFCreateDXGISurfaceBuffer, MFCreateMediaType, MFCreateSample, MFCreateSinkWriterFromURL,
-    MFMediaType_Video, MFSTARTUP_LITE, MFStartup, MFVideoFormat_ARGB32, MFVideoFormat_H264,
-    MFVideoInterlace_Progressive, eAVEncH264VProfile_High,
+    MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MF_SINK_WRITER_D3D_MANAGER, MF_VERSION,
+    MFCreateAttributes, MFCreateDXGIDeviceManager, MFCreateDXGISurfaceBuffer, MFCreateMediaType,
+    MFCreateSample, MFCreateSinkWriterFromURL, MFMediaType_Video, MFSTARTUP_LITE, MFStartup,
+    MFVideoFormat_ARGB32, MFVideoFormat_H264, MFVideoInterlace_Progressive,
+    eAVEncH264VProfile_High,
 };
 use windows::core::{HSTRING, Interface};
 
@@ -108,9 +108,6 @@ impl VideoEncoder {
         unsafe {
             attributes
                 .SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1)
-                .map_err(SnaphubError::encode)?;
-            attributes
-                .SetUINT32(&MF_SINK_WRITER_DISABLE_THROTTLING, 1)
                 .map_err(SnaphubError::encode)?;
             attributes
                 .SetUnknown(&MF_SINK_WRITER_D3D_MANAGER, &manager)
