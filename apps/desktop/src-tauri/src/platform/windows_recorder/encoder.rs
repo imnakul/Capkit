@@ -2,16 +2,17 @@ use std::path::Path;
 
 use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11Texture2D};
 use windows::Win32::Media::MediaFoundation::{
-    IMF2DBuffer, IMFDXGIDeviceManager, IMFMediaType, IMFSinkWriter, MF_MT_AVG_BITRATE,
-    MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE,
-    MF_MT_MPEG2_PROFILE, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE,
-    MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MF_SINK_WRITER_D3D_MANAGER, MF_VERSION,
+    CODECAPI_AVEncMPVGOPSize, ICodecAPI, IMF2DBuffer, IMFDXGIDeviceManager, IMFMediaType,
+    IMFSinkWriter, MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE,
+    MF_MT_MAJOR_TYPE, MF_MT_MAX_KEYFRAME_SPACING, MF_MT_MPEG2_PROFILE, MF_MT_PIXEL_ASPECT_RATIO,
+    MF_MT_SUBTYPE, MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MF_SINK_WRITER_D3D_MANAGER, MF_VERSION,
     MFCreateAttributes, MFCreateDXGIDeviceManager, MFCreateDXGISurfaceBuffer, MFCreateMediaType,
     MFCreateSample, MFCreateSinkWriterFromURL, MFMediaType_Video, MFSTARTUP_LITE, MFStartup,
     MFVideoFormat_ARGB32, MFVideoFormat_H264, MFVideoInterlace_Progressive,
     eAVEncH264VProfile_High,
 };
-use windows::core::{HSTRING, Interface};
+use windows::Win32::System::Variant::{VARIANT, VARIANT_0, VARIANT_0_0, VARIANT_0_0_0, VT_UI4};
+use windows::core::{GUID, HSTRING, Interface};
 
 use crate::error::SnaphubError;
 
@@ -41,6 +42,50 @@ fn target_bitrate_for_fps(width: u32, height: u32, fps: u32) -> u32 {
 pub(crate) fn max_fps_for(width: u32, height: u32) -> u32 {
     let blocks = width.div_ceil(16) as u64 * height.div_ceil(16) as u64;
     (2_073_600 / blocks.max(1)) as u32
+}
+
+/// Seconds between forced keyframes.
+///
+/// Left to themselves the OS encoders emit one keyframe at frame 0 and none
+/// after, so every seek, in Studio or any player, decodes from the start of the
+/// file: a two-minute recording took seconds per seek and the Studio preview
+/// went black while it chased the playhead. Two seconds is the usual
+/// editing-friendly GOP and costs a few percent of size at these bitrates.
+const KEYFRAME_INTERVAL_SECONDS: u32 = 2;
+
+fn keyframe_spacing(fps: u32) -> u32 {
+    fps.saturating_mul(KEYFRAME_INTERVAL_SECONDS).max(1)
+}
+
+/// Asks the encoder transform for a fixed GOP through `ICodecAPI`.
+///
+/// Hardware encoders read the GOP from here rather than from
+/// `MF_MT_MAX_KEYFRAME_SPACING` on the media type, which the software encoder
+/// honours. Best effort: a transform that refuses still writes a valid file,
+/// just with fewer keyframes.
+fn request_gop_size(writer: &IMFSinkWriter, stream: u32, frames: u32) {
+    let mut raw = std::ptr::null_mut();
+    // SAFETY: GUID_NULL asks for the stream's encoder; `raw` is a local out-parameter.
+    let found =
+        unsafe { writer.GetServiceForStream(stream, &GUID::zeroed(), &ICodecAPI::IID, &mut raw) };
+    if found.is_err() || raw.is_null() {
+        return;
+    }
+    // SAFETY: the call succeeded, so `raw` is an owned ICodecAPI reference released on drop.
+    let codec = unsafe { ICodecAPI::from_raw(raw) };
+    let value = VARIANT {
+        Anonymous: VARIANT_0 {
+            Anonymous: std::mem::ManuallyDrop::new(VARIANT_0_0 {
+                vt: VT_UI4,
+                wReserved1: 0,
+                wReserved2: 0,
+                wReserved3: 0,
+                Anonymous: VARIANT_0_0_0 { ulVal: frames },
+            }),
+        },
+    };
+    // SAFETY: `value` is a plain VT_UI4 that owns no resources.
+    let _ = unsafe { codec.SetValue(&CODECAPI_AVEncMPVGOPSize, &value) };
 }
 
 fn pack_u64(high: u32, low: u32) -> u64 {
@@ -135,6 +180,8 @@ impl VideoEncoder {
         let input = Self::media_type(&MFVideoFormat_ARGB32, width, height, fps, None)?;
         // SAFETY: `stream` was just returned by AddStream.
         unsafe { writer.SetInputMediaType(stream, &input, None) }.map_err(SnaphubError::encode)?;
+        // The encoder transform exists only once both types are set.
+        request_gop_size(&writer, stream, keyframe_spacing(fps));
         // SAFETY: the writer is configured and not yet writing.
         unsafe { writer.BeginWriting() }.map_err(SnaphubError::encode)?;
 
@@ -182,6 +229,9 @@ impl VideoEncoder {
                     .map_err(SnaphubError::encode)?;
                 media_type
                     .SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High.0 as u32)
+                    .map_err(SnaphubError::encode)?;
+                media_type
+                    .SetUINT32(&MF_MT_MAX_KEYFRAME_SPACING, keyframe_spacing(fps))
                     .map_err(SnaphubError::encode)?;
             }
         }
@@ -260,5 +310,111 @@ mod bitrate_tests {
     #[test]
     fn bitrate_caps_at_80_mbps() {
         assert_eq!(target_bitrate_for_fps(3840, 2160, 240), 80_000_000);
+    }
+}
+
+#[cfg(test)]
+mod keyframe_tests {
+    use super::{VideoEncoder, keyframe_spacing, startup};
+    use windows::Win32::Foundation::HMODULE;
+    use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+    use windows::Win32::Graphics::Direct3D11::{
+        D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_VIDEO_SUPPORT, D3D11_SDK_VERSION,
+        D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11CreateDevice,
+    };
+    use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
+    use windows::Win32::Media::MediaFoundation::{
+        MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_SOURCE_READERF_ENDOFSTREAM,
+        MFCreateSourceReaderFromURL, MFSampleExtension_CleanPoint,
+    };
+    use windows::core::HSTRING;
+
+    #[test]
+    fn spacing_is_two_seconds_of_frames() {
+        assert_eq!(keyframe_spacing(60), 120);
+        assert_eq!(keyframe_spacing(144), 288);
+        assert_eq!(keyframe_spacing(0), 1);
+    }
+
+    /// Encodes five seconds through the real OS encoder and counts sync samples.
+    #[test]
+    #[ignore = "needs a GPU and a Media Foundation H.264 encoder; run with --ignored"]
+    fn recordings_get_a_keyframe_every_two_seconds() {
+        startup().expect("Media Foundation starts");
+        let mut device = None;
+        // SAFETY: out-parameters are locals checked by expect below.
+        unsafe {
+            D3D11CreateDevice(
+                None,
+                D3D_DRIVER_TYPE_HARDWARE,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                None,
+            )
+        }
+        .expect("a hardware D3D11 device");
+        let device = device.expect("device");
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: 640,
+            Height: 360,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Usage: D3D11_USAGE_DEFAULT,
+            ..Default::default()
+        };
+        let mut texture = None;
+        // SAFETY: `desc` is fully initialised and the out-parameter is a local.
+        unsafe { device.CreateTexture2D(&desc, None, Some(&mut texture)) }.expect("texture");
+        let texture = texture.expect("texture");
+
+        let path = std::env::temp_dir().join(format!("capkit-gop-{}.mp4", uuid::Uuid::new_v4()));
+        let mut encoder = VideoEncoder::new(&path, &device, 640, 360, 30).expect("encoder");
+        for _ in 0..150 {
+            encoder.write_frame(&texture).expect("frame");
+        }
+        encoder.finish().expect("finalize");
+
+        // SAFETY: the URL is live for the call; no async callback is used.
+        let reader = unsafe { MFCreateSourceReaderFromURL(&HSTRING::from(path.as_os_str()), None) }
+            .expect("reader");
+        let mut keyframes = 0;
+        loop {
+            let (mut flags, mut sample) = (0u32, None);
+            // SAFETY: all out-parameters are initialised locals.
+            unsafe {
+                reader.ReadSample(
+                    MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32,
+                    0,
+                    None,
+                    Some(&mut flags),
+                    None,
+                    Some(&mut sample),
+                )
+            }
+            .expect("read");
+            if let Some(sample) = sample {
+                // SAFETY: `sample` is a live sample returned by the reader.
+                if unsafe { sample.GetUINT32(&MFSampleExtension_CleanPoint) }.unwrap_or(0) != 0 {
+                    keyframes += 1;
+                }
+            }
+            if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
+                break;
+            }
+        }
+        let _ = std::fs::remove_file(&path);
+        assert!(
+            keyframes >= 3,
+            "expected a keyframe every 2 s, got {keyframes} in 5 s"
+        );
     }
 }

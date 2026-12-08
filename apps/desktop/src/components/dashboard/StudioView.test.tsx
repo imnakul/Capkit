@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CursorTrack } from "../../domain/cursorTrack";
 import type { RecordingArtifacts } from "../../domain/recording";
-import { StudioView } from "./StudioView";
+import { spaceTogglesPlayback, StudioView } from "./StudioView";
 
 const recording: RecordingArtifacts = {
   id: "rec-1",
@@ -77,6 +77,34 @@ describe("StudioView", () => {
     expect(await screen.findByRole("img", { name: "Composed preview" })).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Timeline" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Play the preview" })).toBeVisible();
+  });
+
+  it("plays and pauses with Space", async () => {
+    render(<StudioView />);
+    await screen.findByRole("img", { name: "Composed preview" });
+    fireEvent.keyDown(document.body, { code: "Space", key: " " });
+    expect(screen.getByRole("button", { name: "Pause the preview" })).toBeVisible();
+    fireEvent.keyDown(document.body, { code: "Space", key: " " });
+    expect(screen.getByRole("button", { name: "Play the preview" })).toBeVisible();
+  });
+
+  it("plays and pauses when the preview is clicked", async () => {
+    render(<StudioView />);
+    const preview = await screen.findByRole("img", { name: "Composed preview" });
+    fireEvent.pointerDown(preview, { button: 0, pointerId: 1 });
+    expect(screen.getByRole("button", { name: "Pause the preview" })).toBeVisible();
+    fireEvent.pointerDown(preview, { button: 0, pointerId: 1 });
+    expect(screen.getByRole("button", { name: "Play the preview" })).toBeVisible();
+  });
+
+  it("leaves Space to text fields and lists", () => {
+    const field = document.createElement("input");
+    const list = document.createElement("select");
+    const slider = Object.assign(document.createElement("input"), { type: "range" });
+    expect(spaceTogglesPlayback(field)).toBe(false);
+    expect(spaceTogglesPlayback(list)).toBe(false);
+    expect(spaceTogglesPlayback(slider)).toBe(true);
+    expect(spaceTogglesPlayback(document.body)).toBe(true);
   });
 
   it("trims non-destructively and reports the remaining duration", async () => {

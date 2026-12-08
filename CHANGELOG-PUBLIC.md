@@ -9,6 +9,8 @@
 - Website: a new, darker home page with live demos of every tool and an accent colour picker you can try.
 - Website: the logo and browser-tab icon follow the accent colour you pick, and links shared on social media show a preview card.
 - Fixed: recorded system sound and microphone audio no longer crackle.
+- Fixed: editing a recording in Studio while it plays no longer turns the preview black, and jumping around a long recording is now instant.
+- Studio: press Space or click the preview to play and pause.
 
 
 User-facing changes only, grouped by date under Added / Improved / Fixed.

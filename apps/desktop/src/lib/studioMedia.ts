@@ -39,8 +39,16 @@ function createVideo(path: string): HTMLVideoElement {
   return video;
 }
 
-function setMediaTime(media: HTMLMediaElement, time: number, playing: boolean): void {
-  if (media.readyState >= 1 && Math.abs(media.currentTime - time) > (playing ? 0.12 : 0.003)) {
+/**
+ * Moves a media element to the playhead.
+ *
+ * A seek already in flight is never restarted: re-seeking every frame while the
+ * clock keeps running is what trapped the preview on a black frame, because the
+ * element never caught up. The "seeked" event redraws, which re-applies the
+ * latest time once the element is free.
+ */
+export function setMediaTime(media: HTMLMediaElement, time: number, playing: boolean): void {
+  if (media.readyState >= 1 && !media.seeking && Math.abs(media.currentTime - time) > (playing ? 0.25 : 0.003)) {
     media.currentTime = time;
   }
   if (playing && media.paused) void media.play().catch(() => undefined);
@@ -147,6 +155,11 @@ export class StudioMedia {
     }
   }
 
+  /** True while the picture cannot follow the playhead, so the preview clock should hold. */
+  get waiting(): boolean {
+    return this.video.seeking || this.video.readyState < 2;
+  }
+
   draw(context: PictureContext, scene: VideoScene, frame: ClipFrame, size: Size): void {
     const style = scene.cursor;
     if (this.cursorStyle !== style) {
@@ -231,7 +244,13 @@ export class StudioMediaPool {
     void this.audioContext.resume().catch(() => undefined);
   }
 
-  render(context: PictureContext, project: StudioProject, clips: readonly PositionedClip[], time: number, size: Size, preview?: boolean): void {
+  /**
+   * Paints the timeline at `time`. With `preview` set it also drives the media
+   * elements, and returns true while the visible clip is still seeking or
+   * buffering: the caller holds its clock, and the last painted frame stays on
+   * screen instead of a blank stage.
+   */
+  render(context: PictureContext, project: StudioProject, clips: readonly PositionedClip[], time: number, size: Size, preview?: boolean): boolean {
     const frames = frameAt(clips, time);
     const next = preview === true && frames.length === 1
       ? clips.find((entry) => entry.start > time && entry.start - time < 0.35)
@@ -241,7 +260,7 @@ export class StudioMediaPool {
     const first = frames[0];
     const incoming = frames[1];
     const fade = timelineFade(project, clips, time);
-    if (first === undefined) return;
+    if (first === undefined) return false;
     const outgoingMedia = this.entries.get(first.clip.id);
     const incomingMedia = incoming === undefined ? undefined : this.entries.get(incoming.clip.id);
     if (preview !== undefined) {
@@ -249,6 +268,8 @@ export class StudioMediaPool {
       outgoingMedia?.play(first, project.scene, preview, fade * (1 - (incoming?.opacity ?? 0)), this.audioContext);
       if (incoming !== undefined) incomingMedia?.play(incoming, project.scene, preview, fade * incoming.opacity, this.audioContext);
     }
+    const waiting = preview === true && outgoingMedia?.waiting === true;
+    if (waiting && outgoingMedia.video.readyState < 2) return true;
 
     outgoingMedia?.draw(context, project.scene, first, size);
     if (incoming !== undefined && incomingMedia !== undefined) {
@@ -276,6 +297,7 @@ export class StudioMediaPool {
       context.fillRect(0, 0, size.width, size.height);
       context.restore();
     }
+    return waiting;
   }
 
   close(): void {

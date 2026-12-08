@@ -35,6 +35,22 @@ const panelTabs: readonly { id: PanelTab; label: string; icon: typeof Palette }[
   { id: "audio", label: "Audio", icon: Speaker },
 ];
 
+/** Elements where Space must keep its native meaning (typing, opening a list, activating a focused control). */
+const NATIVE_SPACE = "input:not([type=range]), textarea, select, [contenteditable=''], [contenteditable=true], [role=textbox], [role=combobox]";
+const ACTIVATES_ON_SPACE = "button, [role=button], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=menuitem], a[href], summary";
+
+export function spaceTogglesPlayback(target: Element): boolean {
+  if (target.closest(NATIVE_SPACE) !== null) return false;
+  const control = target.closest(ACTIVATES_ON_SPACE);
+  if (control === null) return true;
+  try {
+    return !control.matches(":focus-visible");
+  } catch {
+    // An engine without :focus-visible: never steal Space from a focused control.
+    return false;
+  }
+}
+
 function readLibrary(): readonly RecordingArtifacts[] {
   const raw = window.localStorage.getItem(recordingLibraryStorageKey);
   if (raw === null) return [];
@@ -132,15 +148,16 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
     catch { setStatus("Studio could not save your draft."); }
   }, [draft]);
 
-  const draw = useCallback((at: number, play: boolean): void => {
+  /** Paints the preview; returns true while playback should hold for the media to catch up. */
+  const draw = useCallback((at: number, play: boolean): boolean => {
     const canvas = canvasRef.current;
-    if (canvas === null || project === null) return;
+    if (canvas === null || project === null) return false;
     if (canvas.width !== stageBox.width || canvas.height !== stageBox.height) {
       canvas.width = stageBox.width;
       canvas.height = stageBox.height;
     }
     const context = canvas.getContext("2d", { alpha: false });
-    if (context !== null) pool.render(context, project, clips, at, stageBox, play);
+    return context !== null && pool.render(context, project, clips, at, stageBox, play);
   }, [clips, pool, project, stageBox]);
 
   useEffect(() => {
@@ -151,12 +168,19 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
 
   useEffect(() => {
     if (!playing) return;
-    const origin = performance.now() - previewTime.current * 1000;
+    let origin = performance.now() - previewTime.current * 1000;
+    let last = performance.now();
+    let waiting = false;
     let frame = 0;
     const tick = (): void => {
-      const current = Math.min(duration, (performance.now() - origin) / 1000);
+      const now = performance.now();
+      // While the clip seeks or buffers, the clock stands still with it, so the
+      // playhead never runs ahead of a picture that cannot keep up.
+      if (waiting) origin += now - last;
+      last = now;
+      const current = Math.min(duration, (now - origin) / 1000);
       previewTime.current = current;
-      draw(current, current < duration);
+      waiting = draw(current, current < duration);
       setTime(current);
       if (current >= duration) setPlaying(false);
       else frame = window.requestAnimationFrame(tick);
@@ -172,7 +196,25 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
     if (playing) setPlaying(false);
   }
 
+  const togglePlayRef = useRef(togglePlay);
+  togglePlayRef.current = togglePlay;
+
+  // Space plays and pauses, as in every video editor. Text fields, selects and
+  // keyboard-focused controls keep their own Space; a control focused by a mouse
+  // click does not, so clicking a property and pressing Space still plays.
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent): void {
+      if (event.code !== "Space" || event.repeat || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
+      if (!(event.target instanceof Element) || !spaceTogglesPlayback(event.target)) return;
+      event.preventDefault();
+      togglePlayRef.current();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return (): void => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   function togglePlay(): void {
+    if (exporting || project === null) return;
     if (playing) { setPlaying(false); return; }
     if (time >= duration - 0.01) seek(0);
     pool.unlockAudio();
@@ -338,9 +380,9 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
       const x = (event.clientX - rect.left) / Math.max(1, rect.width) * stageBox.width;
       const y = (event.clientY - rect.top) / Math.max(1, rect.height) * stageBox.height;
       const bubble = cameraRect(scene.camera, stageBox);
-      if (x < bubble.x || y < bubble.y || x > bubble.x + bubble.width || y > bubble.y + bubble.height) return;
+      if (x < bubble.x || y < bubble.y || x > bubble.x + bubble.width || y > bubble.y + bubble.height) { togglePlay(); return; }
       previewDrag.current = { dx: x - bubble.x, dy: y - bubble.y };
-    } else return;
+    } else { togglePlay(); return; }
     if ("setPointerCapture" in event.currentTarget) event.currentTarget.setPointerCapture(event.pointerId);
     handlePreviewMove(event);
   }
