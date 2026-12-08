@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# showcase renders (scripts/showcase.mts)
+/showcase-out/
