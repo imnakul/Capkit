@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   formatDuration, recordingLibrarySchema, recordingLibraryStorageKey, type RecordingArtifacts,
 } from "../../domain/recording";
-import { fitRatioBox, stageAspectRatio, type Look, type Size } from "../../domain/showcase";
+import { fitRatioBox, mergeMediaItems, stageAspectRatio, type Look, type MediaItem, type Size } from "../../domain/showcase";
 import {
   clipDuration, defaultTransitionSeconds, moveClip, newClip, newStudioProject, patchClip,
   positionClips, readStudioProject, removeClip, saveStudioProject, splitClip, visibleZooms,
@@ -12,6 +12,7 @@ import {
   cameraRect, defaultVideoScene, storedVideoScenesSchema, videoSceneStorageKey,
   type AudioMix, type CameraLayout, type CursorStyle, type VideoScene, type ZoomSettings,
 } from "../../domain/videoScene";
+import { loadBackgroundLibrary, pickBackgroundImage, rememberBackgroundImage } from "../../lib/backgroundLibrary";
 import { SIZE_TARGETS, exportSummary, parseSizeTarget, targetBytesFor, type SizeTarget } from "../../lib/exportSize";
 import { pickStudioVideo } from "../../lib/recordingTauri";
 import { exportStudio } from "../../lib/studioExport";
@@ -97,9 +98,13 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
   const [sizeTarget, setSizeTarget] = useState<SizeTarget>("original");
   const [areaSize, setAreaSize] = useState<Size>({ width: 960, height: 540 });
   const [mediaRevision, refreshMedia] = useState(0);
+  const [backgroundImages, setBackgroundImages] = useState<readonly MediaItem[]>([]);
+  const [pickingImage, setPickingImage] = useState(false);
+  const [failedBackground, setFailedBackground] = useState<string | null>(null);
   const [pool] = useState(() => new StudioMediaPool(
     () => refreshMedia((current) => current + 1),
     (id) => { setMissingIds((previous) => previous.includes(id) ? previous : [...previous, id]); setPlaying(false); },
+    setFailedBackground,
   ));
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
@@ -109,6 +114,9 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
 
   const project = draft?.project ?? null;
   const scene = project?.scene ?? null;
+  const backdrop = scene?.scene.background;
+  const backgroundBroken = backdrop?.kind === "image" && scene?.scene.backgroundEnabled === true && backdrop.url === failedBackground;
+  const initialImagePath = useRef(backdrop?.kind === "image" ? backdrop.path : null);
   const clips = useMemo(() => positionClips(project?.clips ?? []), [project?.clips]);
   const duration = clipDuration(clips);
   const focusedIndex = Math.max(0, clips.findIndex((item) => item.clip.id === clipId));
@@ -141,6 +149,22 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
     observer.observe(element);
     return (): void => observer.disconnect();
   }, [hasProject]);
+
+  // Asset access is granted per session, so the shared library (and the image
+  // the saved draft points at) is re-registered before it can be painted. A
+  // decode that failed before the grant is retried once the grant lands.
+  useEffect(() => {
+    const lifetime = { active: true };
+    const extra = initialImagePath.current === null ? [] : [initialImagePath.current];
+    void loadBackgroundLibrary(window.localStorage, extra).then((images) => {
+      if (!lifetime.active) return;
+      setBackgroundImages(images);
+      setFailedBackground(null);
+      pool.resetBackground();
+      refreshMedia((current) => current + 1);
+    });
+    return (): void => { lifetime.active = false; };
+  }, [pool]);
 
   useEffect(() => {
     if (draft === null) return;
@@ -227,6 +251,34 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
 
   function patch(next: Partial<VideoScene>): void {
     if (project !== null) updateProject({ ...project, scene: { ...project.scene, ...next } });
+  }
+
+  async function chooseBackgroundImage(): Promise<void> {
+    if (pickingImage) return;
+    setPickingImage(true);
+    setStatus(null);
+    try {
+      const item = await pickBackgroundImage();
+      if (item === null) return;
+      rememberBackgroundImage(window.localStorage, item.path);
+      setBackgroundImages((current) => mergeMediaItems(current, [item]));
+      setFailedBackground(null);
+      pool.resetBackground();
+      setDraft((current) => current === null ? null : {
+        ...current,
+        project: {
+          ...current.project,
+          scene: {
+            ...current.project.scene,
+            scene: { ...current.project.scene.scene, backgroundEnabled: true, background: { kind: "image", path: item.path, url: item.url } },
+          },
+        },
+      });
+    } catch (error: unknown) {
+      setStatus(describeInvokeError(error, "That image could not be used as a background"));
+    } finally {
+      setPickingImage(false);
+    }
   }
 
   function applyLook(look: Look): void {
@@ -463,6 +515,7 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
             </p>
 
             {missingIds.length > 0 ? <span className="text-[12px] text-warning" role="status">Relink or remove the missing clip.</span> : null}
+            {backgroundBroken ? <span className="text-[12px] text-warning" role="status">Background image unavailable. Choose it again.</span> : null}
             {encodeReady === false ? (
               <span className="text-[12px] text-warning">Video export unavailable in this build</span>
             ) : null}
@@ -582,7 +635,7 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
           </div>
 
           <fieldset className="min-h-0 min-w-0 flex-1 overflow-y-auto border-0 p-2.5" disabled={exporting} role="tabpanel">
-            {tab === "stage" ? <StagePanel scene={scene} onApplyLook={applyLook} onPatch={patch} /> : null}
+            {tab === "stage" ? <StagePanel images={backgroundImages} pickingImage={pickingImage} scene={scene} onApplyLook={applyLook} onChooseImage={() => void chooseBackgroundImage()} onPatch={patch} /> : null}
             {tab === "motion" ? (
               <div className="space-y-2.5">
                 {activeZoom === undefined ? null : (

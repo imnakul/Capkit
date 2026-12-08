@@ -5,6 +5,7 @@ import {
   overlayTones,
   type BackgroundPresetId,
   type Look,
+  type MediaItem,
 } from "../../../domain/showcase";
 import {
   cameraCorners,
@@ -16,7 +17,7 @@ import {
   type ZoomSettings,
 } from "../../../domain/videoScene";
 import { keystrokeModes, keystrokePositions, type KeystrokeMode, type KeystrokeSettings } from "../../../domain/keystrokes";
-import { SelectPointer, Frame, Image, Keyboard, Layers, MagicWand, Mic, Palette, Speaker, Sparkles, Video } from "../../icons";
+import { SelectPointer, Frame, Image, ImageAdd, Keyboard, Layers, MagicWand, Mic, Palette, Speaker, Sparkles, Video } from "../../icons";
 import { Chip, CollapsibleSection, ColorField, ControlLabel, Slider, Toggle } from "../showcase/primitives";
 
 export type ScenePatch = (patch: Partial<VideoScene>) => void;
@@ -26,9 +27,22 @@ const keystrokeModeLabels: Record<KeystrokeMode, { label: string; description: s
   all: { label: "All keys", description: "Show shortcuts and named keys such as Enter and Tab" },
 };
 
+export type StagePanelProps = {
+  scene: VideoScene;
+  onPatch: ScenePatch;
+  onApplyLook: (look: Look) => void;
+  /** Background images from this PC, shared with Showcase. */
+  images: readonly MediaItem[];
+  /** True while the system picker is open or the chosen file is being registered. */
+  pickingImage: boolean;
+  onChooseImage: () => void;
+};
+
 /** Background, padding, and effects — the Showcase treatment applied to video. */
-export function StagePanel({ scene, onPatch, onApplyLook }: { scene: VideoScene; onPatch: ScenePatch; onApplyLook: (look: Look) => void }): React.JSX.Element {
-  const activePreset: BackgroundPresetId | null = scene.scene.background.kind === "preset" ? scene.scene.background.id : null;
+export function StagePanel({ scene, onPatch, onApplyLook, images, pickingImage, onChooseImage }: StagePanelProps): React.JSX.Element {
+  const selection = scene.scene.background;
+  const activePreset: BackgroundPresetId | null = selection.kind === "preset" ? selection.id : null;
+  const activeImage = selection.kind === "image" ? selection.path : null;
   return (
     <div className="space-y-2.5">
       <div className="space-y-2">
@@ -63,6 +77,35 @@ export function StagePanel({ scene, onPatch, onApplyLook }: { scene: VideoScene;
 
       <div className={scene.scene.backgroundEnabled ? "space-y-2.5" : "pointer-events-none space-y-2.5 opacity-40"}>
         <CollapsibleSection defaultOpen icon={Palette} title="Backdrop">
+          <div className="space-y-2">
+            <button
+              aria-label="Choose a background image from this computer"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-content/10 bg-content/4 px-2 py-2 text-[12px] font-semibold text-content outline-none transition-colors duration-120 motion-reduce:transition-none hover:border-content/20 hover:bg-content/8 focus-visible:ring-2 focus-visible:ring-accent/50 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
+              disabled={pickingImage}
+              type="button"
+              onClick={onChooseImage}
+            >
+              <ImageAdd aria-hidden="true" size={14} />
+              {pickingImage ? "Opening…" : "Choose image from this PC"}
+            </button>
+            {images.length > 0 ? (
+              <div aria-label="Your background images" className="grid max-h-40 grid-cols-3 gap-1.5 overflow-y-auto pr-0.5" role="group">
+                {images.map((item) => (
+                  <button
+                    aria-label={`Use ${item.fileName} as the background`}
+                    aria-pressed={activeImage === item.path}
+                    className="aspect-[1.3] overflow-hidden rounded border border-content/10 outline-none transition-transform duration-120 motion-reduce:transition-none hover:scale-[1.04] focus-visible:ring-2 focus-visible:ring-accent/50 aria-pressed:border-accent aria-pressed:ring-1 aria-pressed:ring-accent"
+                    key={item.path}
+                    title={item.fileName}
+                    type="button"
+                    onClick={() => onPatch({ scene: { ...scene.scene, backgroundEnabled: true, background: { kind: "image", path: item.path, url: item.url } } })}
+                  >
+                    <img alt="" className="size-full object-cover" decoding="async" loading="lazy" src={item.url} />
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
           <div className="grid grid-cols-3 gap-2">
             {backgroundPresets.map((preset) => (
               <button

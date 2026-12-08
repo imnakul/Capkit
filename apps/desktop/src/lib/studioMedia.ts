@@ -4,6 +4,7 @@ import { type RecordingArtifacts } from "../domain/recording";
 import { automaticZoomBlocks, frameAt, timelineFade, zoomForClip, type ClipFrame, type PositionedClip, type StudioClip, type StudioProject } from "../domain/studioProject";
 import { type Size } from "../domain/showcase";
 import { type VideoScene } from "../domain/videoScene";
+import { decodeBackgroundImage } from "./backgroundLibrary";
 import { loadCursorTrack, recordingSrc } from "./recordingTauri";
 import { clickPulseAt, paintFrame } from "./videoCompositor";
 import { keyframesFor, keystrokeEntriesFor, seekAll, smoothedCursor } from "./videoExport";
@@ -18,6 +19,12 @@ export function studioAudioTracks(source: RecordingArtifacts, scene: VideoScene)
   if (system !== null) tracks.push({ path: system, gain: scene.audio.systemMuted ? 0 : Math.max(0, Math.min(1.5, scene.audio.systemVolume / 100)) });
   if (source.microphonePath !== null) tracks.push({ path: source.microphonePath, gain: scene.audio.microphoneMuted ? 0 : Math.max(0, Math.min(1.5, scene.audio.microphoneVolume / 100)) });
   return tracks;
+}
+
+/** The URL of the scene's image backdrop, or null when nothing needs decoding. */
+export function backgroundImageUrl(scene: VideoScene): string | null {
+  const selection = scene.scene.background;
+  return scene.scene.backgroundEnabled && selection.kind === "image" ? selection.url : null;
 }
 
 export function clipMotion(clip: StudioClip, scene: VideoScene, track: CursorTrack | null): {
@@ -160,7 +167,7 @@ export class StudioMedia {
     return this.video.seeking || this.video.readyState < 2;
   }
 
-  draw(context: PictureContext, scene: VideoScene, frame: ClipFrame, size: Size): void {
+  draw(context: PictureContext, scene: VideoScene, frame: ClipFrame, size: Size, background: CanvasImageSource | null): void {
     const style = scene.cursor;
     if (this.cursorStyle !== style) {
       this.cursorStyle = style;
@@ -180,7 +187,7 @@ export class StudioMedia {
     paintFrame(context, scene, {
       media: this.video.readyState >= 2 ? this.video : null,
       mediaSize: { width: this.source.width, height: this.source.height },
-      background: null,
+      background,
       camera: this.camera !== null && this.camera.readyState >= 2 && frame.time >= (this.source.cameraOffsetSeconds ?? 0) ? this.camera : null,
       cursor: cursorAt(this.cursorPath, frame.time),
       clickPoint: click ?? null,
@@ -205,12 +212,62 @@ export class StudioMedia {
   }
 }
 
+type BackgroundEntry = { readonly url: string; readonly load: Promise<void>; image: ImageBitmap | null };
+
 export class StudioMediaPool {
   private readonly entries = new Map<string, StudioMedia>();
   private incomingCanvas: OffscreenCanvas | null = null;
   private audioContext: AudioContext | null = null;
+  private background: BackgroundEntry | null = null;
 
-  constructor(private readonly onReady: () => void, private readonly onMissing: (id: string) => void) {}
+  constructor(
+    private readonly onReady: () => void,
+    private readonly onMissing: (id: string) => void,
+    private readonly onBackgroundError: (url: string) => void = () => undefined,
+  ) {}
+
+  /**
+   * Starts decoding the scene's image backdrop once per URL and resolves when it
+   * can be painted. Until then, and after a failure, the stage keeps the plain
+   * dark fill; a failure is reported once through `onBackgroundError`.
+   *
+   * @throws (via the promise) when the image is missing or cannot be decoded.
+   */
+  loadBackground(scene: VideoScene): Promise<void> {
+    const url = backgroundImageUrl(scene);
+    if (url === null) {
+      this.dropBackground();
+      return Promise.resolve();
+    }
+    if (this.background?.url === url) return this.background.load;
+    this.dropBackground();
+    const entry: BackgroundEntry = {
+      url,
+      image: null,
+      load: decodeBackgroundImage(url).then((bitmap) => {
+        if (this.background !== entry) { bitmap.close(); return; }
+        entry.image = bitmap;
+        this.onReady();
+      }),
+    };
+    entry.load.catch(() => { if (this.background === entry) this.onBackgroundError(url); });
+    this.background = entry;
+    return entry.load;
+  }
+
+  /**
+   * Forgets the decoded backdrop so the next render decodes it again. A failed
+   * URL is otherwise never retried; call this once access to the file may have
+   * changed, such as after the asset scope is re-granted on startup.
+   */
+  resetBackground(): void {
+    this.dropBackground();
+  }
+
+  private dropBackground(): void {
+    this.background?.image?.close();
+    this.background = null;
+  }
 
   get(id: string): StudioMedia | undefined {
     return this.entries.get(id);
@@ -252,6 +309,11 @@ export class StudioMediaPool {
    */
   render(context: PictureContext, project: StudioProject, clips: readonly PositionedClip[], time: number, size: Size, preview?: boolean): boolean {
     const frames = frameAt(clips, time);
+    if (backgroundImageUrl(project.scene) !== (this.background?.url ?? null)) {
+      // Rejections are reported through onBackgroundError; the frame paints without it.
+      this.loadBackground(project.scene).catch(() => undefined);
+    }
+    const backdrop = this.background?.image ?? null;
     const next = preview === true && frames.length === 1
       ? clips.find((entry) => entry.start > time && entry.start - time < 0.35)
       : undefined;
@@ -271,7 +333,7 @@ export class StudioMediaPool {
     const waiting = preview === true && outgoingMedia?.waiting === true;
     if (waiting && outgoingMedia.video.readyState < 2) return true;
 
-    outgoingMedia?.draw(context, project.scene, first, size);
+    outgoingMedia?.draw(context, project.scene, first, size, backdrop);
     if (incoming !== undefined && incomingMedia !== undefined) {
       this.incomingCanvas ??= new OffscreenCanvas(size.width, size.height);
       if (this.incomingCanvas.width !== size.width || this.incomingCanvas.height !== size.height) {
@@ -280,7 +342,7 @@ export class StudioMediaPool {
       }
       const layer = this.incomingCanvas.getContext("2d", { alpha: false });
       if (layer !== null) {
-        incomingMedia.draw(layer, project.scene, incoming, size);
+        incomingMedia.draw(layer, project.scene, incoming, size, backdrop);
         context.save();
         context.globalAlpha = incoming.opacity;
         context.drawImage(this.incomingCanvas, 0, 0);
@@ -302,6 +364,7 @@ export class StudioMediaPool {
 
   close(): void {
     this.sync([]);
+    this.dropBackground();
     this.incomingCanvas = null;
     if (this.audioContext !== null) void this.audioContext.close().catch(() => undefined);
     this.audioContext = null;

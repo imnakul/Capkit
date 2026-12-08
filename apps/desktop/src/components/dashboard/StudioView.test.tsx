@@ -2,7 +2,18 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CursorTrack } from "../../domain/cursorTrack";
 import type { RecordingArtifacts } from "../../domain/recording";
+import type { MediaItem } from "../../domain/showcase";
+import { readStudioProject } from "../../domain/studioProject";
 import { spaceTogglesPlayback, StudioView } from "./StudioView";
+
+const dunes: MediaItem = { path: "D:/Wallpapers/dunes.jpg", fileName: "dunes.jpg", sizeBytes: 2048, modifiedAt: "2026-12-01T00:00:00.000Z", url: "asset://dunes.jpg" };
+const backgrounds = vi.hoisted(() => ({
+  loadBackgroundLibrary: vi.fn((): Promise<readonly MediaItem[]> => Promise.resolve([])),
+  pickBackgroundImage: vi.fn((): Promise<MediaItem | null> => Promise.resolve(null)),
+  rememberBackgroundImage: vi.fn(),
+}));
+
+vi.mock("../../lib/backgroundLibrary", () => backgrounds);
 
 const recording: RecordingArtifacts = {
   id: "rec-1",
@@ -159,6 +170,55 @@ describe("StudioView", () => {
       },
       { timeout: 3000 },
     );
+  });
+
+  it("uses an image chosen from this PC as the backdrop and remembers it", async () => {
+    backgrounds.pickBackgroundImage.mockResolvedValueOnce(dunes);
+    render(<StudioView />);
+    await screen.findByRole("img", { name: "Composed preview" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Choose a background image from this computer" }));
+
+    const thumbnail = await screen.findByRole("button", { name: "Use dunes.jpg as the background" });
+    expect(thumbnail).toHaveAttribute("aria-pressed", "true");
+    expect(backgrounds.rememberBackgroundImage).toHaveBeenCalledWith(window.localStorage, dunes.path);
+    await waitFor(() => {
+      const scene = readStudioProject(window.localStorage, "rec-1")?.scene.scene;
+      expect(scene?.backgroundEnabled).toBe(true);
+      expect(scene?.background).toEqual({ kind: "image", path: dunes.path, url: dunes.url });
+    });
+  });
+
+  it("keeps the current backdrop when the picker is dismissed", async () => {
+    render(<StudioView />);
+    await screen.findByRole("img", { name: "Composed preview" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Choose a background image from this computer" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Choose a background image from this computer" })).toBeEnabled();
+    });
+    expect(backgrounds.rememberBackgroundImage).not.toHaveBeenCalled();
+    expect(readStudioProject(window.localStorage, "rec-1")?.scene.scene.background.kind).not.toBe("image");
+  });
+
+  it("explains when a chosen image cannot be imported", async () => {
+    backgrounds.pickBackgroundImage.mockRejectedValueOnce(new Error("unsupported"));
+    render(<StudioView />);
+    await screen.findByRole("img", { name: "Composed preview" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Choose a background image from this computer" }));
+
+    expect(await screen.findByText("That image could not be used as a background")).toBeVisible();
+  });
+
+  it("lists the background images shared with Showcase", async () => {
+    backgrounds.loadBackgroundLibrary.mockResolvedValueOnce([dunes]);
+    render(<StudioView />);
+    const thumbnail = await screen.findByRole("button", { name: "Use dunes.jpg as the background" });
+    expect(thumbnail).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(thumbnail);
+    expect(thumbnail).toHaveAttribute("aria-pressed", "true");
   });
 
   it("offers both export formats", async () => {

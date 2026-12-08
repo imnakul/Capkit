@@ -176,6 +176,10 @@ async function writeFrames(id: string, options: ExportOptions, plan: EncodePlan)
   const writer = format === "gif" ? gifWriter(plan, queue) : mp4Writer(plan, queue);
   const pool = new StudioMediaPool(() => undefined, () => undefined);
   try {
+    // An export must never silently swap the chosen image for the dark fallback.
+    await pool.loadBackground(project.scene).catch((cause: unknown) => {
+      throw new Error("The background image could not be loaded. Choose it again or pick another backdrop.", { cause });
+    });
     for (let index = 0; index < count; index += 1) {
       signal.throwIfAborted();
       const time = index / plan.fps;

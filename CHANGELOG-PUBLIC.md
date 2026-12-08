@@ -11,6 +11,7 @@
 - Fixed: recorded system sound and microphone audio no longer crackle.
 - Fixed: editing a recording in Studio while it plays no longer turns the preview black, and jumping around a long recording is now instant.
 - Studio: press Space or click the preview to play and pause.
+- Studio: use any image from your computer as the video background. Images you add are shared with Showcase and stay listed for next time.
 
 
 User-facing changes only, grouped by date under Added / Improved / Fixed.
