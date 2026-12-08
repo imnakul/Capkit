@@ -192,6 +192,12 @@ struct Samples {
 const BATCH: usize = 256;
 const TRACK_FIELDS: [&str; 6] = ["times", "xs", "ys", "events", "shapes", "keys"];
 
+/// `cursor.json` v1: `version`, `keysRecorded`, `scaleFactor`, `displayBounds` (the
+/// recorded area in physical desktop px), then the parallel arrays `times` (seconds since
+/// the first encoded frame), `xs`/`ys` (display-local physical px), `events`, `shapes` and
+/// `keys`. Parallel arrays rather than objects: ten minutes is ~150k samples, ~2 MB and
+/// ~30 ms to parse this way versus ~5 MB and ~150 ms as objects.
+///
 /// Each array in the v1 file is spooled independently to keep its existing
 /// format without retaining the samples or a serialized copy in memory.
 struct CursorSpool {

@@ -552,33 +552,6 @@ pub struct KeyEventDto {
     pub meta: bool,
 }
 
-/// Cursor positions and clicks sampled alongside the video.
-///
-/// Positions are parallel arrays rather than an array of objects: a ten-minute
-/// recording is roughly 150k samples, which is ~2 MB and ~30 ms to parse this
-/// way versus ~5 MB and ~150 ms as objects, and it drops straight into typed
-/// arrays on the frontend.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CursorTrackDto {
-    pub version: u8,
-    /// Seconds since the first encoded video frame.
-    pub times: Vec<f64>,
-    /// Display-local physical pixels.
-    pub xs: Vec<f32>,
-    pub ys: Vec<f32>,
-    pub events: Vec<CursorEventDto>,
-    pub shapes: Vec<CursorShapeSpanDto>,
-    /// False when keystrokes were not recorded, so an empty `keys` list can
-    /// be told apart from "recorded, but nothing was pressed".
-    pub keys_recorded: bool,
-    pub keys: Vec<KeyEventDto>,
-    /// The recorded area in physical desktop px: the whole display, or the
-    /// crop origin with the video's size for Window and Region recordings.
-    pub display_bounds: Rect,
-    pub scale_factor: f64,
-}
-
 #[cfg(test)]
 mod request_tests {
     use super::RecordingRequestDto;

@@ -556,12 +556,9 @@ fn capture_loop(
             let start = packet_from.round() as i64;
             let resume = (before.as_secs_f64() * f64::from(TARGET_RATE)).round() as u64;
             let next = encoder.written_frames + pcm.len() as u64 / u64::from(TARGET_CHANNELS);
-            let target = start.max(0) as u64;
-            let skip = next.max(resume).saturating_sub_signed(start) as usize;
-            if skip >= size {
+            let Some((at, skip)) = place_packet(next, resume, start, size) else {
                 continue;
-            }
-            let at = target.max(resume);
+            };
             pad_audio(&mut encoder, &mut pcm, at)?;
             pcm.extend_from_slice(&converted[skip * TARGET_CHANNELS as usize..]);
         }
@@ -594,6 +591,39 @@ fn capture_loop(
     encoder.finish()
 }
 
+/// How far a packet's timestamp may disagree with the end of the written audio
+/// before it is treated as a real gap or overlap: 20 ms.
+///
+/// Packet timestamps jitter by a few milliseconds against the recording clock
+/// (measured: median 4.4 ms, p90 6.6 ms on a 48 kHz loopback endpoint). Placing
+/// every packet exactly at its timestamp turned that jitter into a dropped or
+/// zero-filled sliver at almost every packet boundary, which is audible as
+/// constant crackle. Within this window packets are appended back to back.
+const JITTER_TOLERANCE_FRAMES: i64 = TARGET_RATE as i64 / 50;
+
+/// Decides where a captured packet of `size` frames goes.
+///
+/// `next` is the first frame not yet written, `resume` the first frame of the
+/// current active span (after a pause), and `start` the frame the packet's own
+/// timestamp maps to. Returns the frame to pad silence up to and how many
+/// leading packet frames to drop, or `None` when the packet lies entirely in
+/// audio that is already written.
+fn place_packet(next: u64, resume: u64, start: i64, size: usize) -> Option<(u64, usize)> {
+    let at = next.max(resume);
+    let drift = start.saturating_sub(i64::try_from(at).unwrap_or(i64::MAX));
+    if drift > JITTER_TOLERANCE_FRAMES {
+        // A real gap, such as a loopback endpoint that stopped sending while
+        // nothing played: keep the packet at its timestamp.
+        return Some((at.saturating_add_signed(drift), 0));
+    }
+    if drift < -JITTER_TOLERANCE_FRAMES {
+        // The packet overlaps written audio: drop the overlap to stay in sync.
+        let skip = usize::try_from(drift.unsigned_abs()).unwrap_or(usize::MAX);
+        return (skip < size).then_some((at, skip));
+    }
+    Some((at, 0))
+}
+
 fn pad_audio(encoder: &mut AudioEncoder, pcm: &mut Vec<i16>, to: u64) -> Result<(), SnaphubError> {
     let channels = TARGET_CHANNELS as usize;
     let next = encoder.written_frames + (pcm.len() / channels) as u64;
@@ -607,6 +637,53 @@ fn pad_audio(encoder: &mut AudioEncoder, pcm: &mut Vec<i16>, to: u64) -> Result<
     }
     pcm.resize(pcm.len() + gap as usize * channels, 0);
     Ok(())
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use super::{JITTER_TOLERANCE_FRAMES, place_packet};
+
+    const PACKET: usize = 480; // 10 ms at 48 kHz
+
+    #[test]
+    fn jittered_packets_are_appended_back_to_back() {
+        // 4.4 ms late and 6.6 ms early: both within tolerance, no pad, no drop.
+        assert_eq!(place_packet(48_000, 0, 48_211, PACKET), Some((48_000, 0)));
+        assert_eq!(place_packet(48_000, 0, 47_684, PACKET), Some((48_000, 0)));
+    }
+
+    #[test]
+    fn a_real_gap_is_padded_with_silence() {
+        let start = 48_000 + JITTER_TOLERANCE_FRAMES + 1;
+        assert_eq!(
+            place_packet(48_000, 0, start, PACKET),
+            Some((u64::try_from(start).expect("positive"), 0))
+        );
+    }
+
+    #[test]
+    fn an_overlap_beyond_tolerance_drops_the_overlap() {
+        let overlap = JITTER_TOLERANCE_FRAMES + 100;
+        assert_eq!(
+            place_packet(48_000, 0, 48_000 - overlap, 4 * PACKET),
+            Some((48_000, usize::try_from(overlap).expect("positive")))
+        );
+    }
+
+    #[test]
+    fn a_packet_entirely_in_written_audio_is_dropped() {
+        assert_eq!(place_packet(48_000, 0, 40_000, PACKET), None);
+    }
+
+    #[test]
+    fn audio_after_a_pause_starts_at_the_resume_point() {
+        // Written up to 1.0 s when the pause began at 1.2 s of active time:
+        // the gap is filled up to the resume point, then audio continues.
+        assert_eq!(
+            place_packet(48_000, 57_600, 57_650, PACKET),
+            Some((57_600, 0))
+        );
+    }
 }
 
 #[cfg(test)]
