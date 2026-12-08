@@ -15,11 +15,11 @@ const VARIANT_CLASSES = {
   secondary: "border border-white/12 bg-[#25272c] text-v2-text hover:border-white/20 hover:bg-[#2c2e34]",
 } as const;
 
+/** Windows logo from svgl.app (library/windows.svg), drawn in the button text colour. */
 function WindowsGlyph(): React.JSX.Element {
   return (
-    <svg viewBox="0 0 24 24" width={16} height={16} fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden="true" focusable="false">
-      <path d="M13 3H11C7.22876 3 5.34315 3 4.17157 4.17157C3 5.34315 3 7.22876 3 11V13C3 16.7712 3 18.6569 4.17157 19.8284C5.34315 21 7.22876 21 11 21H13C16.7712 21 18.6569 21 19.8284 19.8284C21 18.6569 21 16.7712 21 13V11C21 7.22876 21 5.34315 19.8284 4.17157C18.6569 3 16.7712 3 13 3Z" />
-      <path d="M12 3V21M3 12H21" />
+    <svg viewBox="0 0 88 88" width={16} height={16} fill="currentColor" aria-hidden="true" focusable="false">
+      <path d="m0 12.402 35.687-4.86.016 34.423-35.67.203zm35.67 33.529.028 34.453L.028 75.48.026 45.7zm4.326-39.025L87.314 0v41.527l-47.318.376zm47.329 39.349-.011 41.34-47.318-6.678-.066-34.739z" />
     </svg>
   );
 }

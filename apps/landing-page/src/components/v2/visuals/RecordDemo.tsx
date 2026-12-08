@@ -52,6 +52,10 @@ const SURF = "#222429"
 // Click targets inside the recorded screen (fractions of the preview)
 const A = { x: 0.8, y: 0.2 }
 const B = { x: 0.3, y: 0.2 }
+// Audio waveform bar heights. Rounded so the server and browser render identical strings:
+// Math.sin/cos can differ in the last bit between JS engines, which broke hydration.
+const WAVE_HEIGHTS: readonly string[] = Array.from({ length: 96 }, (_, i) => (18 + 70 * Math.abs(Math.sin(i * 0.7) * Math.cos(i * 0.23))).toFixed(2) + "%")
+
 const MASK_V = "linear-gradient(to bottom, #000 93%, transparent 100%)"
 
 function Toggle({ on }: { on: boolean }): React.ReactElement {
@@ -241,8 +245,8 @@ export function RecordDemo(props: Props): React.ReactElement {
                             ))}
                             <span style={{ position: "absolute", left: 0, right: 0, top: "51%", height: "14%", borderRadius: 6, background: "rgba(255,255,255,0.06)", border: "1px solid " + LINE }} />
                             <div style={{ position: "absolute", left: 0, right: 0, top: "72%", height: "17%", display: "flex", alignItems: "center", gap: 2 }}>
-                                {Array.from({ length: 96 }).map((_, i) => (
-                                    <span key={i} style={{ flex: 1, height: 18 + 70 * Math.abs(Math.sin(i * 0.7) * Math.cos(i * 0.23)) + "%", borderRadius: 2, background: "rgba(255,255,255,0.16)" }} />
+                                {WAVE_HEIGHTS.map((height, i) => (
+                                    <span key={i} style={{ flex: 1, height, borderRadius: 2, background: "rgba(255,255,255,0.16)" }} />
                                 ))}
                             </div>
                             <motion.div style={{ position: "absolute", top: "-2%", bottom: "-2%", left: head, width: 2, marginLeft: -1, background: INK, borderRadius: 2 }}>
