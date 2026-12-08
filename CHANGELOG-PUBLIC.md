@@ -7,6 +7,8 @@
 - Trim, split, join, and import clips, then add crossfades or fades to black.
 - Export MP4 and GIF with fewer media buffers kept in memory.
 - Website: a new, darker home page with live demos of every tool and an accent colour picker you can try.
+- Website: the logo and browser-tab icon follow the accent colour you pick, and links shared on social media show a preview card.
+- Fixed: recorded system sound and microphone audio no longer crackle.
 
 
 User-facing changes only, grouped by date under Added / Improved / Fixed.
