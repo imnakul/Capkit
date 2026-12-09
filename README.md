@@ -3,14 +3,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/imnakul/snaphub/releases/latest"><img alt="Download the latest release" src="https://img.shields.io/badge/download-latest%20release-D9FF43?style=flat-square&labelColor=151714"></a>
+  <a href="https://github.com/imnakul/Capkit/releases/latest"><img alt="Download the latest release" src="https://img.shields.io/badge/download-latest%20release-D9FF43?style=flat-square&labelColor=151714"></a>
   <img alt="Platform: Windows 11" src="https://img.shields.io/badge/platform-Windows%2011-D9FF43?style=flat-square&labelColor=151714">
   <img alt="Built with Tauri 2" src="https://img.shields.io/badge/built%20with-Tauri%202-D9FF43?style=flat-square&labelColor=151714">
   <a href="LICENSE"><img alt="License: proprietary" src="https://img.shields.io/badge/license-proprietary-D9FF43?style=flat-square&labelColor=151714"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/imnakul/snaphub/releases/latest"><b>Download for Windows</b></a>
+  <a href="https://github.com/imnakul/Capkit/releases/latest"><b>Download for Windows</b></a>
   &nbsp;·&nbsp;
   <a href="https://capkit.nakulsrivastava.com/">Website</a>
   &nbsp;·&nbsp;
@@ -115,7 +115,7 @@ The selected area becomes the editor. Tools appear right beside it.
 
 ## Install
 
-1. Download `CapKit_<version>_x64-setup.exe` from the [latest release](https://github.com/imnakul/snaphub/releases/latest).
+1. Download `CapKit_<version>_x64-setup.exe` from the [latest release](https://github.com/imnakul/Capkit/releases/latest).
 2. Run it. It installs for your user account only and doesn't need admin rights.
 3. CapKit starts in the system tray. Press `Alt+Shift+S` to capture.
 
