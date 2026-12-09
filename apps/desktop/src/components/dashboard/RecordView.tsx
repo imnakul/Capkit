@@ -6,7 +6,7 @@ import {
   recordingLibraryStorageKey,
   type RecordingArtifacts,
 } from "../../domain/recording";
-import { copyRecording, openRecorder, openRecording, recordingSupported, revealRecording } from "../../lib/recordingTauri";
+import { copyRecording, openRecorder, openRecording, pickStudioVideo, recordingSupported, revealRecording } from "../../lib/recordingTauri";
 import { describeInvokeError } from "../../lib/tauri";
 import { ChevronDown, Delete, Film, FolderOpen, Record } from "../icons";
 import { Button } from "../ui/Button";
@@ -55,6 +55,20 @@ export function RecordView(): React.JSX.Element {
     window.addEventListener("storage", onStorage);
     return (): void => window.removeEventListener("storage", onStorage);
   }, []);
+
+  async function importVideo(): Promise<void> {
+    setError(null);
+    try {
+      const source = await pickStudioVideo();
+      if (source === null) return;
+      const entries = [source, ...readLibrary()];
+      window.localStorage.setItem(recordingLibraryStorageKey, JSON.stringify(entries));
+      setLibrary(entries);
+      setEditing(source);
+    } catch (cause: unknown) {
+      setError(describeInvokeError(cause, "That MP4 could not be imported"));
+    }
+  }
 
   async function play(item: RecordingArtifacts): Promise<void> {
     setError(null);
@@ -132,10 +146,13 @@ export function RecordView(): React.JSX.Element {
       <PageHeader
         title="Screen record"
         trailing={
-          <Button aria-label="Start recording" disabled={supported === false || opening} variant="primary" onClick={() => void start()}>
-            <Record aria-hidden="true" size={13} />
-            Start recording
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button disabled={supported === false || opening} onClick={() => void importVideo()}>Import MP4</Button>
+            <Button aria-label="Start recording" disabled={supported === false || opening} variant="primary" onClick={() => void start()}>
+              <Record aria-hidden="true" size={13} />
+              Start recording
+            </Button>
+          </div>
         }
       />
 

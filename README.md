@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src=".github/assets/capkit-showcase.png" alt="CapKit Showcase: a screenshot framed on a dark wallpaper with padding and a shadow, edited in the Showcase workspace" width="100%">
+  <img src=".github/assets/capkit-showcase.jpg" alt="The CapKit website hero, Capture. Record. Showcase. One tiny kit for Windows., in a tilted browser window with more of the page stacked behind it" width="100%">
 </p>
 
 ---

@@ -1,6 +1,6 @@
 [package]
 name = "capkit-desktop"
-version = "0.7.1"
+version = "0.8.0"
 description = "CapKit lightweight desktop toolkit to capture, record, and showcase"
 authors = ["CapKit"]
 edition = "2024"
@@ -56,10 +56,10 @@ windows = { version = "0.62.2", features = [
   "Graphics_Capture", "Graphics_DirectX_Direct3D11",
   "Win32_System_WinRT", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture",
   "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi",
-  "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi",
+  "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm",
   # Encoding through the OS sink writer, and WASAPI for system/microphone audio.
   "Win32_Media_MediaFoundation", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints",
-  "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Devices_FunctionDiscovery",
+  "Win32_System_Com_StructuredStorage", "Win32_System_Ole", "Win32_System_Variant", "Win32_Devices_FunctionDiscovery",
   "Win32_UI_Shell_PropertiesSystem",
   # Cursor sampling and the shared QPC clock.
   "Win32_UI_Input", "Win32_System_Performance", "Win32_System_Threading",

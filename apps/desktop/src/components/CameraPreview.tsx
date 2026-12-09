@@ -99,6 +99,7 @@ export function CameraPreview(): React.JSX.Element {
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chainRef = useRef<Promise<void>>(Promise.resolve());
+  const pendingBytes = useRef(0);
   const appendFailedRef = useRef(false);
 
   const stopStream = useCallback((): void => {
@@ -162,6 +163,28 @@ export function CameraPreview(): React.JSX.Element {
 
   // Camera track: records the preview's stream while a recording runs.
   useEffect(() => {
+    const enqueue = (chunk: Blob, recorder: MediaRecorder): void => {
+      if (chunk.size === 0 || appendFailedRef.current) return;
+      const stopOnFailure = (): void => {
+        appendFailedRef.current = true;
+        if (recorder.state !== "inactive") {
+          try { recorder.stop(); } catch { /* the camera is already closing */ }
+        }
+      };
+      if (pendingBytes.current + chunk.size > 8 * 1024 * 1024) {
+        stopOnFailure();
+        return;
+      }
+      pendingBytes.current += chunk.size;
+      chainRef.current = chainRef.current.then(async () => {
+        // Convert and write one slice at a time in MediaRecorder event order.
+        for (let offset = 0; offset < chunk.size; offset += 1024 * 1024) {
+          const buffer = await chunk.slice(offset, offset + 1024 * 1024).arrayBuffer();
+          await appendCameraChunk(new Uint8Array(buffer));
+        }
+      }).catch(stopOnFailure).finally(() => { pendingBytes.current -= chunk.size; });
+    };
+
     let stops: (() => void)[] = [];
     void (async (): Promise<void> => {
       stops = [
@@ -179,25 +202,7 @@ export function CameraPreview(): React.JSX.Element {
               });
               recorderRef.current = recorder;
               appendFailedRef.current = false;
-              recorder.ondataavailable = (event: BlobEvent): void => {
-                if (event.data.size === 0) return;
-                event.data.arrayBuffer().then((buffer) => {
-                  chainRef.current = chainRef.current.then(() =>
-                    appendCameraChunk(new Uint8Array(buffer)).catch(() => {
-                      appendFailedRef.current = true;
-                      const active = recorderRef.current;
-                      recorderRef.current = null;
-                      if (active !== null && active.state !== "inactive") {
-                        try {
-                          active.stop();
-                        } catch {
-                          // Already stopping.
-                        }
-                      }
-                    }),
-                  );
-                }).catch(() => undefined);
-              };
+              recorder.ondataavailable = (event: BlobEvent): void => enqueue(event.data, recorder);
               recorder.start(1000);
             })
             .catch(() => undefined);
@@ -221,19 +226,10 @@ export function CameraPreview(): React.JSX.Element {
           recorderRef.current = null;
           const finished = new Promise<void>((resolve) => {
             const done = (): void => resolve();
-            recorder.ondataavailable = (event: BlobEvent): void => {
-              if (event.data.size === 0) return;
-              event.data.arrayBuffer().then((buffer) => {
-                chainRef.current = chainRef.current.then(() =>
-                  appendCameraChunk(new Uint8Array(buffer)).catch(() => undefined),
-                );
-              }).catch(() => undefined);
-            };
             recorder.onstop = (): void => done();
-            try {
-              recorder.stop();
-            } catch {
-              done();
+            if (recorder.state === "inactive") done();
+            else {
+              try { recorder.stop(); } catch { done(); }
             }
           });
           void finished.then(() => chainRef.current).then(() => {

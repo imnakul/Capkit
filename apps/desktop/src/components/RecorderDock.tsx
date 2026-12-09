@@ -44,7 +44,7 @@ import {
 import { describeInvokeError } from "../lib/tauri";
 import { Cancel, ChevronDown, Computer, Crop, Delete, Grip, Keyboard, Mic, Pause, Play, Record, SelectPointer, Settings, Speaker, Stop, Video } from "./icons";
 
-type Phase = "setup" | "counting" | "recording" | "saving";
+type Phase = "setup" | "counting" | "recording" | "saving" | "save-failed";
 
 const modes: readonly { id: CaptureMode; label: string; icon: typeof Computer }[] = [
   { id: "display", label: "Screen", icon: Computer },
@@ -411,7 +411,7 @@ export function RecorderDock(): React.JSX.Element {
     // target is visible before a single frame is captured.
     const bounds =
       settings.mode === "region" && region !== null ? region.bounds : target.bounds;
-    void showRecordingBorder(bounds).catch(() => undefined);
+    if (settings.mode !== "window") void showRecordingBorder(bounds).catch(() => undefined);
     if (settings.countdown <= 0) {
       void begin();
       return;
@@ -441,13 +441,16 @@ export function RecorderDock(): React.JSX.Element {
     return (): void => window.clearInterval(timer);
   }, [phase]);
 
-  async function finish(): Promise<void> {
+  const finishing = useRef(false);
+  const finish = useCallback(async (): Promise<void> => {
+    if (finishing.current) return;
+    finishing.current = true;
+    setError(null);
     setPhase("saving");
-    await hideRecordingBorder();
     try {
-      if (camera) {
-        await finishCameraTrack();
-      }
+      await hideRecordingBorder().catch(() => undefined);
+      await setRecordingPaused(true).catch(() => undefined);
+      if (camera) await finishCameraTrack();
       const artifacts = await stopRecording();
       const raw = window.localStorage.getItem(recordingLibraryStorageKey);
       const parsed = raw === null ? null : recordingLibrarySchema.safeParse(JSON.parse(raw) as unknown);
@@ -458,10 +461,16 @@ export function RecorderDock(): React.JSX.Element {
       );
       await closeRecorder();
     } catch (cause: unknown) {
-      setPhase("recording");
+      setPhase("save-failed");
       setError(describeInvokeError(cause, "That recording could not be saved"));
+    } finally {
+      finishing.current = false;
     }
-  }
+  }, [camera]);
+
+  useEffect(() => {
+    if (phase === "recording" && stats?.ended === true) void finish();
+  }, [finish, phase, stats?.ended]);
 
   async function discard(): Promise<void> {
     await hideRecordingBorder();
@@ -501,7 +510,7 @@ export function RecorderDock(): React.JSX.Element {
         role="toolbar"
         onKeyDown={handleCardKeyDown}
       >
-        {phase === "recording" || phase === "saving" ? (
+        {phase === "recording" || phase === "saving" || phase === "save-failed" ? (
           <div className="flex items-center gap-2.5">
             <DragGrip onDrag={startWindowDrag} />
             <span
@@ -522,7 +531,7 @@ export function RecorderDock(): React.JSX.Element {
               <button
                 aria-label={paused ? "Resume recording" : "Pause recording"}
                 className={controlClass}
-                disabled={phase === "saving"}
+                disabled={phase !== "recording"}
                 type="button"
                 onClick={() => {
                   void setRecordingPaused(!paused)
@@ -534,24 +543,24 @@ export function RecorderDock(): React.JSX.Element {
                 {paused ? "Resume" : "Pause"}
               </button>
               <button
-                aria-label="Discard this recording"
+                aria-label={phase === "save-failed" ? "Close recorder" : "Discard this recording"}
                 className={controlClass}
                 disabled={phase === "saving"}
                 type="button"
                 onClick={() => void discard()}
               >
                 <Delete aria-hidden="true" size={14} />
-                Discard
+                {phase === "save-failed" ? "Close" : "Discard"}
               </button>
               <button
-                aria-label="Stop and save this recording"
+                aria-label={phase === "save-failed" ? "Retry save" : "Stop and save this recording"}
                 className="inline-flex items-center gap-1.5 rounded-md bg-[#ff5b4d] px-3 py-1.5 text-[12px] font-bold text-white outline-none transition hover:bg-[#ff7468] focus-visible:ring-2 focus-visible:ring-white disabled:opacity-50"
                 disabled={phase === "saving"}
                 type="button"
                 onClick={() => void finish()}
               >
                 <Stop aria-hidden="true" size={14} />
-                {phase === "saving" ? "Saving…" : "Stop"}
+                {phase === "saving" ? "Saving…" : phase === "save-failed" ? "Retry save" : "Stop"}
               </button>
             </div>
           </div>
@@ -668,16 +677,20 @@ export function RecorderDock(): React.JSX.Element {
                       </select>
                     </label>
 
-                    <button
-                      aria-pressed={settings.showCursor}
-                      className={controlClass}
-                      title="Shows the mouse pointer in the video file. Zoom on click works either way."
-                      type="button"
-                      onClick={() => patch({ showCursor: !settings.showCursor })}
-                    >
+                    <label className="flex items-center gap-1.5 text-[12px] font-semibold text-stone-400">
                       <SelectPointer aria-hidden="true" size={14} />
-                      Show cursor
-                    </button>
+                      Cursor
+                      <select
+                        aria-label="Recording cursor mode"
+                        className={selectClass}
+                        title="Editable cursor appears in Studio exports. System cursor appears in the raw video."
+                        value={settings.cursorMode}
+                        onChange={(event) => patch({ cursorMode: event.currentTarget.value === "system" ? "system" : "editable" })}
+                      >
+                        <option value="editable">Editable</option>
+                        <option value="system">System</option>
+                      </select>
+                    </label>
 
                     <button
                       aria-pressed={settings.captureKeystrokes}

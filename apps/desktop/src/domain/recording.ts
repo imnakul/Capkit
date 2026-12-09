@@ -34,6 +34,7 @@ export type AudioDevice = z.infer<typeof audioDeviceSchema>;
 
 export const recordingStatsSchema = z.object({
   paused: z.boolean().default(false),
+  ended: z.boolean().optional(),
   elapsedSeconds: z.number(),
   encodedFrames: z.number(),
   droppedFrames: z.number(),
@@ -43,6 +44,7 @@ export const recordingStatsSchema = z.object({
 export type RecordingStats = z.infer<typeof recordingStatsSchema>;
 
 export const recordingArtifactsSchema = z.object({
+  embeddedAudio: z.boolean().optional(),
   id: z.string().min(1),
   directory: z.string(),
   videoPath: z.string(),
@@ -50,6 +52,7 @@ export const recordingArtifactsSchema = z.object({
   systemAudioPath: z.string().nullable(),
   microphonePath: z.string().nullable(),
   cameraPath: z.string().nullable().default(null),
+  cameraOffsetSeconds: z.number().nonnegative().optional(),
   /** The pointer is burned into the frames; older recordings never were. */
   cursorInVideo: z.boolean().default(false),
   width: z.number(),
@@ -89,15 +92,7 @@ export const recorderSettingsSchema = z.object({
   microphone: z.boolean(),
   microphoneDeviceId: z.string(),
   systemAudioDeviceId: z.string().default(""),
-  /**
-   * Burns the hardware pointer into the video, so the file shows it in any
-   * player. On by default. The cursor track is recorded either way, so zoom on
-   * click still works; Studio just stops drawing its own pointer on top.
-   *
-   * A new key with its own default: settings saved before this existed stored
-   * the old `captureCursor: false`, which would otherwise keep it off.
-   */
-  showCursor: z.boolean().default(true),
+  cursorMode: z.enum(["editable", "system"]).default("editable"),
   /**
    * Records key presses for the Studio overlay. Off by default and opt-in:
    * shortcut names are kept, but typed characters are stored only as "typing
@@ -117,7 +112,7 @@ export const defaultRecorderSettings: RecorderSettings = {
   microphone: false,
   microphoneDeviceId: "",
   systemAudioDeviceId: "",
-  showCursor: true,
+  cursorMode: "editable",
   captureKeystrokes: false,
 };
 
@@ -182,6 +177,7 @@ export function toRecordingRequest(
   region: { x: number; y: number; width: number; height: number } | null,
 ): {
   displayId: string;
+  windowId?: number;
   region: { x: number; y: number; width: number; height: number } | null;
   fps: number;
   captureCursor: boolean;
@@ -191,14 +187,14 @@ export function toRecordingRequest(
   microphoneDeviceId: string | null;
   systemAudioDeviceId: string | null;
 } {
-  // A window is recorded as the crop of its display that it currently occupies,
-  // so it survives being resized mid-recording.
-  const crop = settings.mode === "region" ? region : settings.mode === "window" ? source.bounds : null;
+  const id = settings.mode === "window" ? /^window:(\d+)$/.exec(source.id)?.[1] : undefined;
+  const windowId = id === undefined ? undefined : z.number().int().positive().max(0xffffffff).parse(Number(id));
   return {
     displayId: source.displayId,
-    region: crop,
+    ...(windowId === undefined ? {} : { windowId }),
+    region: settings.mode === "region" ? region : null,
     fps: resolveFrameRate(settings.fps, source.refreshRate),
-    captureCursor: settings.showCursor,
+    captureCursor: settings.cursorMode === "system",
     captureKeystrokes: settings.captureKeystrokes,
     systemAudio: settings.systemAudio,
     microphone: settings.microphone,
@@ -210,6 +206,10 @@ export function toRecordingRequest(
 /** Reads stored recorder settings, falling back to defaults on any problem. */
 export function readRecorderSettings(raw: string | null): RecorderSettings {
   if (raw === null) return defaultRecorderSettings;
-  const parsed = recorderSettingsSchema.safeParse(JSON.parse(raw) as unknown);
-  return parsed.success ? parsed.data : defaultRecorderSettings;
+  try {
+    const parsed = recorderSettingsSchema.safeParse(JSON.parse(raw) as unknown);
+    return parsed.success ? parsed.data : defaultRecorderSettings;
+  } catch {
+    return defaultRecorderSettings;
+  }
 }

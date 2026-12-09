@@ -6,9 +6,10 @@ use std::time::Duration;
 
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Media::Audio::{
-    AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK,
-    DEVICE_STATE_ACTIVE, IAudioCaptureClient, IAudioClient, IMMDevice, IMMDeviceEnumerator,
-    MMDeviceEnumerator, WAVE_FORMAT_PCM, WAVEFORMATEX, eCapture, eConsole, eRender,
+    AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR, AUDCLNT_SHAREMODE_SHARED,
+    AUDCLNT_STREAMFLAGS_LOOPBACK, DEVICE_STATE_ACTIVE, IAudioCaptureClient, IAudioClient,
+    IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, WAVE_FORMAT_PCM, WAVEFORMATEX, eCapture,
+    eConsole, eRender,
 };
 use windows::Win32::Media::MediaFoundation::{
     IMFSinkWriter, MF_MT_AUDIO_AVG_BYTES_PER_SECOND, MF_MT_AUDIO_BITS_PER_SAMPLE,
@@ -19,10 +20,13 @@ use windows::Win32::Media::MediaFoundation::{
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, STGM_READ,
 };
+use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use windows::core::HSTRING;
 
 use crate::domain::AudioDeviceDto;
 use crate::error::SnaphubError;
+
+use super::clock::RecordingClock;
 
 /// Everything is resampled to this rate so the two tracks mix without work.
 const TARGET_RATE: u32 = 48_000;
@@ -127,7 +131,7 @@ fn device_name(device: &IMMDevice) -> Option<String> {
 }
 
 /// Wraps the sink writer for one AAC track.
-struct AudioEncoder {
+pub(super) struct AudioEncoder {
     writer: IMFSinkWriter,
     stream: u32,
     written_frames: u64,
@@ -142,7 +146,13 @@ impl AudioEncoder {
         // SAFETY: the URL is live for the duration of the call.
         let writer =
             unsafe { MFCreateSinkWriterFromURL(&url, None, None) }.map_err(SnaphubError::audio)?;
+        let encoder = Self::attach(writer)?;
+        // SAFETY: its stream is configured and the writer has not started.
+        unsafe { encoder.writer.BeginWriting() }.map_err(SnaphubError::audio)?;
+        Ok(encoder)
+    }
 
+    pub(super) fn attach(writer: IMFSinkWriter) -> Result<Self, SnaphubError> {
         // SAFETY: out-parameter is a local, checked on use.
         let output = unsafe { MFCreateMediaType() }.map_err(SnaphubError::audio)?;
         // SAFETY: `output` is live and every key is a valid GUID.
@@ -199,9 +209,6 @@ impl AudioEncoder {
         }
         // SAFETY: `stream` was just returned by AddStream.
         unsafe { writer.SetInputMediaType(stream, &input, None) }.map_err(SnaphubError::audio)?;
-        // SAFETY: the writer is configured.
-        unsafe { writer.BeginWriting() }.map_err(SnaphubError::audio)?;
-
         Ok(Self {
             writer,
             stream,
@@ -210,7 +217,7 @@ impl AudioEncoder {
     }
 
     /// Appends interleaved 16-bit stereo frames.
-    fn write(&mut self, pcm: &[i16]) -> Result<(), SnaphubError> {
+    pub(super) fn write(&mut self, pcm: &[i16]) -> Result<(), SnaphubError> {
         if pcm.is_empty() {
             return Ok(());
         }
@@ -271,13 +278,17 @@ pub struct AudioTrack {
 }
 
 impl AudioTrack {
-    pub fn start(source: AudioSource, path: PathBuf) -> Result<Self, SnaphubError> {
+    pub(super) fn start(
+        source: AudioSource,
+        path: PathBuf,
+        clock: Arc<RecordingClock>,
+    ) -> Result<Self, SnaphubError> {
         let running = Arc::new(AtomicBool::new(true));
         let thread_running = Arc::clone(&running);
         let thread_path = path.clone();
 
         let handle = thread::spawn(move || {
-            if let Err(error) = capture_loop(source, &thread_path, &thread_running) {
+            if let Err(error) = capture_loop(source, &thread_path, &thread_running, &clock) {
                 // A failed audio track must not take the recording down with it;
                 // the video is the artefact the user cannot recreate.
                 eprintln!("SH-AUDIO-001: {error}");
@@ -425,6 +436,7 @@ fn capture_loop(
     source: AudioSource,
     path: &Path,
     running: &AtomicBool,
+    clock: &RecordingClock,
 ) -> Result<(), SnaphubError> {
     // SAFETY: COM is initialised for this thread; S_FALSE on repeat is fine.
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
@@ -473,74 +485,205 @@ fn capture_loop(
     unsafe { client.Start() }.map_err(SnaphubError::audio)?;
 
     let mut encoder = AudioEncoder::new(path)?;
-    let mut pcm: Vec<i16> = Vec::with_capacity(TARGET_RATE as usize);
-    let mut elapsed = Duration::ZERO;
+    let mut pcm: Vec<i16> = Vec::with_capacity(TARGET_RATE as usize / 5);
+    let mut converted = Vec::new();
     let poll = Duration::from_millis(10);
+    let mut frequency = 0i64;
+    // SAFETY: QPC writes its result into initialized storage.
+    unsafe { QueryPerformanceFrequency(&mut frequency) }.map_err(SnaphubError::audio)?;
 
     while running.load(Ordering::Relaxed) {
         loop {
-            // SAFETY: `capture` is live for the whole loop.
-            let available = unsafe { capture.GetNextPacketSize() }.unwrap_or(0);
+            // SAFETY: capture is live for the whole loop.
+            let available = unsafe { capture.GetNextPacketSize() }.map_err(SnaphubError::audio)?;
             if available == 0 {
                 break;
             }
             let mut data = std::ptr::null_mut();
             let mut frames = 0u32;
             let mut flags = 0u32;
-            // SAFETY: all out-parameters are owned locals; the buffer is released
-            // immediately after being copied out.
-            let taken =
-                unsafe { capture.GetBuffer(&mut data, &mut frames, &mut flags, None, None) };
-            if taken.is_err() {
-                break;
+            let mut packet_qpc = 0u64;
+            // SAFETY: the initialized out parameters and capture client are live.
+            unsafe {
+                capture.GetBuffer(
+                    &mut data,
+                    &mut frames,
+                    &mut flags,
+                    None,
+                    Some(&mut packet_qpc),
+                )
             }
-            if frames > 0 && !data.is_null() {
-                let silent = (flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) != 0;
+            .map_err(SnaphubError::audio)?;
+            converted.clear();
+            if frames > 0 && clock.active_time().is_some() {
+                let silent = data.is_null() || (flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) != 0;
                 if silent {
-                    // The endpoint says this span is silence and the buffer
-                    // contents are undefined, so emit real zeroes for it.
-                    pcm.extend(std::iter::repeat_n(
-                        0i16,
-                        frames as usize * TARGET_CHANNELS as usize,
-                    ));
+                    let count = (u64::from(frames) * u64::from(TARGET_RATE)
+                        / u64::from(format.nSamplesPerSec.max(1)))
+                        as usize;
+                    converted.resize(count * TARGET_CHANNELS as usize, 0);
                 } else {
                     let bytes = frames as usize * usize::from(format.nBlockAlign);
-                    // SAFETY: WASAPI guarantees `frames * nBlockAlign` readable
-                    // bytes at `data` until ReleaseBuffer is called.
+                    // SAFETY: WASAPI guarantees this length until ReleaseBuffer.
                     let raw = unsafe { std::slice::from_raw_parts(data, bytes) };
-                    convert(raw, &format, &mut pcm);
+                    convert(raw, &format, &mut converted);
                 }
             }
-            // SAFETY: matches the GetBuffer above exactly once.
-            let _ = unsafe { capture.ReleaseBuffer(frames) };
+            // SAFETY: each successful GetBuffer is paired with this release.
+            unsafe { capture.ReleaseBuffer(frames) }.map_err(SnaphubError::audio)?;
+            if converted.is_empty() {
+                continue;
+            }
+
+            let Some((before, current)) = clock.active_span() else {
+                continue;
+            };
+            let mut now = 0i64;
+            // SAFETY: QPC writes its result to the initialized local above.
+            unsafe { QueryPerformanceCounter(&mut now) }.map_err(SnaphubError::audio)?;
+            let size = converted.len() / TARGET_CHANNELS as usize;
+            let packet_seconds = size as f64 / f64::from(TARGET_RATE);
+            let age = if packet_qpc == 0
+                || (flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR.0 as u32) != 0
+            {
+                packet_seconds
+            } else {
+                (now as f64 / frequency.max(1) as f64 - packet_qpc as f64 / HNS_PER_SECOND as f64)
+                    .max(0.0)
+            };
+            let packet_from =
+                (before.as_secs_f64() + current.as_secs_f64() - age) * f64::from(TARGET_RATE);
+            let start = packet_from.round() as i64;
+            let resume = (before.as_secs_f64() * f64::from(TARGET_RATE)).round() as u64;
+            let next = encoder.written_frames + pcm.len() as u64 / u64::from(TARGET_CHANNELS);
+            let Some((at, skip)) = place_packet(next, resume, start, size) else {
+                continue;
+            };
+            pad_audio(&mut encoder, &mut pcm, at)?;
+            pcm.extend_from_slice(&converted[skip * TARGET_CHANNELS as usize..]);
         }
 
-        if pcm.len() >= TARGET_RATE as usize {
+        if pcm.len() >= TARGET_RATE as usize / 5 {
             encoder.write(&pcm)?;
             pcm.clear();
         }
 
-        thread::sleep(poll);
-        elapsed += poll;
-        // A loopback endpoint delivers nothing at all while the machine is
-        // silent. Without this the track ends up shorter than the video and
-        // drifts further out of sync the longer the recording runs.
-        if source.is_loopback() {
+        // Keep silent intervals in the output while allowing delayed endpoint
+        // packets to arrive with their actual QPC timestamps.
+        if let Some(elapsed) = clock.active_time() {
             let expected = (elapsed.as_secs_f64() * f64::from(TARGET_RATE)) as u64;
-            let written = encoder.written_frames + pcm.len() as u64 / u64::from(TARGET_CHANNELS);
-            if expected > written + u64::from(TARGET_RATE) / 10 {
-                let missing = (expected - written) as usize * TARGET_CHANNELS as usize;
-                pcm.extend(std::iter::repeat_n(0i16, missing));
-            }
+            pad_audio(
+                &mut encoder,
+                &mut pcm,
+                expected.saturating_sub(u64::from(TARGET_RATE) / 5),
+            )?;
         }
+        thread::sleep(poll);
     }
 
-    if !pcm.is_empty() {
-        encoder.write(&pcm)?;
-    }
+    let end = (clock.elapsed().as_secs_f64() * f64::from(TARGET_RATE)).round() as u64;
+    pad_audio(&mut encoder, &mut pcm, end)?;
+    let remaining = end.saturating_sub(encoder.written_frames) as usize * TARGET_CHANNELS as usize;
+    pcm.truncate(remaining);
+    encoder.write(&pcm)?;
     // SAFETY: the client was started above.
     let _ = unsafe { client.Stop() };
     encoder.finish()
+}
+
+/// How far a packet's timestamp may disagree with the end of the written audio
+/// before it is treated as a real gap or overlap: 20 ms.
+///
+/// Packet timestamps jitter by a few milliseconds against the recording clock
+/// (measured: median 4.4 ms, p90 6.6 ms on a 48 kHz loopback endpoint). Placing
+/// every packet exactly at its timestamp turned that jitter into a dropped or
+/// zero-filled sliver at almost every packet boundary, which is audible as
+/// constant crackle. Within this window packets are appended back to back.
+const JITTER_TOLERANCE_FRAMES: i64 = TARGET_RATE as i64 / 50;
+
+/// Decides where a captured packet of `size` frames goes.
+///
+/// `next` is the first frame not yet written, `resume` the first frame of the
+/// current active span (after a pause), and `start` the frame the packet's own
+/// timestamp maps to. Returns the frame to pad silence up to and how many
+/// leading packet frames to drop, or `None` when the packet lies entirely in
+/// audio that is already written.
+fn place_packet(next: u64, resume: u64, start: i64, size: usize) -> Option<(u64, usize)> {
+    let at = next.max(resume);
+    let drift = start.saturating_sub(i64::try_from(at).unwrap_or(i64::MAX));
+    if drift > JITTER_TOLERANCE_FRAMES {
+        // A real gap, such as a loopback endpoint that stopped sending while
+        // nothing played: keep the packet at its timestamp.
+        return Some((at.saturating_add_signed(drift), 0));
+    }
+    if drift < -JITTER_TOLERANCE_FRAMES {
+        // The packet overlaps written audio: drop the overlap to stay in sync.
+        let skip = usize::try_from(drift.unsigned_abs()).unwrap_or(usize::MAX);
+        return (skip < size).then_some((at, skip));
+    }
+    Some((at, 0))
+}
+
+fn pad_audio(encoder: &mut AudioEncoder, pcm: &mut Vec<i16>, to: u64) -> Result<(), SnaphubError> {
+    let channels = TARGET_CHANNELS as usize;
+    let next = encoder.written_frames + (pcm.len() / channels) as u64;
+    let mut gap = to.saturating_sub(next);
+    let block = u64::from(TARGET_RATE) / 10;
+    while gap > block {
+        pcm.resize(pcm.len() + block as usize * channels, 0);
+        encoder.write(pcm)?;
+        pcm.clear();
+        gap -= block;
+    }
+    pcm.resize(pcm.len() + gap as usize * channels, 0);
+    Ok(())
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use super::{JITTER_TOLERANCE_FRAMES, place_packet};
+
+    const PACKET: usize = 480; // 10 ms at 48 kHz
+
+    #[test]
+    fn jittered_packets_are_appended_back_to_back() {
+        // 4.4 ms late and 6.6 ms early: both within tolerance, no pad, no drop.
+        assert_eq!(place_packet(48_000, 0, 48_211, PACKET), Some((48_000, 0)));
+        assert_eq!(place_packet(48_000, 0, 47_684, PACKET), Some((48_000, 0)));
+    }
+
+    #[test]
+    fn a_real_gap_is_padded_with_silence() {
+        let start = 48_000 + JITTER_TOLERANCE_FRAMES + 1;
+        assert_eq!(
+            place_packet(48_000, 0, start, PACKET),
+            Some((u64::try_from(start).expect("positive"), 0))
+        );
+    }
+
+    #[test]
+    fn an_overlap_beyond_tolerance_drops_the_overlap() {
+        let overlap = JITTER_TOLERANCE_FRAMES + 100;
+        assert_eq!(
+            place_packet(48_000, 0, 48_000 - overlap, 4 * PACKET),
+            Some((48_000, usize::try_from(overlap).expect("positive")))
+        );
+    }
+
+    #[test]
+    fn a_packet_entirely_in_written_audio_is_dropped() {
+        assert_eq!(place_packet(48_000, 0, 40_000, PACKET), None);
+    }
+
+    #[test]
+    fn audio_after_a_pause_starts_at_the_resume_point() {
+        // Written up to 1.0 s when the pause began at 1.2 s of active time:
+        // the gap is filled up to the resume point, then audio continues.
+        assert_eq!(
+            place_packet(48_000, 57_600, 57_650, PACKET),
+            Some((57_600, 0))
+        );
+    }
 }
 
 #[cfg(test)]

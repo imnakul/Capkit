@@ -1,18 +1,38 @@
-import type { Metadata } from "next";
-import { jakarta, jetbrainsMono, caveat } from "@/lib/fonts";
+import type { Metadata, Viewport } from "next";
+import { BRAND, SITE_DESCRIPTION, SITE_KEYWORDS, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/site";
+import { jakarta } from "./fonts";
 import "./globals.css";
 
+// The OG/Twitter image, favicon, apple icon, manifest, robots and sitemap come from the
+// file conventions in this folder (opengraph-image.tsx, icon.svg, …).
 export const metadata: Metadata = {
-  title: "CapKit — Capture, record, and showcase.",
-  description:
-    "A lightweight, always-available screenshot and visual communication utility for Windows. Frozen-screen capture, real annotation, and secure redaction — without opening another app.",
-  metadataBase: new URL("https://snaphub.app"),
+  metadataBase: new URL(SITE_URL),
+  title: { default: SITE_TITLE, template: `%s · ${SITE_NAME}` },
+  description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
+  keywords: SITE_KEYWORDS,
+  category: "technology",
+  alternates: { canonical: "/" },
   openGraph: {
-    title: "CapKit — Capture, record, and showcase.",
-    description:
-      "The useful tools missing from system snipping, exactly where you need them. Fast while active, nearly invisible while idle.",
     type: "website",
+    url: "/",
+    siteName: SITE_NAME,
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    locale: "en_US",
   },
+  twitter: { card: "summary_large_image", title: SITE_TITLE, description: SITE_DESCRIPTION },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1 },
+  },
+  formatDetection: { telephone: false, email: false, address: false },
+};
+
+export const viewport: Viewport = {
+  themeColor: BRAND.pageBackground,
+  colorScheme: "dark",
 };
 
 export default function RootLayout({
@@ -21,11 +41,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>): React.JSX.Element {
   return (
-    <html
-      lang="en"
-      className={`${jakarta.variable} ${jetbrainsMono.variable} ${caveat.variable} h-full`}
-    >
-      <body className="flex min-h-full flex-col bg-paper text-ink antialiased">
+    <html lang="en" className={`${jakarta.variable} h-full`}>
+      <body className="flex min-h-full flex-col bg-v2-bg text-v2-text antialiased">
         {children}
       </body>
     </html>

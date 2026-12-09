@@ -235,12 +235,17 @@ export function generateZoomKeyframes(
     }
 
     const firstFocus = { cx: first.cx / source.width, cy: first.cy / source.height };
-    keyframes.push(at(first.start - options.leadSeconds - options.transitionSeconds, 1, firstFocus.cx, firstFocus.cy));
-    keyframes.push(at(first.start - options.leadSeconds, options.scale, firstFocus.cx, firstFocus.cy));
+    const transition = Math.max(1 / 60, options.transitionSeconds);
+    const enterStart = Math.max(0, first.start - options.leadSeconds - transition);
+    keyframes.push(at(enterStart, 1, firstFocus.cx, firstFocus.cy));
+    keyframes.push(at(enterStart + transition, options.scale, firstFocus.cx, firstFocus.cy));
 
+    let arrival = enterStart + transition;
     for (const cluster of bridged.slice(1)) {
-      keyframes.push(at(cluster.start, options.scale, cluster.cx / source.width, cluster.cy / source.height));
+      arrival = Math.max(cluster.start, arrival + transition / 2);
+      keyframes.push(at(arrival, options.scale, cluster.cx / source.width, cluster.cy / source.height));
     }
+    end = Math.max(end, arrival);
 
     const focus = { cx: last.cx / source.width, cy: last.cy / source.height };
     keyframes.push(at(end + options.holdSeconds, options.scale, focus.cx, focus.cy));
@@ -292,9 +297,9 @@ export function zoomAt(
 
   const span = b.time - a.time;
   const progress = span <= 0 ? 1 : easeInOut((time - a.time) / span);
+  const scale = a.scale + (b.scale - a.scale) * progress;
   return {
-    scale: a.scale + (b.scale - a.scale) * progress,
-    cx: a.cx + (b.cx - a.cx) * progress,
-    cy: a.cy + (b.cy - a.cy) * progress,
+    scale,
+    ...clampFocus(a.cx + (b.cx - a.cx) * progress, a.cy + (b.cy - a.cy) * progress, scale),
   };
 }

@@ -52,16 +52,15 @@ describe("requests", () => {
     expect(request.region).toBeNull();
   });
 
-  it("records a window as a crop of the display it sits on", () => {
+  it("records the selected window handle without a display crop", () => {
     const request = toRecordingRequest(
       { ...defaultRecorderSettings, mode: "window" },
       window,
       null,
     );
-    // A per-window capture would break the moment the window is resized, so the
-    // window's bounds travel as a crop of its display instead.
     expect(request.displayId).toBe("1");
-    expect(request.region).toEqual(window.bounds);
+    expect(request.windowId).toBe(9);
+    expect(request.region).toBeNull();
   });
 
   it("passes a drawn region straight through", () => {
@@ -117,17 +116,15 @@ describe("requests", () => {
     expect(parsed.fps).toBe(30);
   });
 
-  it("leaves the hardware cursor out of the frames by default", () => {
-    // The cursor is recorded as its own track precisely so the editor can
-    // smooth it; burning it in would make that impossible.
-    expect(toRecordingRequest(defaultRecorderSettings, display, null).captureCursor).toBe(true);
-    expect(toRecordingRequest({ ...defaultRecorderSettings, showCursor: false }, display, null).captureCursor).toBe(false);
+  it("defaults to an editable cursor and can burn in the system pointer", () => {
+    expect(toRecordingRequest(defaultRecorderSettings, display, null).captureCursor).toBe(false);
+    expect(toRecordingRequest({ ...defaultRecorderSettings, cursorMode: "system" }, display, null).captureCursor).toBe(true);
   });
 
-  it("turns the cursor on for settings saved while it was off by default", () => {
-    const saved: Record<string, unknown> = { ...defaultRecorderSettings, captureCursor: false };
-    delete saved.showCursor;
-    expect(recorderSettingsSchema.parse(saved).showCursor).toBe(true);
+  it("migrates older cursor settings to the editable default", () => {
+    const saved: Record<string, unknown> = { ...defaultRecorderSettings, showCursor: true };
+    delete saved.cursorMode;
+    expect(recorderSettingsSchema.parse(saved).cursorMode).toBe("editable");
   });
 
   it("keeps keystrokes off unless the user opts in, including for older stored settings", () => {

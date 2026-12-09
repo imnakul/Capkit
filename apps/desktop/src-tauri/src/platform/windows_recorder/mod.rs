@@ -1,5 +1,7 @@
 pub mod audio;
+mod clock;
 pub mod encoder;
+pub(crate) mod mux;
 pub mod pointer;
 pub mod wgc;
 
@@ -9,8 +11,10 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::POINT;
+use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{HMONITOR, MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint};
+use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsWindow};
 
 use image::{DynamicImage, RgbaImage};
 
@@ -25,9 +29,10 @@ use crate::platform::{
 };
 
 use audio::{AudioSource, AudioTrack};
+use clock::RecordingClock;
 use encoder::VideoEncoder;
 use pointer::PointerSampler;
-use wgc::CaptureStream;
+use wgc::{CaptureStream, CaptureTarget, fit_rect};
 
 /// Screen recording on Windows, built on Windows Graphics Capture and the
 /// Media Foundation sink writer.
@@ -239,8 +244,8 @@ impl ScreenRecordingBackend for WindowsRecorderBackend {
             });
         }
 
-        // Windows are recorded as a crop of their display, so each one carries
-        // the display it currently sits on.
+        // The display still supplies the current refresh rate and DPI for a
+        // native window target.
         for window in xcap::Window::all().map_err(SnaphubError::record)? {
             if window.is_minimized().unwrap_or(true) {
                 continue;
@@ -321,6 +326,46 @@ impl WindowCaptureExclusionBackend for WindowsRecorderBackend {
 }
 
 /// Counters shared between the encoder thread and the status command.
+#[derive(Clone, Copy)]
+pub(super) struct PointerGeometry {
+    pub origin: (f64, f64),
+    pub offset: (f64, f64),
+    pub scale: (f64, f64),
+}
+
+fn window_geometry(
+    window: HWND,
+    source: (u32, u32),
+    output: (u32, u32),
+) -> Option<PointerGeometry> {
+    let mut bounds = RECT::default();
+    // SAFETY: bounds is writable and the size matches a RECT.
+    unsafe {
+        if DwmGetWindowAttribute(
+            window,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            (&mut bounds as *mut RECT).cast(),
+            std::mem::size_of::<RECT>() as u32,
+        )
+        .is_err()
+        {
+            GetWindowRect(window, &mut bounds).ok()?;
+        }
+    }
+    let (x, y, width, height) = fit_rect(source, output);
+    if bounds.right <= bounds.left || bounds.bottom <= bounds.top {
+        return None;
+    }
+    Some(PointerGeometry {
+        origin: (f64::from(bounds.left), f64::from(bounds.top)),
+        offset: (f64::from(x), f64::from(y)),
+        scale: (
+            f64::from(width) / f64::from(bounds.right - bounds.left),
+            f64::from(height) / f64::from(bounds.bottom - bounds.top),
+        ),
+    })
+}
+
 #[derive(Default)]
 struct Counters {
     encoded: AtomicU64,
@@ -339,9 +384,11 @@ pub struct WindowsRecordingSession {
     width: u32,
     height: u32,
     fps: u32,
-    started: Instant,
     running: Arc<AtomicBool>,
-    paused: Arc<AtomicBool>,
+    clock: Arc<RecordingClock>,
+    manually_paused: Arc<AtomicBool>,
+    automatically_paused: Arc<AtomicBool>,
+    ended: Arc<AtomicBool>,
     counters: Arc<Counters>,
     worker: Option<JoinHandle<Result<EncoderOutcome, SnaphubError>>>,
     outcome: Arc<Mutex<Option<EncoderOutcome>>>,
@@ -374,9 +421,21 @@ impl WindowsRecordingSession {
 
         let fps = request.fps.clamp(10, 240);
         let id = uuid::Uuid::new_v4().to_string();
-        let video_path = directory.join("video.mp4");
+        let video_path = directory.join("video-source.mp4");
 
-        let stream = CaptureStream::start(monitor, region, request.capture_cursor)?;
+        let window = request
+            .window_id
+            .map(|id| HWND(id as usize as *mut std::ffi::c_void));
+        if let Some(window) = window {
+            // SAFETY: IsWindow validates a handle without dereferencing it.
+            if !unsafe { IsWindow(Some(window)) }.as_bool() {
+                return Err(SnaphubError::Record(
+                    "That window is no longer available".into(),
+                ));
+            }
+        }
+        let target = window.map_or(CaptureTarget::Monitor(monitor), CaptureTarget::Window);
+        let mut stream = CaptureStream::start(target, region, request.capture_cursor)?;
         let width = stream.width;
         let height = stream.height;
         // High refresh rates can exceed what H.264 level 5.2 allows at this
@@ -394,14 +453,28 @@ impl WindowsRecordingSession {
         let mut video = VideoEncoder::new(&video_path, stream.device(), width, height, fps)?;
 
         let running = Arc::new(AtomicBool::new(true));
-        let paused = Arc::new(AtomicBool::new(false));
+        let clock = Arc::new(RecordingClock::default());
+        let manually_paused = Arc::new(AtomicBool::new(false));
+        let automatically_paused = Arc::new(AtomicBool::new(false));
+        let ended = Arc::new(AtomicBool::new(false));
+        let geometry = Arc::new(Mutex::new(PointerGeometry {
+            origin: (area.x, area.y),
+            offset: (0.0, 0.0),
+            scale: (1.0, 1.0),
+        }));
         let counters = Arc::new(Counters::default());
         let outcome = Arc::new(Mutex::new(None));
 
         let thread_running = Arc::clone(&running);
-        let thread_paused = Arc::clone(&paused);
+        let thread_clock = Arc::clone(&clock);
         let thread_counters = Arc::clone(&counters);
         let thread_outcome = Arc::clone(&outcome);
+        let thread_manual_pause = Arc::clone(&manually_paused);
+        let thread_auto_pause = Arc::clone(&automatically_paused);
+        let thread_ended = Arc::clone(&ended);
+        let thread_geometry = Arc::clone(&geometry);
+        // Move a numeric handle into the worker and reconstruct the HWND there.
+        let window_handle = request.window_id;
 
         let worker = thread::spawn(move || {
             // A fixed-rate pacer rather than an arrival-driven loop: the frame
@@ -420,14 +493,28 @@ impl WindowsRecordingSession {
                 }
                 index += 1;
 
-                // While paused the pacer keeps its schedule but writes nothing,
-                // so paused time simply does not exist in the output rather than
-                // appearing as a frozen stretch.
-                if thread_paused.load(Ordering::Relaxed) {
+                if stream.target_closed() {
+                    thread_ended.store(true, Ordering::Release);
+                    break;
+                }
+                let minimized = stream.minimized();
+                if thread_auto_pause.swap(minimized, Ordering::AcqRel) != minimized {
+                    thread_clock
+                        .set_paused(minimized || thread_manual_pause.load(Ordering::Acquire));
+                }
+                if thread_clock.is_paused() || !thread_running.load(Ordering::Relaxed) {
+                    continue;
+                }
+
+                if video.frames() > 0
+                    && ((thread_clock.elapsed().as_secs_f64() * f64::from(fps)).floor() as u64)
+                        < video.frames()
+                {
                     continue;
                 }
 
                 match stream.take_frame() {
+                    Ok(false) if video.frames() == 0 => continue,
                     Ok(fresh) => {
                         if !fresh {
                             // Nothing new arrived, so the previous contents of the
@@ -441,6 +528,17 @@ impl WindowsRecordingSession {
                     }
                 }
 
+                if let Some(id) = window_handle
+                    && let Some(next) = window_geometry(
+                        HWND(id as usize as *mut std::ffi::c_void),
+                        stream.content_size(),
+                        (width, height),
+                    )
+                    && let Ok(mut current) = thread_geometry.lock()
+                {
+                    *current = next;
+                }
+                thread_clock.start();
                 if let Err(error) = video.write_frame(stream.staging()) {
                     result = Err(error);
                     break;
@@ -448,6 +546,8 @@ impl WindowsRecordingSession {
                 thread_counters.encoded.fetch_add(1, Ordering::Relaxed);
             }
 
+            thread_clock.stop();
+            thread_ended.store(true, Ordering::Release);
             stream.stop();
             let frames = video.frames();
             let duration_seconds = video.duration_seconds();
@@ -478,6 +578,9 @@ impl WindowsRecordingSession {
             area,
             scale,
             request.capture_keystrokes,
+            Arc::clone(&clock),
+            geometry,
+            directory,
         ));
 
         let mut audio_failures = Vec::new();
@@ -487,7 +590,12 @@ impl WindowsRecordingSession {
                 audio_failures.push(source.kind());
                 None
             } else {
-                AudioTrack::start(source, directory.join("audio-system.m4a")).ok()
+                AudioTrack::start(
+                    source,
+                    directory.join("audio-system.m4a"),
+                    Arc::clone(&clock),
+                )
+                .ok()
             }
         } else {
             None
@@ -498,7 +606,7 @@ impl WindowsRecordingSession {
                 audio_failures.push(source.kind());
                 None
             } else {
-                AudioTrack::start(source, directory.join("audio-mic.m4a")).ok()
+                AudioTrack::start(source, directory.join("audio-mic.m4a"), Arc::clone(&clock)).ok()
             }
         } else {
             None
@@ -512,9 +620,11 @@ impl WindowsRecordingSession {
                 width,
                 height,
                 fps,
-                started: Instant::now(),
                 running,
-                paused,
+                clock,
+                manually_paused,
+                automatically_paused,
+                ended,
                 counters,
                 worker: Some(worker),
                 outcome,
@@ -529,21 +639,21 @@ impl WindowsRecordingSession {
 
     fn write_cursor_track(&mut self) -> Option<PathBuf> {
         let sampler = self.pointer.take()?;
-        let track = sampler.finish().ok()?;
         let path = self.directory.join("cursor.json");
-        let json = serde_json::to_vec(&track).ok()?;
-        std::fs::write(&path, json).ok()?;
+        sampler.finish(&path).ok()?;
         Some(path)
     }
 }
 
 impl RecordingSession for WindowsRecordingSession {
     fn set_paused(&self, paused: bool) {
-        self.paused.store(paused, Ordering::Relaxed);
+        self.manually_paused.store(paused, Ordering::Release);
+        self.clock
+            .set_paused(paused || self.automatically_paused.load(Ordering::Acquire));
     }
 
     fn is_paused(&self) -> bool {
-        self.paused.load(Ordering::Relaxed)
+        self.clock.is_paused()
     }
 
     fn stats(&self) -> RecordingStatsDto {
@@ -551,8 +661,9 @@ impl RecordingSession for WindowsRecordingSession {
             .map(|meta| meta.len())
             .unwrap_or(0);
         RecordingStatsDto {
-            paused: self.paused.load(Ordering::Relaxed),
-            elapsed_seconds: self.started.elapsed().as_secs_f64(),
+            paused: self.clock.is_paused(),
+            ended: self.ended.load(Ordering::Acquire),
+            elapsed_seconds: self.clock.elapsed().as_secs_f64(),
             encoded_frames: self.counters.encoded.load(Ordering::Relaxed),
             dropped_frames: self.counters.dropped.load(Ordering::Relaxed),
             bytes_written: bytes,
@@ -561,6 +672,7 @@ impl RecordingSession for WindowsRecordingSession {
 
     fn stop(mut self: Box<Self>) -> Result<RecordingArtifactsDto, SnaphubError> {
         let stats = self.stats();
+        self.clock.stop();
         self.running.store(false, Ordering::Relaxed);
 
         let worker_result = self.worker.take().map(|handle| handle.join());
@@ -593,6 +705,7 @@ impl RecordingSession for WindowsRecordingSession {
         }
 
         Ok(RecordingArtifactsDto {
+            embedded_audio: false,
             id: self.id.clone(),
             directory: self.directory.to_string_lossy().into_owned(),
             video_path: self.video_path.to_string_lossy().into_owned(),
@@ -601,6 +714,7 @@ impl RecordingSession for WindowsRecordingSession {
             microphone_path: microphone_path.map(|path| path.to_string_lossy().into_owned()),
             // The service sets the real path after the camera file closes.
             camera_path: None,
+            camera_offset_seconds: 0.0,
             cursor_in_video: self.cursor_in_video,
             width: self.width,
             height: self.height,
@@ -611,6 +725,7 @@ impl RecordingSession for WindowsRecordingSession {
     }
 
     fn cancel(mut self: Box<Self>) {
+        self.clock.stop();
         self.running.store(false, Ordering::Relaxed);
         if let Some(handle) = self.worker.take() {
             let _ = handle.join();
@@ -651,6 +766,7 @@ mod tests {
 
         let request = RecordingRequestDto {
             display_id: display.display_id.clone(),
+            window_id: None,
             region: None,
             fps: 30,
             capture_cursor: false,
@@ -710,6 +826,7 @@ mod tests {
 
         let request = RecordingRequestDto {
             display_id: display.display_id.clone(),
+            window_id: None,
             region: Some(Rect {
                 x: display.bounds.x,
                 y: display.bounds.y,

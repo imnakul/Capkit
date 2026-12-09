@@ -64,7 +64,12 @@ export const cursorTrackSchema = z.object({
 export type CursorTrack = z.infer<typeof cursorTrackSchema>;
 
 /** A single sampled position, which is what the smoothing pipeline works on. */
-export type CursorPoint = { readonly t: number; readonly x: number; readonly y: number };
+export type CursorPoint = {
+  readonly t: number;
+  readonly x: number;
+  readonly y: number;
+  readonly startsSegment?: boolean;
+};
 
 export function decodeCursorTrack(raw: unknown): CursorTrack {
   return cursorTrackSchema.parse(raw);
@@ -107,7 +112,7 @@ export function splitOnTeleports(
     if (previous !== null) {
       const dx = point.x - previous.x;
       const dy = point.y - previous.y;
-      if (Math.hypot(dx, dy) > maxStepPx) {
+      if (Math.hypot(dx, dy) > maxStepPx || point.t - previous.t > 0.25) {
         if (current.length > 0) segments.push(current);
         current = [];
       }
@@ -212,7 +217,7 @@ export function catmullRomResample(
     points[Math.min(Math.max(index, 0), points.length - 1)] ?? start;
 
   const knot = (previous: number, a: CursorPoint, b: CursorPoint): number =>
-    previous + Math.pow(Math.hypot(b.x - a.x, b.y - a.y), alpha) || previous + 1e-5;
+    previous + Math.max(1e-5, Math.pow(Math.hypot(b.x - a.x, b.y - a.y), alpha));
 
   for (let index = 0; index < points.length - 1; index += 1) {
     const p0 = at(index - 1);
@@ -265,12 +270,27 @@ export function smoothCursorPath(
   points: readonly CursorPoint[],
   options: SmoothingOptions,
 ): readonly CursorPoint[] {
-  const segments = splitOnTeleports(points, options.maxStepPx);
   const out: CursorPoint[] = [];
-  for (const segment of segments) {
-    const simplified = simplifyPath(segment, options.tolerancePx ?? 2);
-    const resampled = catmullRomResample(simplified, options.fps);
-    out.push(...smoothExponential(resampled, options.alpha ?? 0.35));
+  for (const segment of splitOnTeleports(points, options.maxStepPx)) {
+    const start = segment.at(0);
+    const end = segment.at(-1);
+    if (start === undefined || end === undefined) continue;
+
+    // Keep the original timing of stops and starts, even along a straight line.
+    const step = 1 / Math.max(1, options.fps);
+    const resampled: CursorPoint[] = [start];
+    for (let t = start.t + step; t < end.t - step / 2; t += step) {
+      const point = cursorAt(segment, t);
+      if (point !== null) resampled.push(point);
+    }
+    if (end !== start) resampled.push(end);
+    const filtered = smoothExponential(resampled, options.alpha ?? 0.35);
+    for (let index = 0; index < filtered.length; index += 1) {
+      const point = filtered[index];
+      if (point === undefined) continue;
+      if (index === 0) out.push({ ...start, startsSegment: out.length > 0 });
+      else out.push(index === filtered.length - 1 ? end : point);
+    }
   }
   return out;
 }
@@ -297,6 +317,7 @@ export function cursorAt(points: readonly CursorPoint[], time: number): CursorPo
   const a = points[low];
   const b = points[high];
   if (a === undefined || b === undefined) return first;
+  if (b.startsSegment === true) return a;
   const span = b.t - a.t;
   const ratio = span <= 0 ? 0 : (time - a.t) / span;
   return { t: time, x: a.x + (b.x - a.x) * ratio, y: a.y + (b.y - a.y) * ratio };

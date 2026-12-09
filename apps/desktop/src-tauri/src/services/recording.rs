@@ -1,7 +1,10 @@
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 
 use crate::domain::{
     AudioDeviceDto, RecordingArtifactsDto, RecordingRequestDto, RecordingSourceDto,
@@ -24,6 +27,7 @@ use crate::services::paths::display_path;
 struct CameraTrack {
     path: PathBuf,
     file: Option<File>,
+    offset_seconds: f64,
 }
 
 pub struct RecordingService {
@@ -32,6 +36,8 @@ pub struct RecordingService {
     exclusion: Arc<dyn WindowCaptureExclusionBackend>,
     active: Mutex<Option<Box<dyn RecordingSession>>>,
     camera: Mutex<Option<CameraTrack>>,
+    pending_save: Mutex<Option<RecordingArtifactsDto>>,
+    notified_pause: AtomicBool,
     camera_dir: Mutex<Option<PathBuf>>,
     root: Mutex<PathBuf>,
 }
@@ -50,6 +56,8 @@ impl RecordingService {
             exclusion,
             active: Mutex::new(None),
             camera: Mutex::new(None),
+            pending_save: Mutex::new(None),
+            notified_pause: AtomicBool::new(false),
             camera_dir: Mutex::new(None),
             root: Mutex::new(root),
         }
@@ -76,7 +84,13 @@ impl RecordingService {
     /// records, and the caller reports them.
     pub fn start(&self, request: &RecordingRequestDto) -> Result<Vec<&'static str>, SnaphubError> {
         let mut active = self.lock()?;
-        if active.is_some() {
+        if active.is_some()
+            || self
+                .pending_save
+                .lock()
+                .map_err(SnaphubError::record)?
+                .is_some()
+        {
             return Err(SnaphubError::Record(
                 "A recording is already in progress".into(),
             ));
@@ -85,13 +99,22 @@ impl RecordingService {
             self.root.lock().map(|root| root.clone()).map_err(|_| {
                 SnaphubError::Record("The recording location is unavailable".into())
             })?;
-        let directory = root.join(session_stamp());
+        let directory = root.join(format!(
+            "{}-{}",
+            session_stamp(),
+            uuid::Uuid::new_v4().simple()
+        ));
         let (session, audio_failures) = self.recorder.start(request, &directory)?;
         *active = Some(session);
+        self.notified_pause.store(false, Ordering::Release);
         if let Ok(mut camera_dir) = self.camera_dir.lock() {
             *camera_dir = Some(directory);
         }
         Ok(audio_failures)
+    }
+
+    pub fn pause_notification_changed(&self, paused: bool) -> bool {
+        self.notified_pause.swap(paused, Ordering::AcqRel) != paused
     }
 
     /// Live counters, or `None` when nothing is recording.
@@ -100,18 +123,166 @@ impl RecordingService {
     }
 
     pub fn stop(&self) -> Result<RecordingArtifactsDto, SnaphubError> {
-        let session = self
-            .lock()?
-            .take()
-            .ok_or_else(|| SnaphubError::Record("No recording is in progress".into()))?;
-        let mut artifacts = session.stop()?;
-        // The camera file handle closes before the path is read, so a
-        // half-flushed track is either a real file or absent.
-        artifacts.camera_path = self.finish_camera_track();
-        if let Ok(mut camera_dir) = self.camera_dir.lock() {
-            *camera_dir = None;
+        let mut active = self.lock()?;
+        let mut pending = self.pending_save.lock().map_err(SnaphubError::record)?;
+        if pending.is_none() {
+            let session = active
+                .take()
+                .ok_or_else(|| SnaphubError::Record("No recording is in progress".into()))?;
+            let result = session.stop();
+            let camera = self.finish_camera_track();
+            if let Ok(mut camera_dir) = self.camera_dir.lock() {
+                *camera_dir = None;
+            }
+            let mut artifacts = result?;
+            if let Some((path, offset)) = camera {
+                artifacts.camera_path = Some(path);
+                artifacts.camera_offset_seconds = offset;
+            }
+            *pending = Some(artifacts);
         }
-        Ok(artifacts)
+
+        #[cfg(target_os = "windows")]
+        if let Some(artifacts) = pending.as_mut() {
+            use crate::platform::windows_recorder::mux::{
+                AudioClip, AudioInput, AudioPlan, mux_audio_in_place,
+            };
+            let tracks: Vec<_> = [&artifacts.system_audio_path, &artifacts.microphone_path]
+                .into_iter()
+                .flatten()
+                .map(|path| AudioInput {
+                    path: PathBuf::from(path),
+                    gain: 1.0,
+                })
+                .collect();
+            if !tracks.is_empty() && !artifacts.embedded_audio {
+                let duration = artifacts.duration_seconds;
+                let plan = AudioPlan {
+                    duration,
+                    fade_in: 0.0,
+                    fade_out: 0.0,
+                    clips: vec![AudioClip {
+                        at: 0.0,
+                        start: 0.0,
+                        length: duration,
+                        fade_in: 0.0,
+                        fade_out: 0.0,
+                        tracks,
+                    }],
+                };
+                mux_audio_in_place(Path::new(&artifacts.video_path), plan, None)
+                    .map_err(|error| SnaphubError::Record(format!("Audio could not be added. Your footage is saved. Retry save to finish the MP4. {error}")))?;
+                artifacts.embedded_audio = true;
+            }
+        }
+        if let Some(artifacts) = pending.as_mut() {
+            let destination = Path::new(&artifacts.directory).join("video.mp4");
+            std::fs::rename(&artifacts.video_path, &destination).map_err(SnaphubError::record)?;
+            artifacts.video_path = destination.to_string_lossy().into_owned();
+            if let Ok(metadata) = std::fs::metadata(destination) {
+                artifacts.stats.bytes_written = metadata.len();
+            }
+        }
+        pending
+            .take()
+            .ok_or_else(|| SnaphubError::Record("No recording is in progress".into()))
+    }
+
+    #[cfg(target_os = "windows")]
+    pub fn import_studio_video(
+        &self,
+        source: &Path,
+    ) -> Result<RecordingArtifactsDto, SnaphubError> {
+        let source = source.canonicalize().map_err(SnaphubError::record)?;
+        let extension = source.extension().and_then(|value| value.to_str());
+        if !source.is_file() || !extension.is_some_and(|value| value.eq_ignore_ascii_case("mp4")) {
+            return Err(SnaphubError::Record("Choose an MP4 file".into()));
+        }
+        let (width, height, fps, duration_seconds, embedded_audio) =
+            crate::platform::windows_recorder::mux::inspect_import(&display_path(&source))?;
+        let id = uuid::Uuid::new_v4().to_string();
+        let directory = self.recording_directory()?.join(format!("import-{id}"));
+        std::fs::create_dir(&directory).map_err(SnaphubError::record)?;
+        let video_path = directory.join("video.mp4");
+        let bytes_written = match std::fs::copy(source, &video_path) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                let _ = std::fs::remove_dir_all(&directory);
+                return Err(SnaphubError::record(error));
+            }
+        };
+        Ok(RecordingArtifactsDto {
+            id,
+            embedded_audio,
+            width,
+            height,
+            fps,
+            duration_seconds,
+            directory: directory.to_string_lossy().into_owned(),
+            video_path: video_path.to_string_lossy().into_owned(),
+            cursor_path: None,
+            system_audio_path: None,
+            microphone_path: None,
+            camera_path: None,
+            camera_offset_seconds: 0.0,
+            cursor_in_video: true,
+            stats: RecordingStatsDto {
+                elapsed_seconds: duration_seconds,
+                bytes_written,
+                ..Default::default()
+            },
+        })
+    }
+
+    #[cfg(target_os = "windows")]
+    pub fn validate_studio_audio(
+        &self,
+        plan: &mut crate::platform::windows_recorder::mux::AudioPlan,
+    ) -> Result<(), SnaphubError> {
+        let root = self
+            .recording_directory()?
+            .canonicalize()
+            .map_err(SnaphubError::audio)?;
+        if !plan.duration.is_finite()
+            || plan.duration <= 0.0
+            || [plan.fade_in, plan.fade_out]
+                .into_iter()
+                .any(|value| !(0.0..=1.0).contains(&value))
+        {
+            return Err(SnaphubError::Audio("Invalid Studio audio timeline".into()));
+        }
+        for clip in &mut plan.clips {
+            if clip.length <= 0.0
+                || clip.at + clip.length > plan.duration + 0.001
+                || [
+                    clip.at,
+                    clip.start,
+                    clip.length,
+                    clip.fade_in,
+                    clip.fade_out,
+                ]
+                .into_iter()
+                .any(|value| !value.is_finite() || value < 0.0)
+                || clip.tracks.len() > 2
+            {
+                return Err(SnaphubError::Audio("Invalid Studio audio clip".into()));
+            }
+            for input in &mut clip.tracks {
+                let path = input.path.canonicalize().map_err(SnaphubError::audio)?;
+                if !path.starts_with(&root)
+                    || !path.is_file()
+                    || !matches!(
+                        path.extension().and_then(|value| value.to_str()),
+                        Some("mp4" | "m4a")
+                    )
+                    || !(0.0..=1.5).contains(&input.gain)
+                {
+                    return Err(SnaphubError::Audio("Invalid Studio audio source".into()));
+                }
+                input.path = display_path(&path);
+            }
+        }
+        Ok(())
     }
 
     /// Starts the camera sidecar for the recording in flight. Only `"mp4"`
@@ -123,9 +294,10 @@ impl RecordingService {
                 "Unsupported camera container: {extension}"
             )));
         }
-        if self.lock()?.is_none() {
-            return Err(SnaphubError::Record("No recording is in progress".into()));
-        }
+        let active = self.lock()?;
+        let session = active
+            .as_ref()
+            .ok_or_else(|| SnaphubError::Record("No recording is in progress".into()))?;
         let mut camera = self
             .camera
             .lock()
@@ -146,6 +318,7 @@ impl RecordingService {
         *camera = Some(CameraTrack {
             path,
             file: Some(file),
+            offset_seconds: session.stats().elapsed_seconds,
         });
         Ok(())
     }
@@ -153,6 +326,11 @@ impl RecordingService {
     /// Appends one recorder chunk. Without an active track it errors, and the
     /// frontend ignores it.
     pub fn append_camera_chunk(&self, bytes: &[u8]) -> Result<(), SnaphubError> {
+        if bytes.len() > 1024 * 1024 {
+            return Err(SnaphubError::Record(
+                "Camera chunk exceeds the write limit".into(),
+            ));
+        }
         let mut camera = self
             .camera
             .lock()
@@ -174,13 +352,16 @@ impl RecordingService {
 
     /// Drops the file handle and returns the path when it exists and is not
     /// empty.
-    fn finish_camera_track(&self) -> Option<String> {
+    fn finish_camera_track(&self) -> Option<(String, f64)> {
         let track = self.camera.lock().ok()?.take()?;
         drop(track.file);
         std::fs::metadata(&track.path)
             .ok()
             .filter(|meta| meta.len() > 0)?;
-        Some(track.path.to_string_lossy().into_owned())
+        Some((
+            track.path.to_string_lossy().into_owned(),
+            track.offset_seconds,
+        ))
     }
 
     /// Pauses or resumes the recording in flight.
@@ -235,9 +416,14 @@ impl RecordingService {
     }
 
     pub fn cancel(&self) -> Result<(), SnaphubError> {
-        if let Some(session) = self.lock()?.take() {
+        let mut active = self.lock()?;
+        if let Some(session) = active.take() {
             session.cancel();
         }
+        self.pending_save
+            .lock()
+            .map_err(SnaphubError::record)?
+            .take();
         if let Ok(mut camera) = self.camera.lock() {
             camera.take();
         }
