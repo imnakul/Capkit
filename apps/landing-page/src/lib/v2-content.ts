@@ -146,7 +146,7 @@ export const FAQS = [
 ] as const;
 
 export const FOOTER_LINKS = [
-  { label: "Changelog", href: "https://github.com/imnakul/snaphub/blob/master/CHANGELOG-PUBLIC.md" },
-  { label: "Privacy", href: "https://github.com/imnakul/snaphub/blob/master/PRIVACY.md" },
-  { label: "GitHub", href: "https://github.com/imnakul/snaphub" },
+  { label: "Changelog", href: "https://github.com/imnakul/Capkit/blob/master/CHANGELOG-PUBLIC.md" },
+  { label: "Privacy", href: "https://github.com/imnakul/Capkit/blob/master/PRIVACY.md" },
+  { label: "GitHub", href: "https://github.com/imnakul/Capkit" },
 ] as const;
