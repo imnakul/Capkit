@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RecordingArtifacts } from "./recording";
 import {
-  clipDuration, frameAt, moveClip, newClip, newStudioProject, patchClip, positionClips, removeClip,
+  appendClip, clipDuration, frameAt, moveClip, newClip, newStudioProject, patchClip, positionClips, relinkClip, removeClip,
   splitClip, studioProjectSchema, timelineFade, visibleZooms, zoomForClip,
 } from "./studioProject";
 import { defaultVideoScene } from "./videoScene";
@@ -12,6 +12,26 @@ const video: RecordingArtifacts = {
   width: 1920, height: 1080, fps: 30, durationSeconds: 10,
   stats: { paused: false, elapsedSeconds: 10, encodedFrames: 300, droppedFrames: 0, bytesWritten: 10 },
 };
+
+describe("Studio imports", () => {
+  const longer: RecordingArtifacts = { ...video, id: "longer", videoPath: "longer.mp4", durationSeconds: 20 };
+  const shorter: RecordingArtifacts = { ...video, id: "shorter", videoPath: "shorter.mp4", durationSeconds: 4 };
+
+  it("appends to the project it is given, keeping edits made in the meantime", () => {
+    const draft = newStudioProject(video, defaultVideoScene(10));
+    const edited = patchClip(draft, "first", { start: 2 });
+    const next = appendClip(edited, longer, "second");
+    expect(next.clips.map((clip) => clip.id)).toEqual(["first", "second"]);
+    expect(next.clips[0]?.start).toBe(2);
+  });
+
+  it("relinks inside the new file and ignores a clip that was deleted", () => {
+    const draft = { ...newStudioProject(video, defaultVideoScene(10)), clips: [{ ...newClip(video, "first"), start: 3, end: 8 }] };
+    expect(relinkClip(draft, "first", shorter).clips[0]).toMatchObject({ source: shorter, start: 3, end: 4 });
+    expect(relinkClip(draft, "first", longer).clips[0]).toMatchObject({ source: longer, start: 3, end: 8 });
+    expect(relinkClip(draft, "gone", longer)).toBe(draft);
+  });
+});
 
 describe("Studio timeline", () => {
   it("migrates a legacy trim and preserves its stage settings", () => {

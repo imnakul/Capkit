@@ -125,6 +125,22 @@ export function patchClip(project: StudioProject, id: string, patch: Partial<Stu
   return { ...project, clips: project.clips.map((clip) => clip.id === id ? { ...clip, ...patch } : clip) };
 }
 
+export function appendClip(project: StudioProject, source: RecordingArtifacts, id: string): StudioProject {
+  return { ...project, clips: [...project.clips, newClip(source, id)] };
+}
+
+/**
+ * Points clip `id` at a replacement source, keeping its trim inside the new
+ * file. Returns `project` unchanged when the clip no longer exists, so a
+ * relink that finishes after the clip was deleted cannot resurrect it.
+ */
+export function relinkClip(project: StudioProject, id: string, source: RecordingArtifacts): StudioProject {
+  const clip = project.clips.find((entry) => entry.id === id);
+  if (clip === undefined) return project;
+  const end = Math.min(source.durationSeconds, clip.end);
+  return patchClip(project, id, { source, end, start: Math.min(clip.start, Math.max(0, end - 1 / source.fps)) });
+}
+
 function fixJoins(previous: readonly StudioClip[], next: readonly StudioClip[]): StudioClip[] {
   const priorNeighbors = new Map(previous.map((clip, index) => [clip.id, previous[index - 1]?.id]));
   return next.map((clip, index) => priorNeighbors.get(clip.id) === next[index - 1]?.id ? clip : { ...clip, dissolve: 0 });
