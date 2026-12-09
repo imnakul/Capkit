@@ -303,9 +303,10 @@ export class StudioMediaPool {
 
   /**
    * Paints the timeline at `time`. With `preview` set it also drives the media
-   * elements, and returns true while the visible clip is still seeking or
-   * buffering: the caller holds its clock, and the last painted frame stays on
-   * screen instead of a blank stage.
+   * elements, and returns true while any visible clip (both sides of a
+   * crossfade) is still seeking or buffering: the caller holds its clock, every
+   * element including audio is paused, and the last painted frame stays on
+   * screen instead of blending toward a blank stage.
    */
   render(context: PictureContext, project: StudioProject, clips: readonly PositionedClip[], time: number, size: Size, preview?: boolean): boolean {
     const frames = frameAt(clips, time);
@@ -325,16 +326,24 @@ export class StudioMediaPool {
     if (first === undefined) return false;
     const outgoingMedia = this.entries.get(first.clip.id);
     const incomingMedia = incoming === undefined ? undefined : this.entries.get(incoming.clip.id);
+    const drive = (playing: boolean): void => {
+      outgoingMedia?.play(first, project.scene, playing, fade * (1 - (incoming?.opacity ?? 0)), this.audioContext);
+      if (incoming !== undefined) incomingMedia?.play(incoming, project.scene, playing, fade * incoming.opacity, this.audioContext);
+    };
     if (preview !== undefined) {
       if (upcoming !== null) this.entries.get(upcoming.clip.id)?.play(upcoming, project.scene, false, 0, this.audioContext);
-      outgoingMedia?.play(first, project.scene, preview, fade * (1 - (incoming?.opacity ?? 0)), this.audioContext);
-      if (incoming !== undefined) incomingMedia?.play(incoming, project.scene, preview, fade * incoming.opacity, this.audioContext);
+      drive(preview);
     }
-    const waiting = preview === true && outgoingMedia?.waiting === true;
-    if (waiting && outgoingMedia.video.readyState < 2) return true;
+    const waiting = preview === true && (outgoingMedia?.waiting === true || incomingMedia?.waiting === true);
+    // Sound must not run ahead of a held picture; the next ready frame resumes both.
+    if (waiting) drive(false);
+    const incomingReady = incomingMedia !== undefined && incomingMedia.video.readyState >= 2;
+    if (waiting && (outgoingMedia === undefined || outgoingMedia.video.readyState < 2 || (incoming !== undefined && !incomingReady))) return true;
 
     outgoingMedia?.draw(context, project.scene, first, size, backdrop);
-    if (incoming !== undefined && incomingMedia !== undefined) {
+    // An incoming clip with no decoded frame yet would blend toward an empty
+    // stage, so the outgoing picture stays whole until it has one.
+    if (incoming !== undefined && incomingMedia !== undefined && incomingReady) {
       this.incomingCanvas ??= new OffscreenCanvas(size.width, size.height);
       if (this.incomingCanvas.width !== size.width || this.incomingCanvas.height !== size.height) {
         this.incomingCanvas.width = size.width;
