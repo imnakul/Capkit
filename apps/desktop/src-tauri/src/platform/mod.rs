@@ -98,8 +98,15 @@ pub trait ScreenRecordingBackend: Send + Sync {
         &self,
         request: &RecordingRequestDto,
         directory: &std::path::Path,
+        on_pause: PauseListener,
     ) -> Result<(Box<dyn RecordingSession>, Vec<&'static str>), SnaphubError>;
 }
+
+/// Called from the capture thread with the settled paused state whenever
+/// capture pauses or resumes on its own (a recorded window was minimized or
+/// restored), so the camera sidecar can follow within one frame instead of
+/// waiting for the next status poll.
+pub type PauseListener = std::sync::Arc<dyn Fn(bool) + Send + Sync>;
 
 /// A recording in flight. Dropping one without `stop` abandons its output.
 pub trait RecordingSession: Send {

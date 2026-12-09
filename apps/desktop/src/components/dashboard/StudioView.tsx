@@ -4,8 +4,8 @@ import {
 } from "../../domain/recording";
 import { fitRatioBox, mergeMediaItems, stageAspectRatio, type Look, type MediaItem, type Size } from "../../domain/showcase";
 import {
-  clipDuration, defaultTransitionSeconds, moveClip, newClip, newStudioProject, patchClip,
-  positionClips, readStudioProject, removeClip, saveStudioProject, splitClip, visibleZooms,
+  appendClip, clipDuration, defaultTransitionSeconds, moveClip, newStudioProject, patchClip,
+  positionClips, readStudioProject, relinkClip, removeClip, saveStudioProject, splitClip, visibleZooms,
   type StudioClip, type StudioProject, type ZoomBlock,
 } from "../../domain/studioProject";
 import {
@@ -111,6 +111,7 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
   const exportAbort = useRef<AbortController | null>(null);
   const previewDrag = useRef<{ dx: number; dy: number } | "zoom" | null>(null);
   const previewTime = useRef(0);
+  const [revealId, setRevealId] = useState<string | null>(null);
 
   const project = draft?.project ?? null;
   const scene = project?.scene ?? null;
@@ -165,6 +166,17 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
     });
     return (): void => { lifetime.active = false; };
   }, [pool]);
+
+  // A clip appended by an import is selected and shown once it is in the
+  // edit; its position is only known after the latest draft has it.
+  useEffect(() => {
+    if (revealId === null) return;
+    const entry = clips.find((item) => item.clip.id === revealId);
+    if (entry === undefined) return;
+    setRevealId(null);
+    selectClip(entry.clip.id);
+    seek(entry.start + entry.overlap);
+  });
 
   useEffect(() => {
     if (draft === null) return;
@@ -353,27 +365,41 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
   }
 
   function append(source: RecordingArtifacts): void {
-    if (project === null) {
-      setDraft({ id: source.id, project: loadDraft(source) });
-      seek(0);
-      return;
-    }
     const id = crypto.randomUUID();
-    updateProject({ ...project, clips: [...project.clips, newClip(source, id)] });
-    selectClip(id);
-    seek(duration);
+    setDraft((current) => current === null ? null : { ...current, project: appendClip(current.project, source, id) });
+    setRevealId(id);
   }
 
+  /**
+   * Copying a picked MP4 can take a while, and the user keeps editing during
+   * it. The result is therefore applied to the latest version of the draft that
+   * was open when the import started, never to the snapshot from that render;
+   * if a different draft is open by then, the file only joins the library.
+   */
   async function importClip(replace?: StudioClip): Promise<void> {
+    const draftId = draft?.id ?? null;
     try {
       const source = await pickStudioVideo();
       if (source === null) return;
       const entries = [source, ...readLibrary()];
       setLibrary(entries);
       window.localStorage.setItem(recordingLibraryStorageKey, JSON.stringify(entries));
-      if (replace === undefined || project === null) { append(source); return; }
-      const end = Math.min(source.durationSeconds, replace.end);
-      updateProject(patchClip(project, replace.id, { source, end, start: Math.min(replace.start, Math.max(0, end - 1 / source.fps)) }));
+      if (draftId === null) {
+        setDraft((current) => current ?? { id: source.id, project: loadDraft(source) });
+        seek(0);
+        return;
+      }
+      const applyToDraft = (change: (current: StudioProject) => StudioProject): void => {
+        setDraft((current) => current?.id === draftId ? { ...current, project: change(current.project) } : current);
+      };
+      if (replace === undefined) {
+        const id = crypto.randomUUID();
+        applyToDraft((current) => appendClip(current, source, id));
+        setRevealId(id);
+        return;
+      }
+      // Relinking acts only on the clip as it is now; a deleted clip stays deleted.
+      applyToDraft((current) => relinkClip(current, replace.id, source));
       setMissingIds((ids) => ids.filter((id) => id !== replace.id));
       refreshMedia((value) => value + 1);
     } catch (error: unknown) {
