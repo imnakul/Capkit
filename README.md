@@ -7,6 +7,7 @@
   <img alt="Platform: Windows 11" src="https://img.shields.io/badge/platform-Windows%2011-D9FF43?style=flat-square&labelColor=151714">
   <img alt="Built with Tauri 2" src="https://img.shields.io/badge/built%20with-Tauri%202-D9FF43?style=flat-square&labelColor=151714">
   <a href="LICENSE"><img alt="License: proprietary" src="https://img.shields.io/badge/license-proprietary-D9FF43?style=flat-square&labelColor=151714"></a>
+  <a href="https://discord.gg/tfhY2H5HC3"><img alt="Join the Discord" src="https://img.shields.io/badge/discord-join-D9FF43?style=flat-square&labelColor=151714&logo=discord&logoColor=white"></a>
 </p>
 
 <p align="center">
@@ -15,6 +16,8 @@
   <a href="https://capkit.nakulsrivastava.com/">Website</a>
   &nbsp;·&nbsp;
   <a href="CHANGELOG-PUBLIC.md">What's new</a>
+  &nbsp;·&nbsp;
+  <a href="https://discord.gg/tfhY2H5HC3">Discord</a>
 </p>
 
 <p align="center">
