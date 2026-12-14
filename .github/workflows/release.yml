@@ -165,3 +165,25 @@ jobs:
           path: apps/desktop/src-tauri/target/release/bundle/nsis/CapKit_${{ env.VERSION }}_x64-setup.exe
           if-no-files-found: error
           compression-level: 0
+
+  notify-discord:
+    name: Post the release link to Discord
+    needs: [detect, build]
+    runs-on: ubuntu-latest
+    steps:
+      # GitHub does not start other workflows for a release made with the
+      # workflow token, so the Discord post runs here. Discord shows GitHub's
+      # preview card with its image under the link.
+      - name: Post to #releases
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
+          VERSION: ${{ needs.detect.outputs.version }}
+          RELEASE_URL: https://github.com/${{ github.repository }}/releases/tag/v${{ needs.detect.outputs.version }}
+        run: |
+          if [ -z "$DISCORD_WEBHOOK" ]; then
+            echo "::notice::DISCORD_RELEASES_WEBHOOK is not set; skipping the Discord post."
+            exit 0
+          fi
+          content=$(printf '🚀 **CapKit v%s** is out!\n%s' "$VERSION" "$RELEASE_URL")
+          jq -n --arg content "$content" '{content: $content, allowed_mentions: {parse: []}}' \
+            | curl -fsS -X POST -H 'Content-Type: application/json' --data-binary @- "$DISCORD_WEBHOOK"
