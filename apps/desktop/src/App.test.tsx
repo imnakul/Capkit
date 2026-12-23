@@ -160,6 +160,13 @@ function createAnimationFrameQueue(): {
   };
 }
 
+async function drag(surface: HTMLElement, from: readonly [number, number], to: readonly [number, number]): Promise<void> {
+  await act(async () => Promise.resolve());
+  fireEvent.pointerDown(surface, { button: 0, clientX: from[0], clientY: from[1], pointerId: 1 });
+  fireEvent.pointerMove(surface, { buttons: 1, clientX: to[0], clientY: to[1], pointerId: 1 });
+  fireEvent.pointerUp(surface, { buttons: 0, clientX: to[0], clientY: to[1], pointerId: 1 });
+}
+
 async function drawRegion(): Promise<HTMLElement> {
   expect(await screen.findAllByText(/Hover to preview targets/)).not.toHaveLength(0);
   const surface = screen.getByRole("main");
@@ -726,9 +733,38 @@ describe("App context menu layout", () => {
     window.localStorage.clear();
   });
 
+  it("opens by itself once per capture, and never again after redrawing the area", async () => {
+    render(<App />);
+    const surface = await drawRegion();
+    expect(screen.getByRole("dialog", { name: "Capture menu" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Arrow" }));
+    await drag(surface, [600, 400], [900, 600]);
+    expect(screen.getByRole("application")).toBeVisible();
+    expect(screen.queryByRole("dialog", { name: "Capture menu" })).toBeNull();
+  });
+
+  it("waits for a usable area before it opens by itself", async () => {
+    render(<App />);
+    await screen.findAllByText(/Hover to preview targets/);
+    const surface = screen.getByRole("main");
+    await drag(surface, [100, 100], [102, 102]);
+    expect(screen.queryByRole("dialog", { name: "Capture menu" })).toBeNull();
+    await drag(surface, [100, 100], [400, 300]);
+    expect(screen.getByRole("dialog", { name: "Capture menu" })).toBeVisible();
+  });
+
+  it("leaves the capture on the first Escape while the menu that opened by itself is showing", async () => {
+    render(<App />);
+    await drawRegion();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(captureMocks.cancelCapture).toHaveBeenCalledTimes(1));
+  });
+
   it("shows only a hint until a right-click inside the selection opens the menu", async () => {
     render(<App />);
     const surface = await drawRegion();
+    fireEvent.pointerDown(surface, { button: 0, clientX: 700, clientY: 500, pointerId: 1 });
+    expect(screen.queryByRole("dialog", { name: "Capture menu" })).toBeNull();
     expect(await screen.findByText("Right-click for tools")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Copy & Save" })).toBeNull();
     expect(screen.queryByRole("toolbar")).toBeNull();
@@ -757,7 +793,7 @@ describe("App context menu layout", () => {
 
   it("opens with the Menu key and leaves Enter to the focused item", async () => {
     render(<App />);
-    await drawRegion();
+    fireEvent.pointerDown(await drawRegion(), { button: 0, clientX: 700, clientY: 500, pointerId: 1 });
     fireEvent.keyDown(window, { key: "ContextMenu" });
     const focused = document.activeElement;
     expect(focused).toBeInstanceOf(HTMLButtonElement);
@@ -765,11 +801,57 @@ describe("App context menu layout", () => {
     expect(captureMocks.completeCapture).not.toHaveBeenCalled();
   });
 
-  it("keeps the finishing keys working while the menu is closed", async () => {
+  it.each(["open", "closed"])("keeps the finishing keys working while the menu is %s", async (state) => {
     render(<App />);
-    await drawRegion();
-    fireEvent.keyDown(window, { key: "Enter" });
+    const surface = await drawRegion();
+    if (state === "closed") fireEvent.pointerDown(surface, { button: 0, clientX: 700, clientY: 500, pointerId: 1 });
+    fireEvent.keyDown(document.activeElement ?? window, { key: "Enter" });
     await waitFor(() => expect(captureMocks.completeCapture).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("App starting tool", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    captureMocks.listeners.length = 0;
+    captureMocks.cancelCapture.mockResolvedValue(undefined);
+    captureMocks.requestCapture.mockImplementation(() => Promise.resolve(createCaptureSession()));
+    captureMocks.showCaptureSurface.mockResolvedValue(undefined);
+    captureMocks.isTextRecognitionSupported.mockResolvedValue(false);
+  });
+
+  afterEach(() => {
+    cleanup();
+    window.localStorage.clear();
+  });
+
+  it("starts the next capture with the last drawing tool, even after Select and a restart", async () => {
+    const view = render(<App />);
+    await selectRegion();
+    expect(captureMocks.canvasProps.current).toMatchObject({ activeTool: "select" });
+    const selectCursor: unknown = captureMocks.canvasProps.current?.cursor;
+    fireEvent.keyDown(window, { key: "2" });
+    const { activeTool, cursor } = captureMocks.canvasProps.current ?? {};
+    expect(activeTool).toBe("highlighter");
+    expect(cursor).not.toBe(selectCursor);
+    fireEvent.keyDown(window, { key: "v" });
+    expect(captureMocks.canvasProps.current).toMatchObject({ activeTool: "select", cursor: selectCursor });
+    view.unmount();
+
+    render(<App />);
+    await selectRegion();
+    expect(captureMocks.canvasProps.current).toMatchObject({ activeTool: "highlighter" });
+  });
+
+  it("starts with the favourite tool chosen in Settings", async () => {
+    window.localStorage.setItem("snaphub.settings.v1", JSON.stringify({
+      ...defaultSnaphubSettings,
+      toolbar: { ...defaultSnaphubSettings.toolbar, startWith: "blur" },
+    }));
+    render(<App />);
+    await selectRegion();
+    expect(captureMocks.canvasProps.current).toMatchObject({ activeTool: "blur" });
   });
 });
 

@@ -92,6 +92,11 @@ describe("capture menu placement", () => {
     expect(menuPosition({ x: 1200, y: 700 }, size, viewport)).toEqual({ x: 930, y: 300, originX: "right", originY: "bottom" });
   });
 
+  it("keeps off the pointer on whichever side it opens", () => {
+    expect(menuPosition({ x: 100, y: 100 }, size, viewport, 14)).toMatchObject({ x: 114, y: 114 });
+    expect(menuPosition({ x: 1200, y: 700 }, size, viewport, 14)).toMatchObject({ x: 916, y: 286 });
+  });
+
   it("stays inside the viewport when neither side has room", () => {
     expect(menuPosition({ x: 100, y: 380 }, size, viewport)).toMatchObject({ y: 8, originY: "bottom" });
     expect(keepMenuInside({ x: 50, y: 50 }, { width: 270, height: 900 }, viewport)).toEqual({ x: 50, y: 8 });

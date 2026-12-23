@@ -6,6 +6,7 @@ import { CaptureBackdrop } from "./components/CaptureBackdrop";
 import { CaptureMenu, CaptureMenuHint, type CaptureMenuRequest } from "./components/CaptureMenu";
 import { completionRailItems, type CompletionHandlers, type RailItem } from "./components/captureActions";
 import { CompletionToolbar } from "./components/CompletionToolbar";
+import { iconMarkup } from "./components/icons";
 import { getToolbarTool, runToolbarTool } from "./components/toolbarCatalog";
 import {
   RedactionPreview,
@@ -44,7 +45,7 @@ import type {
   Point,
   Rect,
 } from "./domain/capture";
-import { useSnaphubSettings, type CaptureToolbarToolId, type CompletionActionId } from "./domain/settings";
+import { startingTool, useSnaphubSettings, type CaptureToolbarToolId, type CompletionActionId } from "./domain/settings";
 import {
   chooseToolbarPlacement,
   clampRect,
@@ -55,7 +56,8 @@ import {
   type ToolbarSize,
 } from "./lib/geometry";
 import { captureMenuHintSeen, markCaptureMenuHintSeen } from "./lib/captureMenuHint";
-import { captureCursor } from "./lib/cursor";
+import { captureCursor, toolCursor } from "./lib/cursor";
+import { lastCaptureTool, rememberCaptureTool } from "./lib/lastCaptureTool";
 import { prefersReducedMotion } from "./lib/motion";
 import { eyedropperFormat } from "./lib/eyedropper";
 import { suggestRedactions, suggestRedactionsFromWeb } from "./lib/redactionPatterns";
@@ -89,7 +91,7 @@ import {
 } from "./lib/tauri";
 
 type Interaction =
-  | { kind: "select"; start: Point; candidate: Rect | null }
+  | { kind: "select"; start: Point; candidate: Rect | null; drawn: Rect | null }
   | { kind: "move"; start: Point; initial: Rect }
   | { kind: "resize"; start: Point; initial: Rect; handle: ResizeHandle };
 
@@ -139,6 +141,8 @@ export function App(): React.JSX.Element {
   const [openGroupIndex, setOpenGroupIndex] = useState<number | null>(null);
   /** Where the right-click menu is open, in the "menu" toolbar layout. */
   const [captureMenu, setCaptureMenu] = useState<CaptureMenuRequest | null>(null);
+  /** The menu opens by itself once per capture; redrawing the area doesn't bring it back. */
+  const hasAutoOpenedMenu = useRef(false);
   const [showMenuHint, setShowMenuHint] = useState(() => !captureMenuHintSeen());
   const [toolbarSize, setToolbarSize] = useState<ToolbarSize>({ width: 430, height: 52 });
   const toolbarObserver = useRef<ResizeObserver | null>(null);
@@ -297,6 +301,7 @@ export function App(): React.JSX.Element {
         setCompletionState({ phase: "idle", message: "" });
         setActiveTool("select");
         setCaptureMenu(null);
+        hasAutoOpenedMenu.current = false;
         setScrollingCapture(null);
         setStyle({
           ...defaultAnnotationStyle,
@@ -486,7 +491,7 @@ export function App(): React.JSX.Element {
     ) {
       return;
     }
-    interaction.current = { kind: "select", start: pointer(event), candidate: hoverTarget?.bounds ?? null };
+    interaction.current = { kind: "select", start: pointer(event), candidate: hoverTarget?.bounds ?? null, drawn: null };
     setIsDraftingSelection(true);
     setSelection({ x: event.clientX, y: event.clientY, width: 0, height: 0 });
     setActiveTool("select");
@@ -547,13 +552,14 @@ export function App(): React.JSX.Element {
       return;
     }
     if ((event.buttons & 1) === 0) {
-      handlePointerUp();
+      handlePointerUp(event);
       return;
     }
     const nextPoint = pointer(event);
     switch (current.kind) {
       case "select":
-        scheduleSelection(normalizeRect(current.start, nextPoint));
+        current.drawn = normalizeRect(current.start, nextPoint);
+        scheduleSelection(current.drawn);
         break;
       case "move":
         scheduleSelection(
@@ -581,7 +587,15 @@ export function App(): React.JSX.Element {
     }
   }
 
-  function handlePointerUp(): void {
+  /** A new area is ready: select the starting tool, and in the menu layout show the menu once. */
+  function beginEditing(point: Point): void {
+    setActiveTool(startingTool(settings.toolbar, lastCaptureTool(), developerTools));
+    if (settings.toolbar.mode !== "menu" || hasAutoOpenedMenu.current) return;
+    hasAutoOpenedMenu.current = true;
+    setCaptureMenu({ point, byKeyboard: false, isAutomatic: true });
+  }
+
+  function handlePointerUp(event: React.PointerEvent<HTMLDivElement>): void {
     const completedInteraction = interaction.current;
     if (completedInteraction === null) return;
     interaction.current = null;
@@ -604,6 +618,9 @@ export function App(): React.JSX.Element {
       setMessage("Selection ready");
       return clampRect(finalSelection, viewportBounds(session?.display ?? null));
     });
+    if (completedInteraction.kind !== "select") return;
+    const { drawn, candidate } = completedInteraction;
+    if (candidate !== null || (drawn !== null && isUsableSelection(drawn))) beginEditing(pointer(event));
   }
 
   function handleAnnotation(annotation: Annotation): void {
@@ -1187,11 +1204,18 @@ export function App(): React.JSX.Element {
     && completionState.phase === "idle";
   const menuRequest = canOpenMenu ? captureMenu : null;
   const isMenuOpen = menuRequest !== null;
+  /** Nobody asked for this menu, so Escape leaves the capture as if it weren't there. */
+  const isMenuAutomatic = menuRequest?.isAutomatic === true;
 
   const openCaptureMenu = useCallback((request: CaptureMenuRequest): void => {
     setCaptureMenu(request);
     setShowMenuHint(false);
     markCaptureMenuHintSeen();
+  }, []);
+
+  const pickTool = useCallback((tool: ToolId): void => {
+    setActiveTool(tool);
+    rememberCaptureTool(tool);
   }, []);
 
   function handleContextMenu(event: React.MouseEvent): void {
@@ -1212,7 +1236,7 @@ export function App(): React.JSX.Element {
       // the capture phase before a focused control or WebView handler can consume
       // it, including while the user is still hovering before making a selection.
       if (event.key === "Escape") {
-        if (isMenuOpen) {
+        if (isMenuOpen && !isMenuAutomatic) {
           event.preventDefault();
           event.stopPropagation();
           setCaptureMenu(null);
@@ -1300,7 +1324,7 @@ export function App(): React.JSX.Element {
         finishCapture("save");
       } else if (selectedCompletionReady && developerTools && hasNoModifiers && key === "N") {
         event.preventDefault();
-        setActiveTool("note");
+        pickTool("note");
         setCaptureMenu(null);
       } else if (selectedCompletionReady && event.key === "Enter") {
         event.preventDefault();
@@ -1324,8 +1348,10 @@ export function App(): React.JSX.Element {
   }, [
     busy,
     canOpenMenu,
+    isMenuAutomatic,
     isMenuOpen,
     openCaptureMenu,
+    pickTool,
     completionState.phase,
     developerTools,
     editingNoteId,
@@ -1363,6 +1389,9 @@ export function App(): React.JSX.Element {
       ? 10
       : Math.max(10, Math.min(selection.y, viewport.height - 190));
   const activeCaptureCursor = captureCursor(settings.cursor, settings.accentColor);
+  const canvasCursor = activeTool === "select"
+    ? activeCaptureCursor
+    : toolCursor(settings.cursor, settings.accentColor, iconMarkup(getToolbarTool(activeTool).icon));
   // Undo can change the shared spotlight dim, so the scene's value wins over the remembered one.
   const sceneDim = sceneSpotlightDim(history.present);
   const toolStyle = sceneDim === undefined ? style : { ...style, spotlightDim: sceneDim };
@@ -1413,7 +1442,7 @@ export function App(): React.JSX.Element {
           active: tool.annotationTool !== undefined && tool.annotationTool === activeTool,
           disabled: toolId === "undo" ? history.past.length === 0 : toolId === "redo" ? history.future.length === 0 : false,
           onSelect: () => runToolbarTool(toolId, {
-            onToolChange: setActiveTool,
+            onToolChange: pickTool,
             onScrollCapture: startScrollingCapture,
             onUndo: () => dispatchScene({ type: "undo" }),
             onRedo: () => dispatchScene({ type: "redo" }),
@@ -1492,7 +1521,7 @@ export function App(): React.JSX.Element {
             }}
             activeTool={activeTool}
             bounds={selection}
-            cursor={activeCaptureCursor}
+            cursor={canvasCursor}
             scene={history.present}
             snapshotUrl={session.snapshotUrl}
             style={toolStyle}
@@ -1555,7 +1584,7 @@ export function App(): React.JSX.Element {
               }}
               onStyleChange={changeStyle}
               onToolChange={(tool) => {
-                setActiveTool(tool);
+                pickTool(tool);
                 setCaptureMenu(null);
               }}
               onUndo={() => dispatchScene({ type: "undo" })}
@@ -1584,7 +1613,7 @@ export function App(): React.JSX.Element {
               onRedo={() => dispatchScene({ type: "redo" })}
               onScrollCapture={startScrollingCapture}
               onStyleChange={changeStyle}
-              onToolChange={setActiveTool}
+              onToolChange={pickTool}
               onUndo={() => dispatchScene({ type: "undo" })}
               actionItems={horizontalActionItems}
               keyboardEnabled={scrollingCapture === null && !busy}

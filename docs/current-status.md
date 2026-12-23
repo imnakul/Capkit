@@ -35,7 +35,8 @@ This document records what exists in the runtime today. The roadmap remains the 
 - **Implemented:** Smooth free-rectangle selection, selection resize handles, and click-drag movement after selection.
 - **Implemented:** Window hover highlighting and click selection.
 - **Implemented, physical validation pending:** Optional inner-control detection uses Windows UI Automation in applications that expose accessibility rectangles. A bounded, cached screenshot-only visual-region fallback now highlights stable browser/page rectangles when DOM/CSS is not exposed; it deliberately returns geometry rather than pretending to know live browser semantics. Browsers and custom canvases still need physical tuning.
-- **Implemented:** Toggleable crosshair, dimensions, magnifier, snapping, window detection, overlay tint, and custom capture cursor preferences. The configured high-contrast cursor remains active inside the selected frame and over capture controls instead of falling back to an invisible white hand cursor.
+- **Implemented:** Toggleable crosshair, dimensions, magnifier, snapping, window detection, overlay tint, and custom capture cursor preferences. The configured high-contrast cursor remains active inside the selected frame and over capture controls instead of falling back to an invisible white hand cursor. Drawing tools show a small crosshair with the tool's icon.
+- **Implemented:** Start with setting: the last used tool, Select, or a favourite is selected once the area is ready.
 - **Implemented:** Adaptive toolbar placement near the selected region, including edge-of-screen handling.
 
 ### Enhancements and fixes (0.3.x)
@@ -45,7 +46,7 @@ This document records what exists in the runtime today. The roadmap remains the 
 - **Implemented:** Screenshots page: a Copy button on every card, Copy in the context menu, Ctrl+C on a focused card, and drag a card out to another app (native file drag after 5 px of movement).
 - **Implemented:** The capture overlay fades in and out; reduced motion skips it. The earlier overlay motion setting was removed.
 - **Implemented:** Settings → Screenshots shows or hides each finishing action and places each Individual-mode tool and each action in the horizontal or vertical toolbar. Group mode keeps groups horizontal.
-- **Implemented:** Context menu toolbar mode: no bars around the selection, and a glass menu on right-click or the Menu key. Settings offers an Icon panel or a List with submenus. Checked with component tests and browser screenshots; a check in the running app is pending.
+- **Implemented:** Context menu toolbar mode: no bars around the selection, and a glass menu that opens by itself once per capture, then on right-click or the Menu key. Settings offers an Icon panel or a List with submenus. Checked with component tests and browser screenshots; a check in the running app is pending.
 - **Implemented:** Annotations stay fixed on screen when the selection is moved or resized.
 - **Implemented:** Capture toolbar is one card. Individual mode shows a style row only for tools that have style. Group mode opens on click, remembers the last tool per group, and Escape closes the open row before it cancels the capture. The toolbar is positioned from its measured size.
 - **Implemented:** In-app updates. Launch check, sidebar notice, tray item, Settings → General → Updates. The release workflow publishes the signed installer, its `.sig` and `latest.json`. The updater key pair exists (public key in `tauri.conf.json`, private key and password in GitHub secrets). 0.4.0 is the first signed release; 0.3.0 and earlier carry a placeholder key and must be updated by hand once.

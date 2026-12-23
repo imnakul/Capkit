@@ -1,6 +1,8 @@
 import { Fragment, useState } from "react";
 import {
   captureToolbarToolIds,
+  startWithSchema,
+  startingToolIds,
   type CaptureToolbarToolId,
   type CompletionActionId,
   type CompletionActionSetting,
@@ -8,6 +10,7 @@ import {
   type ToolbarPlacement,
 } from "../../domain/settings";
 import { LAYER } from "../layers";
+import { SettingRow } from "../ui/SettingRow";
 import { Switch } from "../ui/Switch";
 import { completionActionCatalog } from "../captureActions";
 import { getToolbarTool, toolbarCatalog } from "../toolbarCatalog";
@@ -221,7 +224,7 @@ export function ToolbarConfiguration({
       <div className="mb-5 flex items-center justify-between gap-4">
         <p className="max-w-lg text-[12px] leading-4 text-content/60">
           {isMenu
-            ? "Nothing sits around the selection. Right-click inside it to open a menu with every tool and action below. Keyboard shortcuts keep working."
+            ? "Nothing sits around the selection. A menu with every tool and action opens once you draw the area; right-click inside it to bring the menu back. Keyboard shortcuts keep working."
             : "Select stays fixed as the first recovery tool. Configure everything that follows it. In Group mode, groups always sit in the horizontal toolbar."}
         </p>
         <div aria-label="Toolbar organization" className="grid shrink-0 grid-cols-3 rounded-md bg-content/6 p-0.5" role="radiogroup">
@@ -229,6 +232,23 @@ export function ToolbarConfiguration({
           <ModeButton active={toolbar.mode === "group"} icon={Rows3} label="Group" onClick={() => setMode("group")} />
           <ModeButton active={isMenu} icon={SelectPointer} label="Context menu" onClick={() => setMode("menu")} />
         </div>
+      </div>
+
+      <div className="mb-5 rounded-lg border border-content/10 bg-content/4 p-3">
+        <SettingRow hint="Selected as soon as you draw the area. A tool that is turned off falls back to Select." label="Start with">
+          <select
+            aria-label="Start with"
+            className="h-8 rounded-md border border-content/15 bg-content/4 px-2 text-[12px] text-content outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+            value={toolbar.startWith}
+            onChange={(event) => onChange({ ...toolbar, startWith: startWithSchema.parse(event.currentTarget.value) })}
+          >
+            <option value="last-used">Last used tool</option>
+            <option value="select">Select</option>
+            <optgroup label="Always this tool">
+              {startingToolIds.map((toolId) => <option key={toolId} value={toolId}>{getToolbarTool(toolId).label}</option>)}
+            </optgroup>
+          </select>
+        </SettingRow>
       </div>
 
       {isMenu ? (
@@ -279,7 +299,7 @@ export function ToolbarConfiguration({
           <div className="mb-4 grid divide-y divide-content/10 rounded-lg border border-content/10 bg-content/4 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
             <GroupRule number="01" title="Each row is one group" description={isMenu ? "The menu shows each group as an icon row or a submenu." : "One primary toolbar slot opens the tools in that row."} />
             <GroupRule number="02" title="Rows mean enabled" description="Anything left in Available tools stays disabled." />
-            <GroupRule number="03" title="First is the starting tool" description={isMenu ? "The group's number key starts on its first tool, then remembers the one you used last." : "A group starts on its first tool, then remembers the one you used last."} />
+            <GroupRule number="03" title="First is the group default" description={isMenu ? "The group's number key starts on its first tool, then remembers the one you used last." : "A group starts on its first tool, then remembers the one you used last."} />
           </div>
 
           <div className="space-y-2">

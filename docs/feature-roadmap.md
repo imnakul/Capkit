@@ -14,7 +14,7 @@ Implementation progress is tracked separately in [Current implementation status]
 - Toggleable crosshair, dimensions, magnifier, snapping, guides, coordinates, aspect ratio, and pixel grid
 - Frozen-screen selection with resize, move, and pixel adjustment
 - Adaptive edge toolbars with Minimal, Annotation, Tutorial, and Custom layouts
-- Context menu layout: every tool and action in a glass menu on right-click
+- Context menu layout: every tool and action in a glass menu, opened once by itself and then on right-click
 - Resize-selection cropping, grouped arrows, smooth curved arrows, lines, rectangles, and ellipses
 - Writing group with highlighter, smoothed freehand pencil, and in-place Caveat text; spotlight, counter, blur, secure pixelation, and blackout
 - Contextual color, stroke, opacity, fill, radius, arrow, font, alignment, and redaction controls

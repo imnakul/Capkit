@@ -42,6 +42,17 @@ describe("ToolbarConfiguration", () => {
     expect(view.queryByRole("radio", { name: /vertical/i })).toBeNull();
   });
 
+  it("chooses what every capture starts with, in any layout", () => {
+    const view = render(<ControlledToolbar />);
+    const startWith = view.getByRole("combobox", { name: "Start with" });
+    expect(startWith).toHaveValue("last-used");
+    fireEvent.change(startWith, { target: { value: "arrow" } });
+    expect(startWith).toHaveValue("arrow");
+    expect(within(startWith).queryByRole("option", { name: "Undo" })).toBeNull();
+    fireEvent.click(view.getByRole("radio", { name: "Use Individual toolbar mode" }));
+    expect(view.getByRole("combobox", { name: "Start with" })).toHaveValue("arrow");
+  });
+
   it("moves a tool across groups with pointer dragging", () => {
     const view = render(<ControlledToolbar />);
     const smartSelect = view.getByRole("button", { name: /Smart select, group default/ });

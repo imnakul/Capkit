@@ -84,13 +84,16 @@ export type MenuPlacement = Point & {
 
 const MENU_MARGIN = 8;
 
-/** Opens a menu at the pointer: down and right by default, flipped where it would leave the viewport. */
-export function menuPosition(point: Point, size: ToolbarSize, viewport: ToolbarSize): MenuPlacement {
-  const originX = point.x + size.width + MENU_MARGIN > viewport.width && point.x > viewport.width / 2 ? "right" : "left";
-  const originY = point.y + size.height + MENU_MARGIN > viewport.height && point.y > viewport.height / 2 ? "bottom" : "top";
+/**
+ * Opens a menu at the pointer: down and right by default, flipped where it would leave the viewport.
+ * `gap` keeps it off the pointer, for a menu that wasn't asked for.
+ */
+export function menuPosition(point: Point, size: ToolbarSize, viewport: ToolbarSize, gap = 0): MenuPlacement {
+  const originX = point.x + gap + size.width + MENU_MARGIN > viewport.width && point.x > viewport.width / 2 ? "right" : "left";
+  const originY = point.y + gap + size.height + MENU_MARGIN > viewport.height && point.y > viewport.height / 2 ? "bottom" : "top";
   const corner = {
-    x: originX === "left" ? point.x : point.x - size.width,
-    y: originY === "top" ? point.y : point.y - size.height,
+    x: originX === "left" ? point.x + gap : point.x - gap - size.width,
+    y: originY === "top" ? point.y + gap : point.y - gap - size.height,
   };
   return { ...keepMenuInside(corner, size, viewport), originX, originY };
 }

@@ -66,14 +66,36 @@ describe("CaptureMenu", () => {
     expect(onToolChange).toHaveBeenLastCalledWith("select");
   });
 
-  it("closes on a left press beside it, and not on a press inside or with the right button", () => {
-    render(<Harness />);
-    const layer = screen.getByTestId("capture-menu-layer");
+  it("closes on a left press beside it, and only a press on the selection carries on", () => {
+    const onPress = vi.fn();
+    render(
+      <div onPointerDown={onPress}>
+        <div data-capture-interactive="true" data-testid="selection" />
+        <div data-testid="backdrop" />
+        <Harness />
+      </div>,
+    );
+    const selection = screen.getByTestId("selection");
     fireEvent.pointerDown(screen.getByRole("dialog", { name: "Capture menu" }), { button: 0 });
-    fireEvent.pointerDown(layer, { button: 2 });
+    fireEvent.pointerDown(selection, { button: 2 });
     expect(onClose).not.toHaveBeenCalled();
-    fireEvent.pointerDown(layer, { button: 0 });
+    onPress.mockClear();
+    fireEvent.pointerDown(selection, { button: 0 });
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onPress).toHaveBeenCalledTimes(1);
+    fireEvent.pointerDown(screen.getByTestId("backdrop"), { button: 0 });
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves focus alone when the closing press already moved it", () => {
+    const text = document.createElement("textarea");
+    document.body.append(text);
+    const view = render(<Harness />);
+    text.focus();
+    view.rerender(<Harness request={null} />);
+    expect(text).toHaveFocus();
+    text.remove();
   });
 
   it("returns focus to where it was when it closes", () => {

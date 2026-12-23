@@ -16,6 +16,8 @@ export type CaptureMenuRequest = {
   point: Point;
   /** Opened with the Menu key or Shift+F10, so focus starts on the first item. */
   byKeyboard: boolean;
+  /** Opened by itself after the area was drawn, so it keeps off the pointer and Escape ignores it. */
+  isAutomatic?: boolean;
 };
 
 type CaptureMenuProps = {
@@ -49,6 +51,8 @@ const glass = "border border-white/20 bg-[#161815]/50 bg-linear-to-b from-white/
 /** Readable almost at once, while the growth out of the pointer settles behind it. Skipped for the keyboard. */
 const enter = "animate-[capture-menu-fade_110ms_ease-out,capture-menu-grow_200ms_var(--ease-arrive)]";
 const MENU_SURFACE = "[data-capture-menu]";
+/** Room for the pointer, and for the resize handle under it, beside a menu that opened by itself. */
+const AUTOMATIC_GAP = 14;
 const noGroupOpens = (): void => undefined;
 
 /** The right-click layout: nothing around the selection, every tool and action in one glass menu. */
@@ -110,7 +114,7 @@ function MenuSurface(props: MenuSurfaceProps): React.JSX.Element {
     if (menu === null) return;
     const size = { width: menu.offsetWidth, height: menu.offsetHeight };
     setPlacement((current) => {
-      if (current === null) return menuPosition(request.point, size, viewport);
+      if (current === null) return menuPosition(request.point, size, viewport, request.isAutomatic === true ? AUTOMATIC_GAP : 0);
       const next = keepMenuInside(current, size, viewport);
       return next.x === current.x && next.y === current.y ? current : { ...current, ...next };
     });
@@ -125,9 +129,29 @@ function MenuSurface(props: MenuSurfaceProps): React.JSX.Element {
     const first = request.byKeyboard ? menu?.querySelector<HTMLElement>("button:not(:disabled)") : null;
     (first ?? menu)?.focus({ preventScroll: true });
     return (): void => {
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
+      // The press that closed the menu may already have started a text box; leave its focus alone.
+      const isFocusTaken = document.activeElement !== document.body && menu?.contains(document.activeElement) !== true;
+      if (!isFocusTaken && previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
     };
   }, [isPlaced, request.byKeyboard]);
+
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    closeRef.current = onClose;
+  });
+
+  // A left press beside the menu closes it and carries on to the selection, so drawing takes one press.
+  // Outside the selection it only closes, because carrying on would throw the selection away.
+  useEffect(() => {
+    function handlePress(event: PointerEvent): void {
+      const { target } = event;
+      if (event.button !== 0 || !(target instanceof Element) || rootRef.current?.contains(target) === true) return;
+      if (target.closest('[data-capture-interactive="true"]') === null) event.stopPropagation();
+      closeRef.current();
+    }
+    window.addEventListener("pointerdown", handlePress, { capture: true });
+    return (): void => window.removeEventListener("pointerdown", handlePress, { capture: true });
+  }, []);
 
   function trapTab(event: React.KeyboardEvent<HTMLDivElement>): void {
     if (event.key !== "Tab") return;
@@ -156,17 +180,13 @@ function MenuSurface(props: MenuSurfaceProps): React.JSX.Element {
 
   return (
     <div
-      className="absolute inset-0 z-40 [&_button]:!cursor-[inherit]"
+      className="pointer-events-none absolute inset-0 z-40 [&:not([inert])_[data-capture-menu]]:pointer-events-auto [&_button]:!cursor-[inherit]"
       data-capture-interactive="true"
       data-instant={request.byKeyboard ? "" : undefined}
       data-testid="capture-menu-layer"
       ref={rootRef}
       onKeyDown={trapTab}
-      onPointerDown={(event) => {
-        // A press beside the menu only closes it; it never draws or moves the selection.
-        event.stopPropagation();
-        if (event.button === 0 && event.target === event.currentTarget) onClose();
-      }}
+      onPointerDown={(event) => event.stopPropagation()}
     >
       {toolbar.menuStyle === "list" ? <ListMenu {...props} surface={surface} /> : <PanelMenu {...props} surface={surface} />}
     </div>
