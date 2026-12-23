@@ -1,5 +1,12 @@
 # Decision Log
 
+## 2026-12-24 - Context menu capture layout, and Spotlight dims its surroundings
+
+- **Confirmed:** the capture toolbar gains a third layout, Context menu. It opens on right-click only, so left-click keeps moving, drawing and placing text. Nothing is visible around the selection while it is closed, except a hint until its first use.
+- **Confirmed:** the user picks the menu's look in Settings: Icon panel (default) or List with submenus.
+- **Confirmed:** Spotlight keeps its area clear and dims the rest of the selection, starting at 60% and adjustable. This replaces the accent-coloured rectangle.
+- **Confirmed:** one tray click opens the dashboard, including after a background start.
+
 ## 2026-12-08 - Editable cursor and a single-track Studio timeline
 
 - **Confirmed:** Editable cursor is the default. A raw MP4 opens with mixed system and mic audio. Studio preview and export render the editable pointer; System cursor mode includes the Windows pointer in the raw file.

@@ -15,8 +15,10 @@ import {
   Add as Plus,
   Cancel as X,
   Grip as GripVertical,
+  Dashboard,
   List,
   Rows as Rows3,
+  SelectPointer,
   type CapkitIconComponent,
 } from "../icons";
 
@@ -26,6 +28,11 @@ type ToolbarConfigurationProps = {
   /** Keys the capture screen already uses (Select, Copy, Save…), so a tool can't take them. */
   reservedKeys?: readonly string[];
 };
+
+const menuStyles = [
+  { value: "panel", label: "Icon panel", description: "Every tool at once, with color and size below.", icon: Dashboard },
+  { value: "list", label: "List with submenus", description: "Named rows that open side menus.", icon: List },
+] as const;
 
 type DropTarget = { row: number; index: number };
 type PointerDrag = {
@@ -44,19 +51,20 @@ export function ToolbarConfiguration({
   onChange,
   reservedKeys = ["V"],
 }: ToolbarConfigurationProps): React.JSX.Element {
-  const keyedTools: CaptureToolbarToolId[] = toolbar.mode === "group"
-    ? [...new Set(toolbar.groups.flat())]
-    : captureToolbarToolIds.filter((toolId) => toolbar.individual[toolId]);
+  const keyedTools: CaptureToolbarToolId[] = toolbar.mode === "individual"
+    ? captureToolbarToolIds.filter((toolId) => toolbar.individual[toolId])
+    : [...new Set(toolbar.groups.flat())];
 
   function setToolKey(toolId: CaptureToolbarToolId, key: string | null): void {
     const others = Object.fromEntries(Object.entries(toolbar.keys).filter(([id]) => id !== toolId));
     onChange({ ...toolbar, keys: key === null ? others : { ...others, [toolId]: key } });
   }
 
+  const isMenu = toolbar.mode === "menu";
   const [dragging, setDragging] = useState<PointerDrag | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
 
-  function setMode(mode: "individual" | "group"): void {
+  function setMode(mode: SnaphubSettings["toolbar"]["mode"]): void {
     onChange({ ...toolbar, mode });
   }
 
@@ -212,13 +220,45 @@ export function ToolbarConfiguration({
     <div>
       <div className="mb-5 flex items-center justify-between gap-4">
         <p className="max-w-lg text-[12px] leading-4 text-content/60">
-          Select stays fixed as the first recovery tool. Configure everything that follows it. In Group mode, groups always sit in the horizontal toolbar.
+          {isMenu
+            ? "Nothing sits around the selection. Right-click inside it to open a menu with every tool and action below. Keyboard shortcuts keep working."
+            : "Select stays fixed as the first recovery tool. Configure everything that follows it. In Group mode, groups always sit in the horizontal toolbar."}
         </p>
-        <div aria-label="Toolbar organization" className="grid grid-cols-2 rounded-md bg-content/6 p-0.5" role="radiogroup">
+        <div aria-label="Toolbar organization" className="grid shrink-0 grid-cols-3 rounded-md bg-content/6 p-0.5" role="radiogroup">
           <ModeButton active={toolbar.mode === "individual"} icon={List} label="Individual" onClick={() => setMode("individual")} />
           <ModeButton active={toolbar.mode === "group"} icon={Rows3} label="Group" onClick={() => setMode("group")} />
+          <ModeButton active={isMenu} icon={SelectPointer} label="Context menu" onClick={() => setMode("menu")} />
         </div>
       </div>
+
+      {isMenu ? (
+        <fieldset className="mb-5">
+          <legend className="mb-2 text-[13px] font-semibold text-content">Menu style</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {menuStyles.map((option) => (
+              <label
+                className="flex cursor-pointer items-center gap-3 rounded-lg border border-content/10 bg-content/4 p-3 transition-colors duration-150 hover:border-content/20 has-checked:border-accent has-checked:bg-accent/10 has-focus-visible:ring-2 has-focus-visible:ring-accent/50 motion-reduce:transition-none"
+                key={option.value}
+              >
+                <input
+                  aria-label={option.label}
+                  checked={toolbar.menuStyle === option.value}
+                  className="sr-only"
+                  name="capture-menu-style"
+                  type="radio"
+                  value={option.value}
+                  onChange={() => onChange({ ...toolbar, menuStyle: option.value })}
+                />
+                <option.icon aria-hidden="true" className="shrink-0 text-content/60" size={18} />
+                <span>
+                  <span className="block text-[13px] font-medium text-content">{option.label}</span>
+                  <span className="block text-[11px] leading-4 text-content/60">{option.description}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ) : null}
 
       {toolbar.mode === "individual" ? (
         <div className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
@@ -237,9 +277,9 @@ export function ToolbarConfiguration({
       ) : (
         <div>
           <div className="mb-4 grid gap-px overflow-hidden rounded-lg border border-content/10 bg-content/10 sm:grid-cols-3">
-            <GroupRule number="01" title="Each row is one group" description="One primary toolbar slot opens the tools in that row." />
+            <GroupRule number="01" title="Each row is one group" description={isMenu ? "The menu shows each group as an icon row or a submenu." : "One primary toolbar slot opens the tools in that row."} />
             <GroupRule number="02" title="Rows mean enabled" description="Anything left in Available tools stays disabled." />
-            <GroupRule number="03" title="First is the starting tool" description="A group starts on its first tool, then remembers the one you used last." />
+            <GroupRule number="03" title="First is the starting tool" description={isMenu ? "The group's number key starts on its first tool, then remembers the one you used last." : "A group starts on its first tool, then remembers the one you used last."} />
           </div>
 
           <div className="space-y-2">
@@ -333,7 +373,7 @@ export function ToolbarConfiguration({
       <div className="mt-6 border-t border-content/10 pt-4">
         <p className="text-[13px] font-semibold text-content">Finishing actions</p>
         <p className="mt-1 max-w-lg text-[12px] leading-4 text-content/60">
-          Choose which actions appear and which toolbar holds them. Copy, Save and Copy &amp; Save keep their keyboard shortcuts even when hidden.
+          {isMenu ? "Choose which actions appear in the menu." : "Choose which actions appear and which toolbar holds them."} Copy, Save and Copy &amp; Save keep their keyboard shortcuts even when hidden.
         </p>
         <div className="mt-3 grid gap-x-6 gap-y-1 sm:grid-cols-2">
           {completionActionCatalog.map((action) => {
@@ -345,9 +385,11 @@ export function ToolbarConfiguration({
                 key={action.id}
                 label={action.label}
                 note={action.needsTextRecognition ? "Only where Windows can read text" : undefined}
-                placement={setting.placement}
                 onEnabledChange={(enabled) => setAction(action.id, { ...setting, enabled })}
-                onPlacementChange={(placement) => setAction(action.id, { ...setting, placement })}
+                {...(isMenu ? {} : {
+                  placement: setting.placement,
+                  onPlacementChange: (placement: ToolbarPlacement): void => setAction(action.id, { ...setting, placement }),
+                })}
               />
             );
           })}
@@ -413,10 +455,11 @@ type ItemRowProps = {
   label: string;
   icon: CapkitIconComponent;
   enabled: boolean;
-  placement: ToolbarPlacement;
+  /** Which toolbar holds the item; left out where there is only one place for it. */
+  placement?: ToolbarPlacement;
   note?: string | undefined;
   onEnabledChange: (enabled: boolean) => void;
-  onPlacementChange: (placement: ToolbarPlacement) => void;
+  onPlacementChange?: (placement: ToolbarPlacement) => void;
 };
 function ItemRow({ label, icon: Icon, enabled, placement, note, onEnabledChange, onPlacementChange }: ItemRowProps): React.JSX.Element {
   return (
@@ -426,7 +469,9 @@ function ItemRow({ label, icon: Icon, enabled, placement, note, onEnabledChange,
         <span className="block truncate text-[13px] font-medium text-content">{label}</span>
         {note === undefined ? null : <span className="block truncate text-[11px] text-content/45">{note}</span>}
       </span>
-      <PlacementSwitch disabled={!enabled} label={label} value={placement} onChange={onPlacementChange} />
+      {placement === undefined || onPlacementChange === undefined ? null : (
+        <PlacementSwitch disabled={!enabled} label={label} value={placement} onChange={onPlacementChange} />
+      )}
       <Switch checked={enabled} label={`Show ${label}`} onChange={onEnabledChange} />
     </div>
   );

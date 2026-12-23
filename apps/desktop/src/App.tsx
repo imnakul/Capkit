@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { AnnotationCanvas } from "./components/AnnotationCanvas";
 import { AnnotationToolbar } from "./components/AnnotationToolbar";
 import { CaptureBackdrop } from "./components/CaptureBackdrop";
+import { CaptureMenu, CaptureMenuHint, type CaptureMenuRequest } from "./components/CaptureMenu";
 import { completionRailItems, type CompletionHandlers, type RailItem } from "./components/captureActions";
 import { CompletionToolbar } from "./components/CompletionToolbar";
 import { getToolbarTool, runToolbarTool } from "./components/toolbarCatalog";
@@ -47,11 +48,13 @@ import { useSnaphubSettings, type CaptureToolbarToolId, type CompletionActionId 
 import {
   chooseToolbarPlacement,
   clampRect,
+  containsPoint,
   isUsableSelection,
   normalizeRect,
   toolbarPosition,
   type ToolbarSize,
 } from "./lib/geometry";
+import { captureMenuHintSeen, markCaptureMenuHintSeen } from "./lib/captureMenuHint";
 import { captureCursor } from "./lib/cursor";
 import { prefersReducedMotion } from "./lib/motion";
 import { eyedropperFormat } from "./lib/eyedropper";
@@ -134,6 +137,9 @@ export function App(): React.JSX.Element {
   const [busy, setBusy] = useState(false);
   const [lastToolByGroup, setLastToolByGroup] = useState<Partial<Record<number, CaptureToolbarToolId>>>({});
   const [openGroupIndex, setOpenGroupIndex] = useState<number | null>(null);
+  /** Where the right-click menu is open, in the "menu" toolbar layout. */
+  const [captureMenu, setCaptureMenu] = useState<CaptureMenuRequest | null>(null);
+  const [showMenuHint, setShowMenuHint] = useState(() => !captureMenuHintSeen());
   const [toolbarSize, setToolbarSize] = useState<ToolbarSize>({ width: 430, height: 52 });
   const toolbarObserver = useRef<ResizeObserver | null>(null);
   const [completionState, setCompletionState] = useState<SelectedCompletionState>({
@@ -240,6 +246,7 @@ export function App(): React.JSX.Element {
   }, []);
 
   function clearCaptureUi(): void {
+    setCaptureMenu(null);
     setOpenGroupIndex(null);
     activationState.current = "idle";
     activeSessionId.current = null;
@@ -289,6 +296,7 @@ export function App(): React.JSX.Element {
         setBusy(false);
         setCompletionState({ phase: "idle", message: "" });
         setActiveTool("select");
+        setCaptureMenu(null);
         setScrollingCapture(null);
         setStyle({
           ...defaultAnnotationStyle,
@@ -1164,9 +1172,39 @@ export function App(): React.JSX.Element {
 
   /** Copy, Save and Copy & Save deliver the note (Markdown plus screenshot) once the capture has a pin. */
   const finishCapture = useCallback((action: "copy" | "save" | "copy-and-save"): void => {
+    setCaptureMenu(null);
     if (hasNotes) void handleNoteComplete(action);
     else void handleComplete(action);
   }, [handleComplete, handleNoteComplete, hasNotes]);
+
+  const isMenuLayout = settings.toolbar.mode === "menu";
+  const canOpenMenu = isMenuLayout
+    && selection !== null
+    && isUsableSelection(selection)
+    && !isDraftingSelection
+    && scrollingCapture === null
+    && !busy
+    && completionState.phase === "idle";
+  const menuRequest = canOpenMenu ? captureMenu : null;
+  const isMenuOpen = menuRequest !== null;
+
+  const openCaptureMenu = useCallback((request: CaptureMenuRequest): void => {
+    setCaptureMenu(request);
+    setShowMenuHint(false);
+    markCaptureMenuHintSeen();
+  }, []);
+
+  function handleContextMenu(event: React.MouseEvent): void {
+    if (!isMenuLayout) return;
+    const target = event.target;
+    // Text fields keep the system menu, which has Paste.
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
+    event.preventDefault();
+    if (target instanceof Element && target.closest("[data-capture-menu]") !== null) return;
+    const point = { x: event.clientX, y: event.clientY };
+    if (canOpenMenu && containsPoint(selection, point)) openCaptureMenu({ point, byKeyboard: false });
+    else setCaptureMenu(null);
+  }
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent): void {
@@ -1174,6 +1212,12 @@ export function App(): React.JSX.Element {
       // the capture phase before a focused control or WebView handler can consume
       // it, including while the user is still hovering before making a selection.
       if (event.key === "Escape") {
+        if (isMenuOpen) {
+          event.preventDefault();
+          event.stopPropagation();
+          setCaptureMenu(null);
+          return;
+        }
         // The note popover owns Esc while it is open.
         if (editingNoteId !== null) return;
         // The canvas text editor owns Esc while it is open: it commits and keeps the tool active.
@@ -1198,6 +1242,19 @@ export function App(): React.JSX.Element {
 
       const target = event.target;
       if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)) return;
+      if (canOpenMenu && !isMenuOpen && (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))) {
+        event.preventDefault();
+        const pointed = lastPointer.current;
+        openCaptureMenu({
+          point: pointed !== null && containsPoint(selection, pointed)
+            ? pointed
+            : { x: selection.x + selection.width / 2, y: selection.y + selection.height / 2 },
+          byKeyboard: true,
+        });
+        return;
+      }
+      // Enter presses the focused menu item instead of copying the capture.
+      if (isMenuOpen && event.key === "Enter" && target instanceof HTMLButtonElement) return;
       const hasNoModifiers = !event.ctrlKey
         && !event.altKey
         && !event.shiftKey
@@ -1244,6 +1301,7 @@ export function App(): React.JSX.Element {
       } else if (selectedCompletionReady && developerTools && hasNoModifiers && key === "N") {
         event.preventDefault();
         setActiveTool("note");
+        setCaptureMenu(null);
       } else if (selectedCompletionReady && event.key === "Enter") {
         event.preventDefault();
         finishCapture("copy");
@@ -1265,6 +1323,9 @@ export function App(): React.JSX.Element {
     return cleanupKeyboardListener;
   }, [
     busy,
+    canOpenMenu,
+    isMenuOpen,
+    openCaptureMenu,
     completionState.phase,
     developerTools,
     editingNoteId,
@@ -1319,6 +1380,7 @@ export function App(): React.JSX.Element {
     disabled: completionState.phase !== "idle",
     canReadText,
     onAction: (id: CompletionActionId): void => {
+      setCaptureMenu(null);
       if (id === "copy" || id === "save" || id === "copy-and-save") finishCapture(id);
       else if (id === "showcase") void handleComplete("save", "showcase");
       else if (id === "copy-text") void handleCopyText();
@@ -1359,13 +1421,16 @@ export function App(): React.JSX.Element {
         };
       })
     : [];
-  const verticalRailItems = [...completionRailItems(settings.toolbar.actions, "vertical", completionHandlers), ...railToolItems];
+  const verticalRailItems = isMenuLayout
+    ? []
+    : [...completionRailItems(settings.toolbar.actions, "vertical", completionHandlers), ...railToolItems];
 
   return (
     <main
       aria-busy={busy || completionState.phase === "working"}
       className="relative h-screen w-screen overflow-hidden bg-[#111310] text-stone-100 select-none"
       style={{ cursor: activeCaptureCursor }}
+      onContextMenu={handleContextMenu}
       onPointerDown={handleBackdropDown}
       onPointerMove={handlePointerMove}
       onPointerCancel={handlePointerUp}
@@ -1468,7 +1533,36 @@ export function App(): React.JSX.Element {
 
       {selection === null || isDraftingSelection ? null : (
         <>
-          {completionState.phase === "idle" ? (
+          {isMenuLayout && completionState.phase === "idle" ? (
+            <CaptureMenu
+              actionItems={completionRailItems(settings.toolbar.actions, "all", completionHandlers)}
+              activeTool={activeTool}
+              canRedo={history.future.length > 0}
+              canUndo={history.past.length > 0}
+              keyboardEnabled={scrollingCapture === null && !busy}
+              lastToolByGroup={lastToolByGroup}
+              palette={settings.palette}
+              request={menuRequest}
+              style={toolStyle}
+              toolbar={toolbar}
+              viewport={viewport}
+              onClose={() => setCaptureMenu(null)}
+              onGroupToolUsed={rememberGroupTool}
+              onRedo={() => dispatchScene({ type: "redo" })}
+              onScrollCapture={() => {
+                setCaptureMenu(null);
+                startScrollingCapture();
+              }}
+              onStyleChange={changeStyle}
+              onToolChange={(tool) => {
+                setActiveTool(tool);
+                setCaptureMenu(null);
+              }}
+              onUndo={() => dispatchScene({ type: "undo" })}
+            />
+          ) : null}
+          {canOpenMenu && !isMenuOpen && showMenuHint ? <CaptureMenuHint selection={selection} viewport={viewport} /> : null}
+          {!isMenuLayout && completionState.phase === "idle" ? (
             <div
               className="absolute z-30 [&_button]:!cursor-[inherit]"
               data-capture-interactive="true"

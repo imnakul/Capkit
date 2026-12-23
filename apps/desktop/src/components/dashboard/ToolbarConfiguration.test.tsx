@@ -31,6 +31,17 @@ describe("ToolbarConfiguration", () => {
     expect(pencil).not.toBeChecked();
   });
 
+  it("offers the context menu layout with its two looks and no toolbar placement", () => {
+    const view = render(<ControlledToolbar />);
+    expect(view.queryByRole("radio", { name: "Icon panel" })).toBeNull();
+    fireEvent.click(view.getByRole("radio", { name: "Use Context menu toolbar mode" }));
+    expect(view.getByRole("radio", { name: "Icon panel" })).toBeChecked();
+    fireEvent.click(view.getByRole("radio", { name: "List with submenus" }));
+    expect(view.getByRole("radio", { name: "List with submenus" })).toBeChecked();
+    expect(view.getByText("Each row is one group")).toBeVisible();
+    expect(view.queryByRole("radio", { name: /vertical/i })).toBeNull();
+  });
+
   it("moves a tool across groups with pointer dragging", () => {
     const view = render(<ControlledToolbar />);
     const smartSelect = view.getByRole("button", { name: /Smart select, group default/ });

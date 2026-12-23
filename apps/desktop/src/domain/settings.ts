@@ -213,7 +213,10 @@ export const snaphubSettingsSchema = z.object({
     history: z.boolean(),
     shapeDefault: shapeDefaultSchema,
     effectDefault: effectDefaultSchema,
-    mode: z.enum(["individual", "group"]).default("group"),
+    /** Bars beside the selection (one slot per tool or per group), or nothing until a right-click opens the menu. */
+    mode: z.enum(["individual", "group", "menu"]).default("group"),
+    /** Look of the right-click menu: one compact icon panel, or named rows with submenus. */
+    menuStyle: z.enum(["panel", "list"]).default("panel"),
     individual: toolbarIndividualSchema.default(defaultToolbarIndividual),
     groups: z.array(z.array(captureToolbarToolIdSchema).max(16)).max(8).default(defaultToolbarGroups),
     /** Finishing actions: shown or hidden, and which toolbar holds them. */
@@ -318,6 +321,7 @@ export const defaultSnaphubSettings: SnaphubSettings = {
     shapeDefault: "rectangle",
     effectDefault: "blur",
     mode: "group",
+    menuStyle: "panel",
     individual: defaultToolbarIndividual,
     groups: defaultToolbarGroups,
     actions: defaultToolbarActions,

@@ -50,10 +50,10 @@ export type CompletionHandlers = {
   canReadText: boolean;
 };
 
-/** The enabled finishing actions that belong to one toolbar, in catalog order. */
+/** The enabled finishing actions that belong to one toolbar (or "all" of them, for the menu), in catalog order. */
 export function completionRailItems(
   actions: SnaphubSettings["toolbar"]["actions"],
-  placement: ToolbarPlacement,
+  placement: ToolbarPlacement | "all",
   handlers: CompletionHandlers,
 ): RailItem[] {
   const shortcuts: Partial<Record<CompletionActionId, string>> = {
@@ -62,7 +62,7 @@ export function completionRailItems(
     save: handlers.saveShortcut,
   };
   return completionActionCatalog
-    .filter((action) => actions[action.id].enabled && actions[action.id].placement === placement)
+    .filter((action) => actions[action.id].enabled && (placement === "all" || actions[action.id].placement === placement))
     .filter((action) => handlers.canReadText || !action.needsTextRecognition)
     .map((action) => {
       const shortcut = shortcuts[action.id];

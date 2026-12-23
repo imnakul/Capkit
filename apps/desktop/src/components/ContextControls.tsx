@@ -14,6 +14,8 @@ type ContextControlsProps = {
   tools: readonly ToolbarToolDefinition[];
   palette: readonly string[];
   showStyleControls: boolean;
+  /** "stack" wraps the controls to the parent's width, for the right-click menu. */
+  layout?: "row" | "stack";
   onStyleChange: (style: AnnotationStyle) => void;
   onToolSelect: (tool: CaptureToolbarToolId) => void;
 };
@@ -25,6 +27,7 @@ export function ContextControls({
   tools,
   palette,
   showStyleControls,
+  layout = "row",
   onStyleChange,
   onToolSelect,
 }: ContextControlsProps): React.JSX.Element {
@@ -33,10 +36,10 @@ export function ContextControls({
   const indicatorIndex = hoveredIndex ?? activeIndex;
 
   return (
-    <div className="grid animate-[toolbar-row-in_150ms_ease-out]">
+    <div className={layout === "row" ? "grid animate-[toolbar-row-in_150ms_ease-out]" : ""}>
     <div
       aria-label="Tool properties"
-      className="flex min-h-0 min-w-max items-center gap-3 px-3 py-2"
+      className={layout === "row" ? "flex min-h-0 min-w-max items-center gap-3 px-3 py-2" : "flex flex-wrap items-center gap-x-3 gap-y-2.5 [&_label]:text-stone-200"}
       role="group"
     >
       {tools.length > 0 ? (

@@ -44,6 +44,7 @@ The editor is in-place: the selected pixels remain the immutable source while an
 - **Implemented:** Undo and redo with typed scene history.
 - **Implemented:** Individual toolbar mode with per-tool toggles.
 - **Implemented:** Group toolbar mode with ordered rows, drag/reorder, default-first tool semantics, add/remove row, and disabled-tool pool.
+- **Implemented:** Context menu toolbar mode: right-click inside the selection for every tool and action, as an icon panel or a list with submenus.
 - **Implemented:** Hover-revealed submenus, options-first ordering, separated color rings, size control, submenu edge flipping, and smooth toolbar/subtoolbar motion.
 - **Implemented:** Copy, Copy & Save, Save, Pin, Cancel, scrolling capture, and keyboard `C`/`A`/`S` selected-region completion actions. The combined action renders once for identical clipboard/PNG pixels and retains a save-only retry after a post-copy file failure.
 
@@ -100,7 +101,7 @@ The editor is in-place: the selected pixels remain the immutable source while an
 - **Implemented:** Global shortcuts for Start Capture, Capture & Copy, Capture & Save, and Screen Draw.
 - **Implemented:** In-capture `C`, `A`, and `S` shortcuts with deterministic legacy repair and case-insensitive conflict rejection across Copy, Copy & Save, and Save.
 - **Implemented:** Screen Draw number-key shortcut configuration.
-- **Implemented:** Quick colors (up to five), custom colors, default color/size, theme accent, light/dark appearance, toolbar Individual/Group composition, detection toggles, overlay tint, save location, startup behavior, cursor preview/size, and reset controls.
+- **Implemented:** Quick colors (up to five), custom colors, default color/size, theme accent, light/dark appearance, toolbar Individual/Group/Context menu composition, detection toggles, overlay tint, save location, startup behavior, cursor preview/size, and reset controls.
 - **Implemented:** Settings values are Zod-validated and stored locally.
 
 ## Privacy, storage, and performance behavior

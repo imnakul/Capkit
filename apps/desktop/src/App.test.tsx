@@ -160,13 +160,18 @@ function createAnimationFrameQueue(): {
   };
 }
 
-async function selectRegion(): Promise<HTMLElement> {
+async function drawRegion(): Promise<HTMLElement> {
   expect(await screen.findAllByText(/Hover to preview targets/)).not.toHaveLength(0);
   const surface = screen.getByRole("main");
   fireEvent.pointerMove(surface, { clientX: 80, clientY: 90, pointerId: 1 });
   fireEvent.pointerDown(surface, { button: 0, clientX: 80, clientY: 90, pointerId: 1 });
   fireEvent.pointerMove(surface, { buttons: 1, clientX: 520, clientY: 390, pointerId: 1 });
   fireEvent.pointerUp(surface, { buttons: 0, clientX: 520, clientY: 390, pointerId: 1 });
+  return surface;
+}
+
+async function selectRegion(): Promise<HTMLElement> {
+  await drawRegion();
   return screen.findByRole("button", { name: "Copy & Save" });
 }
 
@@ -696,6 +701,74 @@ describe("App", () => {
 
     expect(screen.getByRole("main")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Copy & Save" })).not.toBeInTheDocument();
+  });
+});
+
+describe("App context menu layout", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    window.localStorage.setItem("snaphub.settings.v1", JSON.stringify({
+      ...defaultSnaphubSettings,
+      toolbar: { ...defaultSnaphubSettings.toolbar, mode: "menu" },
+    }));
+    captureMocks.listeners.length = 0;
+    captureMocks.cancelCapture.mockResolvedValue(undefined);
+    captureMocks.requestCapture.mockImplementation(() => Promise.resolve(createCaptureSession()));
+    captureMocks.showCaptureSurface.mockResolvedValue(undefined);
+    captureMocks.isTextRecognitionSupported.mockResolvedValue(false);
+    captureMocks.completeCapture.mockImplementation((action: CompletionAction) => Promise.resolve(completedResult(action)));
+  });
+
+  afterEach(() => {
+    cleanup();
+    window.localStorage.clear();
+  });
+
+  it("shows only a hint until a right-click inside the selection opens the menu", async () => {
+    render(<App />);
+    const surface = await drawRegion();
+    expect(await screen.findByText("Right-click for tools")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Copy & Save" })).toBeNull();
+    expect(screen.queryByRole("toolbar")).toBeNull();
+
+    fireEvent.contextMenu(surface, { clientX: 700, clientY: 500 });
+    expect(screen.queryByRole("dialog", { name: "Capture menu" })).toBeNull();
+    expect(fireEvent.contextMenu(surface, { clientX: 200, clientY: 200 })).toBe(false);
+    expect(screen.getByRole("dialog", { name: "Capture menu" })).toBeVisible();
+    expect(screen.queryByText("Right-click for tools")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Arrow" }));
+    expect(screen.queryByRole("dialog", { name: "Capture menu" })).toBeNull();
+    expect(captureMocks.canvasProps.current).toMatchObject({ activeTool: "arrow" });
+    expect(screen.queryByText("Right-click for tools")).toBeNull();
+  });
+
+  it("closes only the menu on the first Escape and the capture on the second", async () => {
+    render(<App />);
+    fireEvent.contextMenu(await drawRegion(), { clientX: 200, clientY: 200 });
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Capture menu" })).toBeNull();
+    expect(captureMocks.cancelCapture).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(captureMocks.cancelCapture).toHaveBeenCalledTimes(1));
+  });
+
+  it("opens with the Menu key and leaves Enter to the focused item", async () => {
+    render(<App />);
+    await drawRegion();
+    fireEvent.keyDown(window, { key: "ContextMenu" });
+    const focused = document.activeElement;
+    expect(focused).toBeInstanceOf(HTMLButtonElement);
+    if (focused !== null) fireEvent.keyDown(focused, { key: "Enter" });
+    expect(captureMocks.completeCapture).not.toHaveBeenCalled();
+  });
+
+  it("keeps the finishing keys working while the menu is closed", async () => {
+    render(<App />);
+    await drawRegion();
+    fireEvent.keyDown(window, { key: "Enter" });
+    await waitFor(() => expect(captureMocks.completeCapture).toHaveBeenCalledTimes(1));
   });
 });
 

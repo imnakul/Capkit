@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import type { AnnotationScene } from "../domain/annotations";
 import { defaultAnnotationStyle } from "../domain/annotations";
 import { AnnotationCanvas } from "./AnnotationCanvas";
@@ -512,7 +513,7 @@ describe("AnnotationCanvas effect previews", () => {
       return {
         canvas: screen.getByLabelText("Screenshot annotation canvas"),
         onCommit,
-        shapes: () => screen.queryAllByTestId("konva-rect").map((node): Record<string, unknown> => JSON.parse(node.dataset.shape ?? "{}")),
+        shapes: () => screen.queryAllByTestId("konva-rect").map((node) => z.record(z.string(), z.unknown()).parse(JSON.parse(node.dataset.shape ?? "{}"))),
       };
     }
 

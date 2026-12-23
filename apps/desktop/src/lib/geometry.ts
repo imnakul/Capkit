@@ -76,6 +76,46 @@ export function toolbarPosition(
   return { x, y: Math.max(0, y) };
 }
 
+export type MenuPlacement = Point & {
+  /** The menu corner nearest the pointer, so it can grow out of the click. */
+  originX: "left" | "right";
+  originY: "top" | "bottom";
+};
+
+const MENU_MARGIN = 8;
+
+/** Opens a menu at the pointer: down and right by default, flipped where it would leave the viewport. */
+export function menuPosition(point: Point, size: ToolbarSize, viewport: ToolbarSize): MenuPlacement {
+  const originX = point.x + size.width + MENU_MARGIN > viewport.width && point.x > viewport.width / 2 ? "right" : "left";
+  const originY = point.y + size.height + MENU_MARGIN > viewport.height && point.y > viewport.height / 2 ? "bottom" : "top";
+  const corner = {
+    x: originX === "left" ? point.x : point.x - size.width,
+    y: originY === "top" ? point.y : point.y - size.height,
+  };
+  return { ...keepMenuInside(corner, size, viewport), originX, originY };
+}
+
+/** Places a submenu beside its row, on the other side when the right one has no room. */
+export function submenuPosition(
+  menu: Rect,
+  rowTop: number,
+  size: ToolbarSize,
+  viewport: ToolbarSize,
+  gap = 6,
+): Point {
+  const right = menu.x + menu.width + gap;
+  const fitsRight = right + size.width + MENU_MARGIN <= viewport.width;
+  return keepMenuInside({ x: fitsRight ? right : menu.x - gap - size.width, y: rowTop }, size, viewport);
+}
+
+/** Nudges a menu back inside the viewport; one that is too big keeps its top left corner visible. */
+export function keepMenuInside(corner: Point, size: ToolbarSize, viewport: ToolbarSize): Point {
+  return {
+    x: Math.max(MENU_MARGIN, Math.min(corner.x, viewport.width - size.width - MENU_MARGIN)),
+    y: Math.max(MENU_MARGIN, Math.min(corner.y, viewport.height - size.height - MENU_MARGIN)),
+  };
+}
+
 export type ResizeHandle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
 
 /**

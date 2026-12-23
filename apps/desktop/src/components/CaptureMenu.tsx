@@ -1,0 +1,612 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { AnnotationStyle, ToolId } from "../domain/annotations";
+import type { Point } from "../domain/capture";
+import type { CaptureToolbarToolId, SnaphubSettings } from "../domain/settings";
+import { keepMenuInside, menuPosition, submenuPosition, type MenuPlacement, type ToolbarSize } from "../lib/geometry";
+import type { RailItem } from "./captureActions";
+import { menuGroups, toolShortcut } from "./captureMenuModel";
+import { ContextControls } from "./ContextControls";
+import { ChevronDown, Palette, SelectPointer, type CapkitIconComponent } from "./icons";
+import { getToolbarTool, type ToolbarToolDefinition } from "./toolbarCatalog";
+import { useToolbarItems, type PrimaryItem } from "./useToolbarItems";
+
+export type CaptureMenuRequest = {
+  point: Point;
+  /** Opened with the Menu key or Shift+F10, so focus starts on the first item. */
+  byKeyboard: boolean;
+};
+
+type CaptureMenuProps = {
+  /** Where the menu was asked for, or null while it is closed. Shortcuts work either way. */
+  request: CaptureMenuRequest | null;
+  viewport: ToolbarSize;
+  activeTool: ToolId;
+  style: AnnotationStyle;
+  palette: readonly string[];
+  toolbar: SnaphubSettings["toolbar"];
+  canUndo: boolean;
+  canRedo: boolean;
+  lastToolByGroup: Readonly<Partial<Record<number, CaptureToolbarToolId>>>;
+  actionItems: readonly RailItem[];
+  keyboardEnabled: boolean;
+  onClose: () => void;
+  onToolChange: (tool: ToolId) => void;
+  onStyleChange: (style: AnnotationStyle) => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onScrollCapture: () => void;
+  onGroupToolUsed: (groupIndex: number, toolId: CaptureToolbarToolId) => void;
+};
+
+/** Dark frosted glass. It turns solid when Windows transparency effects are off or contrast is raised. */
+const glass = "border border-white/15 bg-[#161815]/78 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_18px_60px_rgba(0,0,0,0.45)] backdrop-blur-2xl backdrop-saturate-150 [@media(prefers-reduced-transparency:reduce)]:bg-[#161815] [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none contrast-more:bg-[#161815] contrast-more:backdrop-blur-none";
+const enter = "animate-[capture-menu-in_140ms_var(--ease-arrive)]";
+const noGroupOpens = (): void => undefined;
+
+/** The right-click layout: nothing around the selection, every tool and action in one glass menu. */
+export function CaptureMenu({
+  request,
+  toolbar,
+  actionItems,
+  keyboardEnabled,
+  lastToolByGroup,
+  onGroupToolUsed,
+  ...rest
+}: CaptureMenuProps): React.JSX.Element | null {
+  const { items, runTool } = useToolbarItems({
+    activeTool: rest.activeTool,
+    canUndo: rest.canUndo,
+    canRedo: rest.canRedo,
+    toolbar,
+    lastToolByGroup,
+    openGroupIndex: null,
+    actionItems: [],
+    keyboardEnabled,
+    onToolChange: rest.onToolChange,
+    onUndo: rest.onUndo,
+    onRedo: rest.onRedo,
+    onScrollCapture: rest.onScrollCapture,
+    onGroupToolUsed,
+    onOpenGroupChange: noGroupOpens,
+  });
+  if (request === null) return null;
+  return (
+    <MenuSurface
+      {...rest}
+      actionItems={actionItems}
+      items={items}
+      key={`${String(request.point.x)}:${String(request.point.y)}`}
+      request={request}
+      runTool={runTool}
+      toolbar={toolbar}
+    />
+  );
+}
+
+type MenuSurfaceProps = Omit<CaptureMenuProps, "request" | "keyboardEnabled" | "lastToolByGroup" | "onGroupToolUsed"> & {
+  request: CaptureMenuRequest;
+  items: readonly PrimaryItem[];
+  runTool: (toolId: CaptureToolbarToolId) => void;
+};
+
+function MenuSurface(props: MenuSurfaceProps): React.JSX.Element {
+  const { request, viewport, toolbar, onClose } = props;
+  const rootRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [placement, setPlacement] = useState<MenuPlacement | null>(null);
+  const isPlaced = placement !== null;
+
+  // Runs after every render: the menu's height follows the active tool's controls.
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (menu === null) return;
+    const size = { width: menu.offsetWidth, height: menu.offsetHeight };
+    setPlacement((current) => {
+      if (current === null) return menuPosition(request.point, size, viewport);
+      const next = keepMenuInside(current, size, viewport);
+      return next.x === current.x && next.y === current.y ? current : { ...current, ...next };
+    });
+  });
+
+  useEffect(() => {
+    if (!isPlaced) return undefined;
+    const previous = document.activeElement;
+    const menu = menuRef.current;
+    const first = request.byKeyboard ? menu?.querySelector<HTMLElement>("button:not(:disabled)") : null;
+    (first ?? menu)?.focus({ preventScroll: true });
+    return (): void => {
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
+    };
+  }, [isPlaced, request.byKeyboard]);
+
+  function trapTab(event: React.KeyboardEvent<HTMLDivElement>): void {
+    if (event.key !== "Tab") return;
+    const stops = Array.from(rootRef.current?.querySelectorAll<HTMLElement>(
+      'button:not(:disabled):not([tabindex="-1"]), input:not(:disabled), select:not(:disabled)',
+    ) ?? []);
+    const edge = event.shiftKey ? stops[0] : stops.at(-1);
+    const onEdge = document.activeElement === edge || (event.shiftKey && document.activeElement === menuRef.current);
+    if (!onEdge) return;
+    event.preventDefault();
+    (event.shiftKey ? stops.at(-1) : stops[0])?.focus();
+  }
+
+  const surface = {
+    menuRef,
+    placement,
+    style: {
+      left: placement?.x ?? 0,
+      top: placement?.y ?? 0,
+      maxHeight: viewport.height - 16,
+      transformOrigin: `${placement?.originY ?? "top"} ${placement?.originX ?? "left"}`,
+      visibility: isPlaced ? "visible" : "hidden",
+    },
+  } as const;
+
+  return (
+    <div
+      className="absolute inset-0 z-40 [&_button]:!cursor-[inherit]"
+      data-capture-interactive="true"
+      data-testid="capture-menu-layer"
+      ref={rootRef}
+      onKeyDown={trapTab}
+      onPointerDown={(event) => {
+        // A press beside the menu only closes it; it never draws or moves the selection.
+        event.stopPropagation();
+        if (event.button === 0 && event.target === event.currentTarget) onClose();
+      }}
+    >
+      {toolbar.menuStyle === "list" ? <ListMenu {...props} surface={surface} /> : <PanelMenu {...props} surface={surface} />}
+    </div>
+  );
+}
+
+type MenuVariantProps = MenuSurfaceProps & {
+  surface: {
+    menuRef: React.RefObject<HTMLDivElement | null>;
+    placement: MenuPlacement | null;
+    style: React.CSSProperties;
+  };
+};
+
+/** Every tool visible at once: actions on top, one icon row per group, color and size at the bottom. */
+function PanelMenu({
+  surface,
+  activeTool,
+  style,
+  palette,
+  toolbar,
+  canUndo,
+  canRedo,
+  actionItems,
+  items,
+  runTool,
+  onToolChange,
+  onStyleChange,
+}: MenuVariantProps): React.JSX.Element {
+  const [pointed, setPointed] = useState<{ label: string; shortcut?: string | undefined } | null>(null);
+  const activeDefinition = toolbar.groups.flat().map(getToolbarTool).find((tool) => tool.annotationTool === activeTool);
+  const caption = pointed ?? (activeDefinition === undefined
+    ? { label: "Select", shortcut: "V" }
+    : { label: activeDefinition.label, shortcut: toolShortcut(activeDefinition.id, toolbar, items) });
+  const groups = toolbar.groups.filter((group) => group.length > 0);
+  // Select shares the first group's row, and still has one when every tool is turned off.
+  const rows = groups.length === 0 ? [[]] : groups;
+
+  function handleArrows(event: React.KeyboardEvent<HTMLDivElement>): void {
+    if (event.defaultPrevented || isValueControl(event.target)) return;
+    const buttonRows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("[data-menu-row]"))
+      .map((row) => Array.from(row.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")))
+      .filter((row) => row.length > 0);
+    const all = buttonRows.flat();
+    const rowIndex = buttonRows.findIndex((row) => row.some((button) => button === event.target));
+    const column = buttonRows[rowIndex]?.findIndex((button) => button === event.target) ?? -1;
+    if (rowIndex < 0 && event.target !== event.currentTarget) return;
+    const next = rowIndex < 0
+      ? enteringItem(event.key, all)
+      : event.key === "ArrowRight" || event.key === "ArrowLeft"
+        ? wrapped(all, all.findIndex((button) => button === event.target) + (event.key === "ArrowRight" ? 1 : -1))
+        : event.key === "ArrowDown" || event.key === "ArrowUp"
+          ? nearest(wrapped(buttonRows, rowIndex + (event.key === "ArrowDown" ? 1 : -1)), column)
+          : event.key === "Home" ? all[0] : event.key === "End" ? all.at(-1) : undefined;
+    if (next === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    next.focus();
+  }
+
+  return (
+    <div
+      aria-label="Capture menu"
+      className={`absolute w-[270px] overflow-y-auto rounded-2xl p-2 text-stone-100 outline-none ${glass} ${enter}`}
+      data-capture-menu="true"
+      ref={surface.menuRef}
+      role="dialog"
+      style={surface.style}
+      tabIndex={-1}
+      onKeyDown={handleArrows}
+      onPointerLeave={() => setPointed(null)}
+    >
+      {actionItems.length === 0 ? null : (
+        <div aria-label="Finish" className="mb-1.5 flex flex-wrap border-b border-white/12 pb-1.5" data-menu-row role="group">
+          {actionItems.map((item) => (
+            <PanelButton
+              disabled={item.disabled ?? false}
+              icon={item.icon}
+              key={item.id}
+              label={item.label}
+              shortcut={item.shortcut}
+              onClick={item.onSelect}
+              onPoint={setPointed}
+            />
+          ))}
+        </div>
+      )}
+      {rows.map((group, index) => (
+        <div aria-label={`Tools ${String(index + 1)}`} className="flex flex-wrap" data-menu-row key={`row-${String(index)}`} role="group">
+          {index === 0 ? (
+            <PanelButton active={activeTool === "select"} icon={SelectPointer} label="Select" shortcut="V" onClick={() => onToolChange("select")} onPoint={setPointed} />
+          ) : null}
+          {group.map(getToolbarTool).map((tool) => (
+            <PanelButton
+              active={tool.annotationTool === activeTool}
+              disabled={isToolDisabled(tool.id, canUndo, canRedo)}
+              icon={tool.icon}
+              key={tool.id}
+              label={tool.label}
+              shortcut={toolShortcut(tool.id, toolbar, items)}
+              onClick={() => runTool(tool.id)}
+              onPoint={setPointed}
+            />
+          ))}
+        </div>
+      ))}
+      {activeTool === "note" ? null : (
+        <div className="mt-1.5 border-t border-white/12 px-1.5 pb-1 pt-2.5">
+          <ContextControls activeTool={activeTool} layout="stack" palette={palette} showStyleControls style={style} tools={[]} onStyleChange={onStyleChange} onToolSelect={runTool} />
+        </div>
+      )}
+      <p aria-hidden="true" className="mt-1.5 flex h-5 items-center justify-between px-1.5 text-[11px] font-medium text-stone-200">
+        {caption.label}
+        {caption.shortcut === undefined ? null : <Key label={caption.shortcut} />}
+      </p>
+    </div>
+  );
+}
+
+type PanelButtonProps = {
+  label: string;
+  icon: CapkitIconComponent;
+  shortcut: string | undefined;
+  active?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+  onPoint: (item: { label: string; shortcut?: string | undefined }) => void;
+};
+
+function PanelButton({ label, icon: Icon, shortcut, active, disabled = false, onClick, onPoint }: PanelButtonProps): React.JSX.Element {
+  return (
+    <button
+      aria-keyshortcuts={shortcut?.replace("Ctrl ", "Control+")}
+      aria-label={label}
+      aria-pressed={active}
+      className="grid size-9 shrink-0 place-items-center rounded-[10px] text-stone-100 outline-none transition-colors duration-150 hover:bg-white/14 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-lime-300 disabled:opacity-35 aria-pressed:bg-lime-300 aria-pressed:text-stone-950"
+      disabled={disabled}
+      type="button"
+      onClick={onClick}
+      onFocus={() => onPoint({ label, shortcut })}
+      onPointerEnter={() => onPoint({ label, shortcut })}
+    >
+      <Icon aria-hidden="true" size={17} strokeWidth={active === true ? 2.4 : 1.9} />
+    </button>
+  );
+}
+
+type ListEntry = {
+  id: string;
+  label: string;
+  icon: CapkitIconComponent;
+  shortcut?: string | undefined;
+  /** Undefined for a plain command; true or false for a tool that can be the current one. */
+  active?: boolean;
+  disabled?: boolean;
+  onSelect: () => void;
+};
+type OpenSubmenu = { id: string; focus: boolean };
+
+const STYLE_SUBMENU = "style";
+/** Long enough to cross other rows diagonally on the way into an open submenu. */
+const SUBMENU_SWITCH_MS = 160;
+
+/** Named rows like a desktop context menu; groups and style open beside it. */
+function ListMenu({
+  surface,
+  viewport,
+  activeTool,
+  style,
+  palette,
+  toolbar,
+  canUndo,
+  canRedo,
+  actionItems,
+  items,
+  runTool,
+  onToolChange,
+  onStyleChange,
+}: MenuVariantProps): React.JSX.Element {
+  const [submenu, setSubmenu] = useState<OpenSubmenu | null>(null);
+  const hoverTimer = useRef<number | undefined>(undefined);
+  useEffect(() => (): void => window.clearTimeout(hoverTimer.current), []);
+
+  function showSubmenu(next: OpenSubmenu | null): void {
+    window.clearTimeout(hoverTimer.current);
+    setSubmenu(next);
+  }
+  function hoverRow(id: string | null): void {
+    window.clearTimeout(hoverTimer.current);
+    if (submenu?.id === id) return;
+    const next = id === null ? null : { id, focus: false };
+    if (submenu === null) setSubmenu(next);
+    else hoverTimer.current = window.setTimeout(() => setSubmenu(next), SUBMENU_SWITCH_MS);
+  }
+
+  function toolEntry(tool: ToolbarToolDefinition): ListEntry {
+    return {
+      id: `tool-${tool.id}`,
+      label: tool.label,
+      icon: tool.icon,
+      shortcut: toolShortcut(tool.id, toolbar, items),
+      ...(tool.annotationTool === undefined ? {} : { active: tool.annotationTool === activeTool }),
+      disabled: isToolDisabled(tool.id, canUndo, canRedo),
+      onSelect: () => runTool(tool.id),
+    };
+  }
+
+  const groups = menuGroups(toolbar.groups);
+  const openGroup = groups.find((group) => group.kind === "submenu" && group.id === submenu?.id);
+
+  function focusRow(id: string): void {
+    surface.menuRef.current?.querySelector<HTMLElement>(`[data-submenu-row="${id}"]`)?.focus();
+  }
+
+  function handleMenuKeys(event: React.KeyboardEvent<HTMLDivElement>): void {
+    if (event.defaultPrevented || isValueControl(event.target)) return;
+    const inSubmenu = event.currentTarget !== surface.menuRef.current;
+    const entries = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)'));
+    const index = entries.findIndex((entry) => entry === event.target);
+    const rowId = event.target instanceof HTMLElement ? event.target.dataset.submenuRow : undefined;
+    if (inSubmenu && event.key === "ArrowLeft" && submenu !== null) {
+      focusRow(submenu.id);
+      showSubmenu(null);
+    } else if (rowId !== undefined && ["ArrowRight", "Enter", " "].includes(event.key)) {
+      showSubmenu({ id: rowId, focus: true });
+    } else {
+      const next = index < 0
+        ? enteringItem(event.key, entries)
+        : event.key === "ArrowDown" || event.key === "ArrowUp"
+          ? wrapped(entries, index + (event.key === "ArrowDown" ? 1 : -1))
+          : event.key === "Home" ? entries[0] : event.key === "End" ? entries.at(-1) : undefined;
+      if (next === undefined) return;
+      if (!inSubmenu) showSubmenu(null);
+      next.focus();
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  function submenuRow(id: string, label: string, icon: CapkitIconComponent, active: boolean): React.JSX.Element {
+    return (
+      <SubmenuRow
+        active={active}
+        icon={icon}
+        id={id}
+        key={id}
+        label={label}
+        open={submenu?.id === id}
+        onHover={() => hoverRow(id)}
+        onOpen={() => showSubmenu({ id, focus: false })}
+      />
+    );
+  }
+
+  const entryRow = (entry: ListEntry): React.JSX.Element => <EntryRow entry={entry} key={entry.id} onHover={() => hoverRow(null)} />;
+  const submenuProps = { surface, viewport, onHover: (): void => window.clearTimeout(hoverTimer.current), onKeyDown: handleMenuKeys };
+
+  return (
+    <>
+      <div
+        aria-label="Capture menu"
+        className={`absolute w-56 overflow-y-auto rounded-xl p-1.5 text-stone-100 outline-none ${glass} ${enter}`}
+        data-capture-menu="true"
+        ref={surface.menuRef}
+        role="menu"
+        style={surface.style}
+        tabIndex={-1}
+        onKeyDown={handleMenuKeys}
+      >
+        {actionItems.map(entryRow)}
+        {actionItems.length === 0 ? null : <Separator />}
+        {entryRow({ id: "select", label: "Select", icon: SelectPointer, shortcut: "V", active: activeTool === "select", onSelect: () => onToolChange("select") })}
+        {groups.map((group) => {
+          if (group.kind === "inline") return group.tools.map((tool) => entryRow(toolEntry(tool)));
+          const current = group.tools.find((tool) => tool.annotationTool === activeTool);
+          return submenuRow(group.id, group.label, (current ?? group.tools[0])?.icon ?? SelectPointer, current !== undefined);
+        })}
+        {activeTool === "note" ? null : (
+          <>
+            <Separator />
+            {submenuRow(STYLE_SUBMENU, activeTool === "spotlight" ? "Dim" : "Color and size", Palette, false)}
+          </>
+        )}
+      </div>
+      {openGroup?.kind === "submenu" && submenu !== null ? (
+        <Submenu {...submenuProps} key={openGroup.id} label={openGroup.label} open={submenu} role="menu">
+          {openGroup.tools.map((tool) => <EntryRow entry={toolEntry(tool)} key={tool.id} onHover={submenuProps.onHover} />)}
+        </Submenu>
+      ) : null}
+      {submenu?.id === STYLE_SUBMENU && activeTool !== "note" ? (
+        <Submenu {...submenuProps} key={STYLE_SUBMENU} label="Color and size" open={submenu} role="dialog">
+          <div className="p-1.5">
+            <ContextControls activeTool={activeTool} layout="stack" palette={palette} showStyleControls style={style} tools={[]} onStyleChange={onStyleChange} onToolSelect={runTool} />
+          </div>
+        </Submenu>
+      ) : null}
+    </>
+  );
+}
+
+const rowClass = "flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[12px] font-medium outline-none transition-colors duration-100 hover:bg-white/14 focus-visible:bg-white/14 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-lime-300 disabled:opacity-40";
+
+function EntryRow({ entry, onHover }: { entry: ListEntry; onHover: () => void }): React.JSX.Element {
+  const Icon = entry.icon;
+  return (
+    <button
+      aria-checked={entry.active}
+      aria-keyshortcuts={entry.shortcut?.replace("Ctrl ", "Control+")}
+      aria-label={entry.label}
+      className={`${rowClass} aria-checked:bg-lime-300 aria-checked:text-stone-950`}
+      disabled={entry.disabled ?? false}
+      role={entry.active === undefined ? "menuitem" : "menuitemradio"}
+      type="button"
+      onClick={entry.onSelect}
+      onPointerEnter={onHover}
+    >
+      <Icon aria-hidden="true" className="shrink-0" size={16} />
+      <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+      {entry.shortcut === undefined ? null : <Key label={entry.shortcut} />}
+    </button>
+  );
+}
+
+type SubmenuRowProps = {
+  id: string;
+  label: string;
+  icon: CapkitIconComponent;
+  active: boolean;
+  open: boolean;
+  onHover: () => void;
+  onOpen: () => void;
+};
+
+function SubmenuRow({ id, label, icon: Icon, active, open, onHover, onOpen }: SubmenuRowProps): React.JSX.Element {
+  return (
+    <button
+      aria-expanded={open}
+      aria-haspopup={id === STYLE_SUBMENU ? "dialog" : "menu"}
+      className={`${rowClass} aria-expanded:bg-white/14`}
+      data-submenu-row={id}
+      role="menuitem"
+      type="button"
+      onClick={onOpen}
+      onPointerEnter={onHover}
+    >
+      <Icon aria-hidden="true" className={`shrink-0 ${active ? "text-lime-300" : ""}`} size={16} />
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <ChevronDown aria-hidden="true" className="shrink-0 -rotate-90 text-stone-300" size={13} />
+    </button>
+  );
+}
+
+type SubmenuProps = {
+  surface: MenuVariantProps["surface"];
+  viewport: ToolbarSize;
+  open: OpenSubmenu;
+  label: string;
+  role: "menu" | "dialog";
+  children: React.ReactNode;
+  onHover: () => void;
+  onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => void;
+};
+
+/** A sibling of the main menu, not a child: a blurred parent would hide the screenshot from its blur. */
+function Submenu({ surface, viewport, open, label, role, children, onHover, onKeyDown }: SubmenuProps): React.JSX.Element {
+  const ref = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState<Point | null>(null);
+  const { menuRef, placement } = surface;
+  const isPlaced = position !== null;
+
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    const panel = ref.current;
+    const row = menu?.querySelector<HTMLElement>(`[data-submenu-row="${open.id}"]`);
+    if (menu === null || panel === null || placement === null || row === null || row === undefined) return;
+    const next = submenuPosition(
+      { x: placement.x, y: placement.y, width: menu.offsetWidth, height: menu.offsetHeight },
+      placement.y + row.offsetTop - menu.scrollTop - 6,
+      { width: panel.offsetWidth, height: panel.offsetHeight },
+      viewport,
+    );
+    setPosition((current) => (current?.x === next.x && current.y === next.y ? current : next));
+  });
+
+  useEffect(() => {
+    if (isPlaced && open.focus) {
+      ref.current?.querySelector<HTMLElement>('button:not(:disabled):not([tabindex="-1"]), input')?.focus();
+    }
+  }, [isPlaced, open]);
+
+  return (
+    <div
+      aria-label={label}
+      className={`absolute max-h-[calc(100vh-16px)] overflow-y-auto rounded-xl p-1.5 text-stone-100 outline-none ${role === "menu" ? "w-52" : "w-64"} ${glass} ${enter}`}
+      data-capture-menu="true"
+      ref={ref}
+      role={role}
+      style={{ left: position?.x ?? 0, top: position?.y ?? 0, transformOrigin: "top left", visibility: isPlaced ? "visible" : "hidden" }}
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
+      onPointerEnter={onHover}
+    >
+      {children}
+    </div>
+  );
+}
+
+function Separator(): React.JSX.Element {
+  return <div aria-hidden="true" className="mx-1 my-1.5 h-px bg-white/12" />;
+}
+
+function Key({ label }: { label: string }): React.JSX.Element {
+  return <kbd aria-hidden="true" className="font-(family-name:--font-keycap) text-[10px] font-semibold opacity-75">{label}</kbd>;
+}
+
+function isToolDisabled(toolId: CaptureToolbarToolId, canUndo: boolean, canRedo: boolean): boolean {
+  return toolId === "undo" ? !canUndo : toolId === "redo" ? !canRedo : false;
+}
+
+/** Sliders and selects use the arrow keys themselves. */
+function isValueControl(target: EventTarget): boolean {
+  return target instanceof HTMLInputElement || target instanceof HTMLSelectElement;
+}
+
+function wrapped<T>(list: readonly T[], index: number): T | undefined {
+  return list[(index + list.length) % list.length];
+}
+
+function nearest<T>(row: readonly T[] | undefined, column: number): T | undefined {
+  return row?.[Math.min(column, row.length - 1)];
+}
+
+/** The first arrow press after opening with the mouse, when focus is on the menu itself. */
+function enteringItem<T>(key: string, list: readonly T[]): T | undefined {
+  if (key === "ArrowDown" || key === "ArrowRight" || key === "Home") return list[0];
+  if (key === "ArrowUp" || key === "End") return list.at(-1);
+  return undefined;
+}
+
+type CaptureMenuHintProps = { selection: { x: number; y: number; width: number; height: number }; viewport: ToolbarSize };
+
+/** Shown until the menu has been opened once, since nothing else on screen says how to. */
+export function CaptureMenuHint({ selection, viewport }: CaptureMenuHintProps): React.JSX.Element {
+  const bottom = selection.y + selection.height;
+  const top = selection.height >= 96 ? bottom - 44 : bottom + 40 <= viewport.height ? bottom + 8 : Math.max(8, selection.y - 40);
+  const center = Math.max(100, Math.min(selection.x + selection.width / 2, viewport.width - 100));
+  return (
+    <p
+      className={`pointer-events-none absolute z-30 -translate-x-1/2 whitespace-nowrap rounded-full px-3 py-1.5 text-[12px] font-medium text-stone-100 ${glass}`}
+      style={{ left: center, top }}
+    >
+      Right-click for tools
+    </p>
+  );
+}

@@ -168,6 +168,10 @@ button {
   }
 }
 
+@keyframes capture-menu-in {
+  from { opacity: 0; transform: scale(0.96); }
+}
+
 @keyframes toolbar-row-in {
   0% { grid-template-rows: 0fr; opacity: 0; overflow: hidden; }
   99% { overflow: hidden; }
