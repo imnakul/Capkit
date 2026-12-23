@@ -2,7 +2,7 @@
 
 User-facing changes only, grouped by date under Added / Improved / Fixed.
 
-## Unreleased
+## 0.9.0 — 2026-12-24
 
 ### Added
 
