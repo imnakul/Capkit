@@ -1630,13 +1630,6 @@ export function App(): React.JSX.Element {
           onManualStart={() => void runScrollingCapture("manual-start")}
         />
       )}
-
-      <div
-        className="pointer-events-none absolute bottom-4 right-4 z-20 flex items-center gap-2 rounded-lg border border-white/8 bg-black/35 px-3 py-2 font-mono text-[10px] tracking-wide text-white/55 backdrop-blur-md"
-      >
-        {swatchHex === null ? null : <ColorSwatch hex={swatchHex} />}
-        Capkit / {message}
-      </div>
     </main>
   );
 }

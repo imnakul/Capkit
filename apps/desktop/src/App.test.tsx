@@ -426,8 +426,9 @@ describe("App", () => {
     fireEvent.click(phone);
     expect(phone).not.toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: "Black out 1" }));
-    expect(await screen.findAllByText(/Blacked out 1 item/)).not.toHaveLength(0);
-    expect(screen.queryByRole("region", { name: "Sensitive text" })).toBeNull();
+    await waitFor(() => {
+      expect(screen.queryByRole("region", { name: "Sensitive text" })).toBeNull();
+    });
 
     fireEvent.click(screen.getByRole("button", { name: "Copy" }));
     await waitFor(() => expect(captureMocks.completeCapture).toHaveBeenCalledTimes(1));
