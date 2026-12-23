@@ -53,6 +53,18 @@ describe("ToolbarConfiguration", () => {
     expect(view.getByRole("combobox", { name: "Start with" })).toHaveValue("arrow");
   });
 
+  it("turns off the automatic menu and its style options, only in the Context menu layout", () => {
+    const view = render(<ControlledToolbar />);
+    expect(view.queryByRole("switch", { name: "Open the menu automatically" })).toBeNull();
+    fireEvent.click(view.getByRole("radio", { name: "Use Context menu toolbar mode" }));
+    for (const name of ["Open the menu automatically", "Show style options in the menu"]) {
+      const toggle = view.getByRole("switch", { name });
+      expect(toggle).toBeChecked();
+      fireEvent.click(toggle);
+      expect(toggle).not.toBeChecked();
+    }
+  });
+
   it("moves a tool across groups with pointer dragging", () => {
     const view = render(<ControlledToolbar />);
     const smartSelect = view.getByRole("button", { name: /Smart select, group default/ });

@@ -587,10 +587,10 @@ export function App(): React.JSX.Element {
     }
   }
 
-  /** A new area is ready: select the starting tool, and in the menu layout show the menu once. */
+  /** A new area is ready: select the starting tool, and in the menu layout show the menu once if Settings allows it. */
   function beginEditing(point: Point): void {
     setActiveTool(startingTool(settings.toolbar, lastCaptureTool(), developerTools));
-    if (settings.toolbar.mode !== "menu" || hasAutoOpenedMenu.current) return;
+    if (settings.toolbar.mode !== "menu" || !settings.toolbar.menuAutoOpen || hasAutoOpenedMenu.current) return;
     hasAutoOpenedMenu.current = true;
     setCaptureMenu({ point, byKeyboard: false, isAutomatic: true });
   }

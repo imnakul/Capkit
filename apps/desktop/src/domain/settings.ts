@@ -241,6 +241,10 @@ export const snaphubSettingsSchema = z.object({
     mode: z.enum(["individual", "group", "menu"]).default("group"),
     /** Look of the right-click menu: one compact icon panel, or named rows with submenus. */
     menuStyle: z.enum(["panel", "list"]).default("panel"),
+    /** Menu layout: open the menu once by itself when the area is ready. */
+    menuAutoOpen: z.boolean().default(true),
+    /** Menu layout: include color, size, line, fill and corner controls. */
+    menuStyleOptions: z.boolean().default(true),
     startWith: startWithSchema.default("last-used"),
     individual: toolbarIndividualSchema.default(defaultToolbarIndividual),
     groups: z.array(z.array(captureToolbarToolIdSchema).max(16)).max(8).default(defaultToolbarGroups),
@@ -361,6 +365,8 @@ export const defaultSnaphubSettings: SnaphubSettings = {
     effectDefault: "blur",
     mode: "group",
     menuStyle: "panel",
+    menuAutoOpen: true,
+    menuStyleOptions: true,
     startWith: "last-used",
     individual: defaultToolbarIndividual,
     groups: defaultToolbarGroups,

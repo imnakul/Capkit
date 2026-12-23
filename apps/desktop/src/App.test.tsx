@@ -743,6 +743,20 @@ describe("App context menu layout", () => {
     expect(screen.queryByRole("dialog", { name: "Capture menu" })).toBeNull();
   });
 
+  it("goes straight to the last used tool when the automatic menu is off", async () => {
+    window.localStorage.setItem("snaphub.settings.v1", JSON.stringify({
+      ...defaultSnaphubSettings,
+      toolbar: { ...defaultSnaphubSettings.toolbar, mode: "menu", menuAutoOpen: false },
+    }));
+    window.localStorage.setItem("capkit.capture-last-tool.v1", "arrow");
+    render(<App />);
+    const surface = await drawRegion();
+    expect(screen.queryByRole("dialog", { name: "Capture menu" })).toBeNull();
+    expect(captureMocks.canvasProps.current).toMatchObject({ activeTool: "arrow" });
+    fireEvent.contextMenu(surface, { clientX: 300, clientY: 200 });
+    expect(screen.getByRole("dialog", { name: "Capture menu" })).toBeVisible();
+  });
+
   it("waits for a usable area before it opens by itself", async () => {
     render(<App />);
     await screen.findAllByText(/Hover to preview targets/);

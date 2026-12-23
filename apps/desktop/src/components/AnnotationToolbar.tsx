@@ -3,6 +3,7 @@ import type { AnnotationStyle, ToolId } from "../domain/annotations";
 import type { CaptureToolbarToolId, SnaphubSettings } from "../domain/settings";
 import { ContextControls } from "./ContextControls";
 import type { RailItem } from "./captureActions";
+import { tooltipGlass } from "./glass";
 import { toolbarCatalog } from "./toolbarCatalog";
 import { useToolbarItems, type PrimaryItem } from "./useToolbarItems";
 
@@ -82,7 +83,7 @@ export function AnnotationToolbar({
 
   return (
     <div
-      className={`flex rounded-2xl border border-white/12 bg-[#161815]/96 shadow-[0_18px_60px_rgba(0,0,0,0.45)] backdrop-blur-xl ${placement === "top" ? "flex-col-reverse" : "flex-col"}`}
+      className={`flex rounded-2xl border border-white/12 bg-[#161815]/96 shadow-[0_18px_60px_rgba(0,0,0,0.45)] ${placement === "top" ? "flex-col-reverse" : "flex-col"}`}
       data-placement={placement}
     >
       <div
@@ -131,7 +132,7 @@ export function AnnotationToolbar({
                   {item.shortcut}
                 </kbd>
               )}
-              <span className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-md border border-white/10 bg-stone-950 px-2 py-1 text-[10px] font-medium text-stone-100 shadow-xl group-hover:block group-focus-visible:block">
+              <span className={`pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-md px-2 py-1 text-[10px] font-medium text-stone-100 group-hover:block group-focus-visible:block ${tooltipGlass}`}>
                 {item.label}
                 {item.shortcut === undefined ? null : <kbd className="ml-2 text-stone-500">{item.shortcut}</kbd>}
               </span>

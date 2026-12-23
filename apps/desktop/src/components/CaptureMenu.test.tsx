@@ -88,6 +88,16 @@ describe("CaptureMenu", () => {
     expect(onPress).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["panel", "list"] as const)("leaves out every style option in the %s look when they are off", (menuStyle) => {
+    const view = render(<Harness menuStyle={menuStyle} />);
+    const styleOptions = (): HTMLElement | null => menuStyle === "panel"
+      ? screen.queryByRole("group", { name: "Tool properties" })
+      : screen.queryByRole("menuitem", { name: "Color and size" });
+    expect(styleOptions()).not.toBeNull();
+    view.rerender(<Harness menuStyle={menuStyle} toolbar={{ menuStyleOptions: false }} />);
+    expect(styleOptions()).toBeNull();
+  });
+
   it("leaves focus alone when the closing press already moved it", () => {
     const text = document.createElement("textarea");
     document.body.append(text);

@@ -45,7 +45,7 @@ The editor is in-place: the selected pixels remain the immutable source while an
 - **Implemented:** Undo and redo with typed scene history.
 - **Implemented:** Individual toolbar mode with per-tool toggles.
 - **Implemented:** Group toolbar mode with ordered rows, drag/reorder, default-first tool semantics, add/remove row, and disabled-tool pool.
-- **Implemented:** Context menu toolbar mode: every tool and action in a menu that opens once by itself, then on right-click, as an icon panel or a list with submenus.
+- **Implemented:** Context menu toolbar mode: every tool and action in a menu that opens once by itself (optional), then on right-click, with optional style controls, as an icon panel or a list with submenus.
 - **Implemented:** Hover-revealed submenus, options-first ordering, separated color rings, size control, submenu edge flipping, and smooth toolbar/subtoolbar motion.
 - **Implemented:** Copy, Copy & Save, Save, Pin, Cancel, scrolling capture, and keyboard `C`/`A`/`S` selected-region completion actions. The combined action renders once for identical clipboard/PNG pixels and retains a save-only retry after a post-copy file failure.
 

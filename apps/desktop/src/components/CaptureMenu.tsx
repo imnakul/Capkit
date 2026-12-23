@@ -7,6 +7,7 @@ import { keepMenuInside, menuPosition, submenuPosition, type MenuPlacement, type
 import type { RailItem } from "./captureActions";
 import { menuGroups, toolShortcut } from "./captureMenuModel";
 import { ContextControls } from "./ContextControls";
+import { glass, tooltipGlass } from "./glass";
 import { GlideHighlight, useGlide } from "./GlideHighlight";
 import { ChevronDown, Palette, SelectPointer, type CapkitIconComponent } from "./icons";
 import { getToolbarTool, type ToolbarToolDefinition } from "./toolbarCatalog";
@@ -42,12 +43,6 @@ type CaptureMenuProps = {
   onGroupToolUsed: (groupIndex: number, toolId: CaptureToolbarToolId) => void;
 };
 
-/**
- * Frosted glass: the blurred screenshot shows through a half-dark tint, with a light sheen so it still
- * reads as glass over dark captures. The dimmed backdrop keeps labels readable over white ones. It turns
- * solid when Windows transparency effects are off or contrast is raised.
- */
-const glass = "border border-white/20 bg-[#161815]/50 bg-linear-to-b from-white/12 to-white/5 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_12px_40px_rgba(0,0,0,0.35)] backdrop-blur-xl backdrop-brightness-75 backdrop-saturate-180 [@media(prefers-reduced-transparency:reduce)]:bg-[#161815] [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none contrast-more:bg-[#161815] contrast-more:backdrop-blur-none";
 /** Readable almost at once, while the growth out of the pointer settles behind it. Skipped for the keyboard. */
 const enter = "animate-[capture-menu-fade_110ms_ease-out,capture-menu-grow_200ms_var(--ease-arrive)]";
 const MENU_SURFACE = "[data-capture-menu]";
@@ -292,7 +287,7 @@ function PanelMenu({
             ))}
           </div>
         ))}
-        {activeTool === "note" ? null : (
+        {activeTool === "note" || !toolbar.menuStyleOptions ? null : (
           <div className="mt-1.5 border-t border-white/12 px-1.5 pb-1 pt-2.5" onPointerEnter={glide.hide}>
             <ContextControls activeTool={activeTool} layout="stack" palette={palette} showStyleControls style={style} tools={[]} onStyleChange={onStyleChange} onToolSelect={runTool} />
           </div>
@@ -332,7 +327,7 @@ function PanelTooltip({ item, surface, viewport }: PanelTooltipProps): React.JSX
   return (
     <span
       aria-hidden="true"
-      className="pointer-events-none absolute left-0 top-0 flex items-center gap-2 whitespace-nowrap rounded-md border border-white/15 bg-[#161815] px-2 py-1 text-[11px] font-medium text-stone-100 shadow-lg transition-transform duration-180 ease-track motion-reduce:transition-none"
+      className={`pointer-events-none absolute left-0 top-0 flex items-center gap-2 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium text-stone-100 transition-transform duration-180 ease-track motion-reduce:transition-none ${tooltipGlass}`}
       data-instant=""
       data-testid="capture-menu-tooltip"
       style={{ transform: `translate(calc(${String(center)}px - 50%), ${isAbove ? `calc(${String(top - 2)}px - 100%)` : `${String(top + item.height + 4)}px`})` }}
@@ -449,6 +444,7 @@ function ListMenu({
     };
   }
 
+  const hasStyleOptions = toolbar.menuStyleOptions && activeTool !== "note";
   const groups = menuGroups(toolbar.groups);
   const openGroup = groups.find((group) => group.kind === "submenu" && group.id === submenu?.id);
 
@@ -542,12 +538,12 @@ function ListMenu({
           const current = group.tools.find((tool) => tool.annotationTool === activeTool);
           return submenuRow(group.id, group.label, (current ?? group.tools[0])?.icon ?? SelectPointer, current !== undefined);
         })}
-        {activeTool === "note" ? null : (
+        {hasStyleOptions ? (
           <>
             <Separator />
             {submenuRow(STYLE_SUBMENU, activeTool === "spotlight" ? "Dim" : "Color and size", Palette, false)}
           </>
-        )}
+        ) : null}
         {actionItems.length === 0 ? null : <Separator />}
         {actionItems.map(entryRow)}
       </div>
@@ -556,7 +552,7 @@ function ListMenu({
           {(onRowHover) => openGroup.tools.map((tool) => <EntryRow entry={toolEntry(tool)} key={tool.id} onHover={onRowHover} />)}
         </Submenu>
       ) : null}
-      {submenu?.id === STYLE_SUBMENU && activeTool !== "note" ? (
+      {submenu?.id === STYLE_SUBMENU && hasStyleOptions ? (
         <Submenu {...submenuProps} key={STYLE_SUBMENU} label="Color and size" open={submenu} role="dialog">
           {() => (
             <div className="p-1.5">

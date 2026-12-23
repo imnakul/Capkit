@@ -33,7 +33,7 @@ type ToolbarConfigurationProps = {
 };
 
 const menuStyles = [
-  { value: "panel", label: "Icon panel", description: "Every tool at once, with color and size below.", icon: Dashboard },
+  { value: "panel", label: "Icon panel", description: "Every tool at once, as icons.", icon: Dashboard },
   { value: "list", label: "List with submenus", description: "Named rows that open side menus.", icon: List },
 ] as const;
 
@@ -224,7 +224,7 @@ export function ToolbarConfiguration({
       <div className="mb-5 flex items-center justify-between gap-4">
         <p className="max-w-lg text-[12px] leading-4 text-content/60">
           {isMenu
-            ? "Nothing sits around the selection. A menu with every tool and action opens once you draw the area; right-click inside it to bring the menu back. Keyboard shortcuts keep working."
+            ? "Nothing sits around the selection. Right-click inside it to open a menu with every tool and action. Keyboard shortcuts keep working."
             : "Select stays fixed as the first recovery tool. Configure everything that follows it. In Group mode, groups always sit in the horizontal toolbar."}
         </p>
         <div aria-label="Toolbar organization" className="grid shrink-0 grid-cols-3 rounded-md bg-content/6 p-0.5" role="radiogroup">
@@ -249,6 +249,16 @@ export function ToolbarConfiguration({
             </optgroup>
           </select>
         </SettingRow>
+        {isMenu ? (
+          <>
+            <SettingRow hint="Shows the menu once, as soon as you draw the area. Turn it off to go straight to your starting tool." label="Open the menu automatically">
+              <Switch checked={toolbar.menuAutoOpen} label="Open the menu automatically" onChange={(menuAutoOpen) => onChange({ ...toolbar, menuAutoOpen })} />
+            </SettingRow>
+            <SettingRow hint="Colors, size, line style, fill and corners. Turn it off to see only tools and actions; your defaults still apply." label="Show style options in the menu">
+              <Switch checked={toolbar.menuStyleOptions} label="Show style options in the menu" onChange={(menuStyleOptions) => onChange({ ...toolbar, menuStyleOptions })} />
+            </SettingRow>
+          </>
+        ) : null}
       </div>
 
       {isMenu ? (

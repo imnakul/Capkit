@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { AnnotationStyle, ToolId } from "../domain/annotations";
 import type { CaptureToolbarToolId } from "../domain/settings";
 import { FillStyleControl } from "./FillStyleControl";
+import { tooltipGlass } from "./glass";
 import { LineStyleControl } from "./LineStyleControl";
 import { SketchLevelControl } from "./SketchLevelControl";
 import type { ToolbarToolDefinition } from "./toolbarCatalog";
@@ -66,7 +67,7 @@ export function ContextControls({
                 onPointerEnter={() => setHoveredIndex(index)}
               >
                 <Icon aria-hidden="true" size={16} strokeWidth={active ? 2.4 : 1.9} />
-                <span className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-md border border-white/10 bg-stone-950 px-2 py-1 text-[10px] font-medium text-stone-100 shadow-xl group-hover:block group-focus-visible:block">
+                <span className={`pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-md px-2 py-1 text-[10px] font-medium text-stone-100 group-hover:block group-focus-visible:block ${tooltipGlass}`}>
                   {tool.label}
                 </span>
               </button>

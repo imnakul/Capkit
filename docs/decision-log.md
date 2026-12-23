@@ -4,6 +4,7 @@
 
 - **Confirmed:** the capture toolbar gains a third layout, Context menu. It opens on right-click only, so left-click keeps moving, drawing and placing text. Nothing is visible around the selection while it is closed, except a hint until its first use.
 - **Confirmed:** the menu also opens by itself once per capture, when the area is ready. It does not follow the pointer or reappear when the pointer stops, because it would cover the image being drawn on.
+- **Confirmed:** Settings can turn off the automatic menu, which suits small screenshots, and can hide the menu's style options. Both are on by default.
 - **Confirmed:** with a drawing tool selected, the cursor is a small crosshair with the tool's icon. This refines the earlier decision that one configured cursor stays active inside the frame; Select still uses it.
 - **Confirmed:** Start with (Settings, all layouts) selects the last used tool (default), Select, or a favourite once the area is ready.
 - **Confirmed:** the user picks the menu's look in Settings: Icon panel (default) or List with submenus.

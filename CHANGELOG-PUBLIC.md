@@ -6,9 +6,13 @@ User-facing changes only, grouped by date under Added / Improved / Fixed.
 
 ### Added
 
-- Capture: a new Context menu layout. Nothing sits around your selection; a menu with every tool and action opens once you draw the area, and right-click brings it back. Choose an icon panel or a list with submenus in Settings.
+- Capture: a new Context menu layout. Nothing sits around your selection; a menu with every tool and action opens once you draw the area, and right-click brings it back. Choose an icon panel or a list with submenus in Settings, stop the menu from opening automatically, or hide its style options.
 - Capture: your last used tool is ready as soon as you draw the area. Prefer a favourite tool or Select? Choose it under Start with in Settings.
 - Capture: the cursor shows the icon of the tool you're drawing with.
+
+### Improved
+
+- Capture: tool tooltips are frosted glass instead of solid black.
 
 ### Fixed
 
