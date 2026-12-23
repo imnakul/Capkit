@@ -161,6 +161,67 @@ describe("List with submenus", () => {
   });
 });
 
+describe("Hover highlight", () => {
+  it("appears in place, slides between icons and fades when the pointer leaves", () => {
+    render(<Harness />);
+    const highlight = screen.getByTestId("glide-highlight");
+    expect(highlight).toHaveClass("opacity-0");
+    fireEvent.pointerEnter(screen.getByRole("button", { name: "Select" }));
+    expect(highlight).toHaveClass("opacity-100", "transition-opacity");
+    fireEvent.pointerEnter(screen.getByRole("button", { name: "Rectangle" }));
+    expect(highlight).toHaveClass("transition-[transform,opacity]");
+    fireEvent.pointerLeave(screen.getByRole("dialog", { name: "Capture menu" }));
+    expect(highlight).toHaveClass("opacity-0");
+  });
+
+  it("stays on the row whose submenu is open, and steps aside for the arrow keys", () => {
+    render(<Harness menuStyle="list" />);
+    const menu = screen.getByRole("menu", { name: "Capture menu" });
+    const highlight = within(menu).getByTestId("glide-highlight");
+    const row = screen.getByRole("menuitem", { name: "Shapes" });
+    fireEvent.pointerEnter(row);
+    fireEvent.pointerLeave(menu);
+    expect(screen.getByRole("menu", { name: "Shapes" })).toBeVisible();
+    expect(highlight).toHaveClass("opacity-100");
+    fireEvent.keyDown(row, { key: "ArrowDown" });
+    expect(highlight).toHaveClass("opacity-0");
+  });
+});
+
+describe("Closing motion", () => {
+  function stubAnimate(): ReturnType<typeof vi.fn> {
+    const animate = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "animate", { configurable: true, value: animate });
+    return animate;
+  }
+  afterEach(() => {
+    vi.useRealTimers();
+    Reflect.deleteProperty(HTMLElement.prototype, "animate");
+  });
+
+  it("leaves a copy that can't be used, then removes it", () => {
+    vi.useFakeTimers();
+    const animate = stubAnimate();
+    const view = render(<Harness />);
+    view.rerender(<Harness request={null} />);
+    expect(animate).toHaveBeenCalledTimes(1);
+    const copy = screen.getByTestId("capture-menu-layer");
+    expect(copy.inert).toBe(true);
+    expect(copy).toHaveAttribute("aria-hidden", "true");
+    expect(copy.style.pointerEvents).toBe("none");
+    vi.runAllTimers();
+    expect(view.container).toBeEmptyDOMElement();
+  });
+
+  it("closes at once when the menu was opened from the keyboard", () => {
+    const animate = stubAnimate();
+    const view = render(<Harness request={byKeyboard} />);
+    view.rerender(<Harness request={null} />);
+    expect(animate).not.toHaveBeenCalled();
+    expect(view.container).toBeEmptyDOMElement();
+  });
+});
+
 describe("menuGroups", () => {
   it("names groups by what they hold and lists lone tools and history directly", () => {
     const groups = menuGroups([["rectangle", "arrow"], ["ellipse", "line"], ["blur", "text", "pencil"], ["counter"], ["undo", "redo"], []]);
