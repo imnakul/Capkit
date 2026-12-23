@@ -81,7 +81,7 @@ describe("CaptureMenu", () => {
     document.body.append(outside);
     outside.focus();
     const view = render(<Harness request={byKeyboard} />);
-    expect(screen.getByRole("button", { name: "Copy" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Select" })).toHaveFocus();
     view.rerender(<Harness request={null} />);
     expect(outside).toHaveFocus();
     outside.remove();
@@ -106,13 +106,27 @@ describe("Icon panel", () => {
     render(<Harness request={byKeyboard} />);
     const copy = screen.getByRole("button", { name: "Copy" });
     const select = screen.getByRole("button", { name: "Select" });
-    fireEvent.keyDown(copy, { key: "ArrowDown" });
-    expect(select).toHaveFocus();
-    fireEvent.keyDown(select, { key: "ArrowLeft" });
+    fireEvent.keyDown(select, { key: "ArrowUp" });
     expect(copy).toHaveFocus();
-    fireEvent.keyDown(copy, { key: "Tab", shiftKey: true });
-    expect(copy).not.toHaveFocus();
-    expect(screen.getByRole("dialog")).toContainElement(document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    fireEvent.keyDown(copy, { key: "ArrowRight" });
+    expect(select).toHaveFocus();
+    fireEvent.keyDown(select, { key: "Tab", shiftKey: true });
+    expect(copy).toHaveFocus();
+  });
+
+  it("puts the finishing actions last", () => {
+    render(<Harness />);
+    expect(within(screen.getByRole("dialog", { name: "Capture menu" })).getAllByRole("button").at(-1)).toHaveAccessibleName("Copy");
+  });
+
+  it("names an icon in a tooltip as soon as it is pointed at", () => {
+    render(<Harness />);
+    expect(screen.queryByTestId("capture-menu-tooltip")).toBeNull();
+    const copy = screen.getByRole("button", { name: "Copy" });
+    fireEvent.pointerEnter(copy);
+    expect(screen.getByTestId("capture-menu-tooltip")).toHaveTextContent("CopyC");
+    fireEvent.pointerLeave(copy);
+    expect(screen.queryByTestId("capture-menu-tooltip")).toBeNull();
   });
 });
 

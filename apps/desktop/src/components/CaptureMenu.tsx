@@ -38,8 +38,10 @@ type CaptureMenuProps = {
   onGroupToolUsed: (groupIndex: number, toolId: CaptureToolbarToolId) => void;
 };
 
-/** Dark frosted glass. It turns solid when Windows transparency effects are off or contrast is raised. */
-const glass = "border border-white/15 bg-[#161815]/78 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_18px_60px_rgba(0,0,0,0.45)] backdrop-blur-2xl backdrop-saturate-150 [@media(prefers-reduced-transparency:reduce)]:bg-[#161815] [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none contrast-more:bg-[#161815] contrast-more:backdrop-blur-none";
+/**
+ * Frosted glass: the blurred screenshot shows through a half-dark tint, with a light sheen so it still
+ * reads as glass over dark captures. The dimmed backdrop keeps labels readable over white ones. It turns solid when Windows transparency effects are off or contrast is raised. */
+const glass = "border border-white/20 bg-[#161815]/50 bg-linear-to-b from-white/12 to-white/5 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_12px_40px_rgba(0,0,0,0.35)] backdrop-blur-xl backdrop-brightness-75 backdrop-saturate-180 [@media(prefers-reduced-transparency:reduce)]:bg-[#161815] [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none contrast-more:bg-[#161815] contrast-more:backdrop-blur-none";
 const enter = "animate-[capture-menu-in_140ms_var(--ease-arrive)]";
 const noGroupOpens = (): void => undefined;
 
@@ -121,9 +123,8 @@ function MenuSurface(props: MenuSurfaceProps): React.JSX.Element {
 
   function trapTab(event: React.KeyboardEvent<HTMLDivElement>): void {
     if (event.key !== "Tab") return;
-    const stops = Array.from(rootRef.current?.querySelectorAll<HTMLElement>(
-      'button:not(:disabled):not([tabindex="-1"]), input:not(:disabled), select:not(:disabled)',
-    ) ?? []);
+    const stops = Array.from(rootRef.current?.querySelectorAll<HTMLElement>("button, input, select") ?? [])
+      .filter((stop) => stop.tabIndex >= 0 && !stop.matches(":disabled"));
     const edge = event.shiftKey ? stops[0] : stops.at(-1);
     const onEdge = document.activeElement === edge || (event.shiftKey && document.activeElement === menuRef.current);
     if (!onEdge) return;
@@ -169,9 +170,10 @@ type MenuVariantProps = MenuSurfaceProps & {
   };
 };
 
-/** Every tool visible at once: actions on top, one icon row per group, color and size at the bottom. */
+/** Every tool visible at once: one icon row per group, then color and size, then the finishing actions. */
 function PanelMenu({
   surface,
+  viewport,
   activeTool,
   style,
   palette,
@@ -184,11 +186,7 @@ function PanelMenu({
   onToolChange,
   onStyleChange,
 }: MenuVariantProps): React.JSX.Element {
-  const [pointed, setPointed] = useState<{ label: string; shortcut?: string | undefined } | null>(null);
-  const activeDefinition = toolbar.groups.flat().map(getToolbarTool).find((tool) => tool.annotationTool === activeTool);
-  const caption = pointed ?? (activeDefinition === undefined
-    ? { label: "Select", shortcut: "V" }
-    : { label: activeDefinition.label, shortcut: toolShortcut(activeDefinition.id, toolbar, items) });
+  const [pointed, setPointed] = useState<PointedItem | null>(null);
   const groups = toolbar.groups.filter((group) => group.length > 0);
   // Select shares the first group's row, and still has one when every tool is turned off.
   const rows = groups.length === 0 ? [[]] : groups;
@@ -216,6 +214,7 @@ function PanelMenu({
   }
 
   return (
+    <>
     <div
       aria-label="Capture menu"
       className={`absolute w-[270px] overflow-y-auto rounded-2xl p-2 text-stone-100 outline-none ${glass} ${enter}`}
@@ -225,23 +224,8 @@ function PanelMenu({
       style={surface.style}
       tabIndex={-1}
       onKeyDown={handleArrows}
-      onPointerLeave={() => setPointed(null)}
+      onScroll={() => setPointed(null)}
     >
-      {actionItems.length === 0 ? null : (
-        <div aria-label="Finish" className="mb-1.5 flex flex-wrap border-b border-white/12 pb-1.5" data-menu-row role="group">
-          {actionItems.map((item) => (
-            <PanelButton
-              disabled={item.disabled ?? false}
-              icon={item.icon}
-              key={item.id}
-              label={item.label}
-              shortcut={item.shortcut}
-              onClick={item.onSelect}
-              onPoint={setPointed}
-            />
-          ))}
-        </div>
-      )}
       {rows.map((group, index) => (
         <div aria-label={`Tools ${String(index + 1)}`} className="flex flex-wrap" data-menu-row key={`row-${String(index)}`} role="group">
           {index === 0 ? (
@@ -266,11 +250,55 @@ function PanelMenu({
           <ContextControls activeTool={activeTool} layout="stack" palette={palette} showStyleControls style={style} tools={[]} onStyleChange={onStyleChange} onToolSelect={runTool} />
         </div>
       )}
-      <p aria-hidden="true" className="mt-1.5 flex h-5 items-center justify-between px-1.5 text-[11px] font-medium text-stone-200">
-        {caption.label}
-        {caption.shortcut === undefined ? null : <Key label={caption.shortcut} />}
-      </p>
+      {actionItems.length === 0 ? null : (
+        <div aria-label="Finish" className="mt-1.5 flex flex-wrap border-t border-white/12 pt-1.5" data-menu-row role="group">
+          {actionItems.map((item) => (
+            <PanelButton
+              disabled={item.disabled ?? false}
+              icon={item.icon}
+              key={item.id}
+              label={item.label}
+              shortcut={item.shortcut}
+              onClick={item.onSelect}
+              onPoint={setPointed}
+            />
+          ))}
+        </div>
+      )}
     </div>
+    {pointed === null ? null : <PanelTooltip item={pointed} surface={surface} viewport={viewport} />}
+    </>
+  );
+}
+
+type PointedItem = { label: string; shortcut: string | undefined; button: HTMLButtonElement };
+
+type PanelTooltipProps = { item: PointedItem; surface: MenuVariantProps["surface"]; viewport: ToolbarSize };
+
+/** Appears at once, above the icon. A sibling of the panel, whose scrolling would cut it off. */
+function PanelTooltip({ item, surface, viewport }: PanelTooltipProps): React.JSX.Element {
+  const { button, label, shortcut } = item;
+  // Layout offsets rather than the on-screen box, which is still scaling up while the menu opens.
+  const [offset, setOffset] = useState<Point | null>(null);
+  useLayoutEffect(() => {
+    setOffset({
+      x: button.offsetLeft + button.offsetWidth / 2,
+      y: button.offsetTop - (surface.menuRef.current?.scrollTop ?? 0),
+    });
+  }, [button, surface.menuRef]);
+  const top = (surface.placement?.y ?? 0) + (offset?.y ?? 0);
+  const isAbove = top >= 40;
+  const center = Math.max(80, Math.min((surface.placement?.x ?? 0) + (offset?.x ?? 0), viewport.width - 80));
+  return (
+    <span
+      aria-hidden="true"
+      className={`pointer-events-none absolute flex -translate-x-1/2 ${isAbove ? "-translate-y-full" : ""} items-center gap-2 whitespace-nowrap rounded-md border border-white/15 bg-[#161815] px-2 py-1 text-[11px] font-medium text-stone-100 shadow-lg`}
+      data-testid="capture-menu-tooltip"
+      style={{ left: center, top: isAbove ? top - 2 : top + button.offsetHeight + 4 }}
+    >
+      {label}
+      {shortcut === undefined ? null : <Key label={shortcut} />}
+    </span>
   );
 }
 
@@ -281,10 +309,13 @@ type PanelButtonProps = {
   active?: boolean;
   disabled?: boolean;
   onClick: () => void;
-  onPoint: (item: { label: string; shortcut?: string | undefined }) => void;
+  onPoint: (item: PointedItem | null) => void;
 };
 
 function PanelButton({ label, icon: Icon, shortcut, active, disabled = false, onClick, onPoint }: PanelButtonProps): React.JSX.Element {
+  const point = (event: React.SyntheticEvent<HTMLButtonElement>): void => {
+    onPoint({ label, shortcut, button: event.currentTarget });
+  };
   return (
     <button
       aria-keyshortcuts={shortcut?.replace("Ctrl ", "Control+")}
@@ -294,8 +325,10 @@ function PanelButton({ label, icon: Icon, shortcut, active, disabled = false, on
       disabled={disabled}
       type="button"
       onClick={onClick}
-      onFocus={() => onPoint({ label, shortcut })}
-      onPointerEnter={() => onPoint({ label, shortcut })}
+      onBlur={() => onPoint(null)}
+      onFocus={point}
+      onPointerEnter={point}
+      onPointerLeave={() => onPoint(null)}
     >
       <Icon aria-hidden="true" size={17} strokeWidth={active === true ? 2.4 : 1.9} />
     </button>
@@ -424,8 +457,6 @@ function ListMenu({
         tabIndex={-1}
         onKeyDown={handleMenuKeys}
       >
-        {actionItems.map(entryRow)}
-        {actionItems.length === 0 ? null : <Separator />}
         {entryRow({ id: "select", label: "Select", icon: SelectPointer, shortcut: "V", active: activeTool === "select", onSelect: () => onToolChange("select") })}
         {groups.map((group) => {
           if (group.kind === "inline") return group.tools.map((tool) => entryRow(toolEntry(tool)));
@@ -438,6 +469,8 @@ function ListMenu({
             {submenuRow(STYLE_SUBMENU, activeTool === "spotlight" ? "Dim" : "Color and size", Palette, false)}
           </>
         )}
+        {actionItems.length === 0 ? null : <Separator />}
+        {actionItems.map(entryRow)}
       </div>
       {openGroup?.kind === "submenu" && submenu !== null ? (
         <Submenu {...submenuProps} key={openGroup.id} label={openGroup.label} open={submenu} role="menu">

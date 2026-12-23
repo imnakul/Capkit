@@ -276,7 +276,7 @@ export function ToolbarConfiguration({
         </div>
       ) : (
         <div>
-          <div className="mb-4 grid gap-px overflow-hidden rounded-lg border border-content/10 bg-content/10 sm:grid-cols-3">
+          <div className="mb-4 grid divide-y divide-content/10 rounded-lg border border-content/10 bg-content/4 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
             <GroupRule number="01" title="Each row is one group" description={isMenu ? "The menu shows each group as an icon row or a submenu." : "One primary toolbar slot opens the tools in that row."} />
             <GroupRule number="02" title="Rows mean enabled" description="Anything left in Available tools stays disabled." />
             <GroupRule number="03" title="First is the starting tool" description={isMenu ? "The group's number key starts on its first tool, then remembers the one you used last." : "A group starts on its first tool, then remembers the one you used last."} />
@@ -519,7 +519,7 @@ function ModeButton({ active, icon: Icon, label, onClick }: ModeButtonProps): Re
 
 type GroupRuleProps = { number: string; title: string; description: string };
 function GroupRule({ number, title, description }: GroupRuleProps): React.JSX.Element {
-  return <div className="bg-background-base p-3"><span className="text-[11px] font-medium tabular-nums text-content/45">{number}</span><p className="mt-1 text-[12px] font-semibold text-content">{title}</p><p className="mt-1 text-[11px] leading-4 text-content/60">{description}</p></div>;
+  return <div className="p-3"><span className="text-[11px] font-medium tabular-nums text-content/45">{number}</span><p className="mt-1 text-[12px] font-semibold text-content">{title}</p><p className="mt-1 text-[11px] leading-4 text-content/60">{description}</p></div>;
 }
 
 type ToolPillProps = {
