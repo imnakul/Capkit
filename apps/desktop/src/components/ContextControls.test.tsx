@@ -75,6 +75,23 @@ describe("ContextControls", () => {
     expect(screen.queryByRole("radiogroup", { name: "Line style" })).toBeNull();
   });
 
+  it("drops the visible size label when stacked but keeps its accessible name", () => {
+    const props = {
+      activeTool: "line" as const,
+      palette: defaultSnaphubSettings.palette,
+      showStyleControls: true,
+      style: defaultAnnotationStyle,
+      tools: [],
+      onStyleChange: vi.fn(),
+      onToolSelect: vi.fn(),
+    };
+    const view = render(<ContextControls {...props} />);
+    expect(screen.getByText("Size")).toBeVisible();
+    view.rerender(<ContextControls {...props} layout="stack" />);
+    expect(screen.queryByText("Size")).toBeNull();
+    expect(screen.getByRole("slider", { name: "Tool size" })).toBeVisible();
+  });
+
   it("offers only a dim slider for the spotlight", () => {
     const onStyleChange = renderControls("spotlight");
     const slider = screen.getByRole("slider", { name: "Spotlight dim" });

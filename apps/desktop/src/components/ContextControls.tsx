@@ -110,11 +110,12 @@ export function ContextControls({
             ))}
           </div>
 
-          <label className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-stone-400">
-            Size
+          {/* Stacked, the slider fills the rest of the color row and needs no visible label. */}
+          <label className={`flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-stone-400 ${layout === "row" ? "" : "min-w-16 flex-1"}`}>
+            {layout === "row" ? "Size" : null}
             <input
               aria-label="Tool size"
-              className="h-1 w-20 cursor-pointer accent-lime-300"
+              className={`h-1 cursor-pointer accent-lime-300 ${layout === "row" ? "w-20" : "w-full min-w-0"}`}
               max="24"
               min="1"
               type="range"
