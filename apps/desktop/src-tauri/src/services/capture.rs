@@ -1238,10 +1238,76 @@ fn render_output(
     scene: &AnnotationScene,
 ) -> Result<RgbaImage, SnaphubError> {
     let mut output = crop_selection(source, selection, scale)?;
+    // The dim sits above blur and pixelate and below every other mark, as in the preview. An effect
+    // drawn over an earlier mark still runs after it, so that mark stays hidden.
+    let mut dimmed = false;
     for annotation in &scene.elements {
+        if !dimmed
+            && !matches!(
+                annotation,
+                Annotation::Blur { .. }
+                    | Annotation::Pixelate { .. }
+                    | Annotation::Spotlight { .. }
+            )
+        {
+            apply_spotlight_dim(&mut output, scene, scale);
+            dimmed = true;
+        }
         render_annotation(&mut output, annotation, scale);
     }
+    if !dimmed {
+        apply_spotlight_dim(&mut output, scene, scale);
+    }
     Ok(output)
+}
+
+/// Corner radius of a spotlight in logical pixels. Keep in step with `SPOTLIGHT_RADIUS` in
+/// `AnnotationCanvas.tsx`.
+const SPOTLIGHT_RADIUS: f64 = 10.0;
+
+/// Darkens everything outside the scene's spotlights. All of them share one dim, so overlapping
+/// or separate spotlights never darken a pixel twice; the newest one sets how dark it is.
+fn apply_spotlight_dim(canvas: &mut RgbaImage, scene: &AnnotationScene, scale: f64) {
+    let mut areas = Vec::new();
+    let mut dim = 0.0_f32;
+    for annotation in &scene.elements {
+        if let Annotation::Spotlight {
+            bounds, intensity, ..
+        } = annotation
+        {
+            areas.push(*bounds);
+            dim = (intensity / 100.0).clamp(0.0, 1.0);
+        }
+    }
+    if areas.is_empty() || dim <= 0.0 {
+        return;
+    }
+    for (x, y, pixel) in canvas.enumerate_pixels_mut() {
+        let clear = areas.iter().fold(0.0_f32, |best, area| {
+            best.max(spotlight_coverage(*area, scale, x, y))
+        });
+        if clear >= 1.0 {
+            continue;
+        }
+        let keep = 1.0 - dim * (1.0 - clear);
+        for channel in &mut pixel.0[..3] {
+            *channel = (f32::from(*channel) * keep).round() as u8;
+        }
+    }
+}
+
+/// How much of the pixel lies inside a rounded spotlight: 1 inside, 0 outside, between on the edge.
+fn spotlight_coverage(area: Rect, scale: f64, x: u32, y: u32) -> f32 {
+    let half_width = area.width * scale / 2.0;
+    let half_height = area.height * scale / 2.0;
+    let radius = (SPOTLIGHT_RADIUS * scale)
+        .min(half_width)
+        .min(half_height)
+        .max(0.0);
+    let from_x = (f64::from(x) + 0.5 - area.x * scale - half_width).abs() - half_width + radius;
+    let from_y = (f64::from(y) + 0.5 - area.y * scale - half_height).abs() - half_height + radius;
+    let distance = from_x.max(0.0).hypot(from_y.max(0.0)) + from_x.max(from_y).min(0.0) - radius;
+    (0.5 - distance).clamp(0.0, 1.0) as f32
 }
 
 /// Draws a styled or rounded shape from the frontend's geometry: fill, then strokes, then dots.
@@ -1463,18 +1529,8 @@ fn render_annotation(canvas: &mut RgbaImage, annotation: &Annotation, scale: f64
         Annotation::Blur {
             bounds, intensity, ..
         } => apply_blur(canvas, *bounds, scale, *intensity),
-        Annotation::Spotlight {
-            bounds,
-            color,
-            opacity,
-            ..
-        } => {
-            draw_hollow_rect_mut(
-                canvas,
-                image_rect(*bounds, scale),
-                parse_color(color, *opacity),
-            );
-        }
+        // Drawn once for the whole scene by `apply_spotlight_dim`.
+        Annotation::Spotlight { .. } => {}
         Annotation::Counter {
             position,
             radius,
@@ -3008,6 +3064,54 @@ mod tests {
         assert!((text_line_offset(20.0, 1) - 24.0).abs() < 1e-6);
         assert!((text_line_offset(20.0, 2) - 48.0).abs() < 1e-6);
         assert_eq!("one\ntwo".split('\n').count(), 2);
+    }
+
+    fn render_on_grey(raw_elements: &[&str], scale: f64) -> RgbaImage {
+        let side = 100.0 * scale;
+        let source = RgbaImage::from_pixel(side as u32, side as u32, Rgba([200, 200, 200, 255]));
+        let selection = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 100.0,
+            height: 100.0,
+        };
+        render_output(&source, selection, scale, &scene_with(raw_elements)).expect("renders")
+    }
+
+    const SPOTLIGHT_A: &str = r##"{"id":"s1","kind":"spotlight","opacity":1,"bounds":{"x":10,"y":10,"width":40,"height":40},"color":"#d9ff43","intensity":50}"##;
+    const SPOTLIGHT_B: &str = r##"{"id":"s2","kind":"spotlight","opacity":1,"bounds":{"x":30,"y":30,"width":50,"height":50},"color":"#d9ff43","intensity":50}"##;
+
+    #[test]
+    fn spotlight_keeps_its_area_clear_and_dims_the_rest() {
+        for scale in [1.0, 1.5] {
+            let at = |value: f64| (value * scale) as u32;
+            let output = render_on_grey(&[SPOTLIGHT_A], scale);
+            assert_eq!(output.get_pixel(at(30.0), at(30.0)).0, [200, 200, 200, 255]);
+            // No coloured outline, only the clear area.
+            assert_eq!(output.get_pixel(at(30.0), at(10.0) + 1).0[..3], [200; 3]);
+            assert_eq!(output.get_pixel(at(80.0), at(80.0)).0, [100, 100, 100, 255]);
+            // Rounded corner.
+            assert_eq!(output.get_pixel(at(10.0), at(10.0)).0[..3], [100; 3]);
+        }
+    }
+
+    #[test]
+    fn several_spotlights_share_one_dim() {
+        let output = render_on_grey(&[SPOTLIGHT_A, SPOTLIGHT_B], 1.0);
+        assert_eq!(output.get_pixel(20, 20).0[..3], [200; 3]);
+        assert_eq!(output.get_pixel(40, 40).0[..3], [200; 3]);
+        assert_eq!(output.get_pixel(70, 70).0[..3], [200; 3]);
+        assert_eq!(output.get_pixel(90, 90).0[..3], [100; 3]);
+    }
+
+    #[test]
+    fn marks_stay_bright_on_the_dim_whichever_was_drawn_first() {
+        let mark = r##"{"id":"r","kind":"rectangle","opacity":1,"bounds":{"x":70,"y":70,"width":20,"height":20},"color":"#ff0000","fill":"#ff0000","strokeWidth":2}"##;
+        for elements in [[mark, SPOTLIGHT_A], [SPOTLIGHT_A, mark]] {
+            let output = render_on_grey(&elements, 1.0);
+            assert_eq!(output.get_pixel(80, 80).0[..3], [255, 0, 0]);
+            assert_eq!(output.get_pixel(60, 90).0[..3], [100; 3]);
+        }
     }
 
     #[test]

@@ -74,4 +74,14 @@ describe("ContextControls", () => {
     renderControls("pencil");
     expect(screen.queryByRole("radiogroup", { name: "Line style" })).toBeNull();
   });
+
+  it("offers only a dim slider for the spotlight", () => {
+    const onStyleChange = renderControls("spotlight");
+    const slider = screen.getByRole("slider", { name: "Spotlight dim" });
+    expect(slider).toHaveValue("60");
+    expect(screen.queryByRole("radiogroup", { name: "Annotation color" })).toBeNull();
+    expect(screen.queryByRole("slider", { name: "Tool size" })).toBeNull();
+    fireEvent.change(slider, { target: { value: "80" } });
+    expect(onStyleChange).toHaveBeenCalledWith(expect.objectContaining({ spotlightDim: 80 }));
+  });
 });

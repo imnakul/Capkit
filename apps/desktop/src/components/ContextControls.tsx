@@ -73,7 +73,24 @@ export function ContextControls({
       ) : null}
 
       {tools.length > 0 && showStyleControls ? <div aria-hidden="true" className="h-6 w-px bg-white/10" /> : null}
-      {showStyleControls ? (
+      {showStyleControls && activeTool === "spotlight" ? (
+        <label className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-stone-400">
+          Dim
+          <input
+            aria-label="Spotlight dim"
+            aria-valuetext={`${String(style.spotlightDim)}%`}
+            className="h-1 w-28 cursor-pointer accent-lime-300"
+            max="90"
+            min="10"
+            step="5"
+            type="range"
+            value={style.spotlightDim}
+            onChange={(event) => onStyleChange({ ...style, spotlightDim: Number(event.currentTarget.value) })}
+          />
+          <span aria-hidden="true" className="w-7 text-right tabular-nums tracking-normal text-stone-300">{style.spotlightDim}%</span>
+        </label>
+      ) : null}
+      {showStyleControls && activeTool !== "spotlight" ? (
         <>
           <div className="flex gap-2" role="radiogroup" aria-label="Annotation color">
             {palette.map((color) => (

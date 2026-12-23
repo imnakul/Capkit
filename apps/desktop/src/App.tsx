@@ -29,6 +29,7 @@ import {
   defaultAnnotationStyle,
   initialSceneHistory,
   sceneHistoryReducer,
+  sceneSpotlightDim,
   type Annotation,
   type AnnotationStyle,
   type CounterAnnotation,
@@ -1301,6 +1302,15 @@ export function App(): React.JSX.Element {
       ? 10
       : Math.max(10, Math.min(selection.y, viewport.height - 190));
   const activeCaptureCursor = captureCursor(settings.cursor, settings.accentColor);
+  // Undo can change the shared spotlight dim, so the scene's value wins over the remembered one.
+  const sceneDim = sceneSpotlightDim(history.present);
+  const toolStyle = sceneDim === undefined ? style : { ...style, spotlightDim: sceneDim };
+  function changeStyle(next: AnnotationStyle): void {
+    setStyle(next);
+    if (sceneDim !== undefined && next.spotlightDim !== sceneDim) {
+      dispatchScene({ type: "dim-spotlights", intensity: next.spotlightDim });
+    }
+  }
 
   const completionHandlers: CompletionHandlers = {
     copyShortcut: settings.shortcuts.captureModeCopy,
@@ -1420,7 +1430,7 @@ export function App(): React.JSX.Element {
             cursor={activeCaptureCursor}
             scene={history.present}
             snapshotUrl={session.snapshotUrl}
-            style={style}
+            style={toolStyle}
             noteColor={settings.accentColor}
             onCommit={handleAnnotation}
             onNotePlace={placeNote}
@@ -1472,14 +1482,14 @@ export function App(): React.JSX.Element {
               placement={toolbarSide}
               onGroupToolUsed={rememberGroupTool}
               onOpenGroupChange={setOpenGroupIndex}
-              style={style}
+              style={toolStyle}
               canRedo={history.future.length > 0}
               canUndo={history.past.length > 0}
               palette={settings.palette}
               toolbar={toolbar}
               onRedo={() => dispatchScene({ type: "redo" })}
               onScrollCapture={startScrollingCapture}
-              onStyleChange={setStyle}
+              onStyleChange={changeStyle}
               onToolChange={setActiveTool}
               onUndo={() => dispatchScene({ type: "undo" })}
               actionItems={horizontalActionItems}
