@@ -4,8 +4,20 @@ User-facing changes only, grouped by date under Added / Improved / Fixed.
 
 ## Unreleased
 
+### Added
+
+- Capture: a new Context menu layout. Nothing sits around your selection; a menu with every tool and action opens once you draw the area, and right-click brings it back. Choose an icon panel or a list with submenus in Settings, stop the menu from opening automatically, or hide its style options.
+- Capture: your last used tool is ready as soon as you draw the area. Prefer a favourite tool or Select? Choose it under Start with in Settings.
+- Capture: the cursor shows the icon of the tool you're drawing with.
+
+### Improved
+
+- Capture: tool tooltips are frosted glass instead of solid black.
+
 ### Fixed
 
+- Spotlight now keeps its area clear and dims everything around it, instead of drawing a coloured box. You can adjust how dark it gets.
+- One click on the tray icon opens CapKit, including the first time after Windows starts.
 - Studio: edits you make while an imported or relinked video is still copying are no longer lost.
 - Studio: dragging a trim handle back out now restores footage you trimmed from the start or end of the video.
 - Studio: crossfades no longer flash black while the next clip loads, and sound waits for the picture.

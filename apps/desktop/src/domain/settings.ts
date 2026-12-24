@@ -92,6 +92,30 @@ const captureToolbarToolIdSchema = z.enum(captureToolbarToolIds);
 const toolKeySchema = z.string().regex(/^[A-Z0-9]$/);
 export type CaptureToolbarToolId = z.infer<typeof captureToolbarToolIdSchema>;
 
+/** Tools that draw or place something, so a capture can start with one. */
+export const startingToolIds = [
+  "rectangle",
+  "smart",
+  "ellipse",
+  "line",
+  "arrow",
+  "curved-arrow",
+  "highlighter",
+  "pencil",
+  "text",
+  "blur",
+  "spotlight",
+  "pixelate",
+  "blackout",
+  "counter",
+  "note",
+] as const satisfies readonly CaptureToolbarToolId[];
+export const startingToolIdSchema = z.enum(startingToolIds);
+export type StartingToolId = z.infer<typeof startingToolIdSchema>;
+
+/** What is selected once the area is drawn: the tool used last time, Select, or one favourite tool. */
+export const startWithSchema = z.enum(["last-used", "select", ...startingToolIds]);
+
 export const defaultToolbarIndividual: Record<CaptureToolbarToolId, boolean> = {
   rectangle: true,
   smart: true,
@@ -213,7 +237,15 @@ export const snaphubSettingsSchema = z.object({
     history: z.boolean(),
     shapeDefault: shapeDefaultSchema,
     effectDefault: effectDefaultSchema,
-    mode: z.enum(["individual", "group"]).default("group"),
+    /** Bars beside the selection (one slot per tool or per group), or nothing until a right-click opens the menu. */
+    mode: z.enum(["individual", "group", "menu"]).default("group"),
+    /** Look of the right-click menu: one compact icon panel, or named rows with submenus. */
+    menuStyle: z.enum(["panel", "list"]).default("panel"),
+    /** Menu layout: open the menu once by itself when the area is ready. */
+    menuAutoOpen: z.boolean().default(true),
+    /** Menu layout: include color, size, line, fill and corner controls. */
+    menuStyleOptions: z.boolean().default(true),
+    startWith: startWithSchema.default("last-used"),
     individual: toolbarIndividualSchema.default(defaultToolbarIndividual),
     groups: z.array(z.array(captureToolbarToolIdSchema).max(16)).max(8).default(defaultToolbarGroups),
     /** Finishing actions: shown or hidden, and which toolbar holds them. */
@@ -293,6 +325,20 @@ export type OnScreenToolId = typeof onScreenToolIds[number];
 export type OnScreenDrawingToolId = Exclude<OnScreenToolId, "select">;
 export type OnScreenToolShortcuts = Record<OnScreenDrawingToolId, string>;
 
+/** The tool to select once the area is drawn; Select when the wanted one isn't available. */
+export function startingTool(
+  toolbar: SnaphubSettings["toolbar"],
+  lastUsed: StartingToolId | null,
+  developerTools: boolean,
+): StartingToolId | "select" {
+  const wanted = toolbar.startWith === "last-used" ? lastUsed : toolbar.startWith;
+  if (wanted === null || wanted === "select" || (wanted === "note" && !developerTools)) return "select";
+  const isEnabled = toolbar.mode === "individual"
+    ? toolbar.individual[wanted]
+    : toolbar.groups.some((group) => group.includes(wanted));
+  return isEnabled ? wanted : "select";
+}
+
 export function parseShapeDefault(value: string): ShapeDefault {
   return shapeDefaultSchema.parse(value);
 }
@@ -318,6 +364,10 @@ export const defaultSnaphubSettings: SnaphubSettings = {
     shapeDefault: "rectangle",
     effectDefault: "blur",
     mode: "group",
+    menuStyle: "panel",
+    menuAutoOpen: true,
+    menuStyleOptions: true,
+    startWith: "last-used",
     individual: defaultToolbarIndividual,
     groups: defaultToolbarGroups,
     actions: defaultToolbarActions,

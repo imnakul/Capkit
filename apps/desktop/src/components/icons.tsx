@@ -93,6 +93,20 @@ import type { ComponentType } from "react";
 export type CapkitIconProps = Omit<HugeiconsIconProps, "altIcon" | "icon">;
 export type CapkitIconComponent = ComponentType<CapkitIconProps>;
 
+const iconShapes = new WeakMap<CapkitIconComponent, IconSvgElement>();
+
+/** The icon's shapes as SVG markup, for places that can't hold a component, such as a cursor. */
+export function iconMarkup(icon: CapkitIconComponent): string {
+  return (iconShapes.get(icon) ?? [])
+    .map(([tag, attributes]) => {
+      const written = Object.entries(attributes)
+        .filter(([name]) => name !== "key" && name !== "stroke" && name !== "strokeWidth")
+        .map(([name, value]) => `${name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}="${String(value)}"`);
+      return `<${[tag, ...written].join(" ")}/>`;
+    })
+    .join("");
+}
+
 function createCapkitIcon(icon: IconSvgElement): CapkitIconComponent {
   function CapkitIcon({
     strokeWidth = 1.8,
@@ -109,6 +123,7 @@ function createCapkitIcon(icon: IconSvgElement): CapkitIconComponent {
     );
   }
 
+  iconShapes.set(CapkitIcon, icon);
   return CapkitIcon;
 }
 

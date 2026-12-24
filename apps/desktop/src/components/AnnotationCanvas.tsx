@@ -117,6 +117,12 @@ const DRAG_SLOP = 3;
 /** A press that moves less than this (px) places a point note; further drags an area note. */
 const noteAreaThreshold = 6;
 
+/** Corner radius of a spotlight's clear area. Keep in step with SPOTLIGHT_RADIUS in services/capture.rs. */
+const SPOTLIGHT_RADIUS = 10;
+
+/** A spotlight smaller than this (px) is a stray click; keeping it would dim the whole capture. */
+const MIN_SPOTLIGHT_SIZE = 6;
+
 type Draft = { id: string; start: Point; end: Point; points: readonly Point[] };
 
 export function AnnotationCanvas({
@@ -242,6 +248,7 @@ export function AnnotationCanvas({
   }
 
   function handlePointerDown(event: React.PointerEvent<HTMLDivElement>): void {
+    if (event.button !== 0) return;
     const point = relativePoint(event);
     if (activeTool === "select") {
       const hit = findAnnotationAtPoint(scene.elements, point);
@@ -562,6 +569,10 @@ export function AnnotationCanvas({
       />
       <Stage height={bounds.height} listening={false} width={bounds.width}>
         <Layer>
+          <SpotlightDim
+            bounds={bounds}
+            spotlights={(preview === null ? displayedElements : [...displayedElements, preview]).filter(isSpotlight)}
+          />
           <SceneElements elements={displayedElements.filter((element) => element.id !== editingTextId)} />
           {preview === null ? null : renderAnnotation(preview)}
         </Layer>
@@ -706,6 +717,44 @@ export function AnnotationCanvas({
       })()}
     </div>
   );
+}
+
+type SpotlightAnnotation = RegionAnnotation & { kind: "spotlight" };
+
+/**
+ * One dim layer with a clear hole per spotlight. It sits at the bottom of the canvas layer, so
+ * cutting the holes removes only the dim and every mark stays bright on top, as in the export.
+ */
+function SpotlightDim({
+  bounds,
+  spotlights,
+}: {
+  bounds: CaptureRect;
+  spotlights: readonly SpotlightAnnotation[];
+}): React.JSX.Element | null {
+  const dim = spotlights.at(-1)?.intensity;
+  if (dim === undefined) return null;
+  return (
+    <>
+      <Rect fill="#000000" height={bounds.height} opacity={dim / 100} width={bounds.width} x={0} y={0} />
+      {spotlights.map((spotlight) => (
+        <Rect
+          cornerRadius={Math.min(SPOTLIGHT_RADIUS, spotlight.bounds.width / 2, spotlight.bounds.height / 2)}
+          fill="#000000"
+          globalCompositeOperation="destination-out"
+          height={spotlight.bounds.height}
+          key={spotlight.id}
+          width={spotlight.bounds.width}
+          x={spotlight.bounds.x}
+          y={spotlight.bounds.y}
+        />
+      ))}
+    </>
+  );
+}
+
+function isSpotlight(annotation: Annotation): annotation is SpotlightAnnotation {
+  return annotation.kind === "spotlight";
 }
 
 const SceneElements = memo(function SceneElements({
@@ -904,33 +953,24 @@ function renderAnnotation(annotation: Annotation): React.JSX.Element | null {
       );
     case "blur":
     case "pixelate":
-      return null;
     case "spotlight":
-    case "blackout": {
-      const fill =
-        annotation.kind === "blackout"
-          ? "#090a08"
-          : annotation.color;
+      return null;
+    case "blackout":
       return (
         <Group
           key={annotation.id}
-          opacity={annotation.kind === "spotlight" ? 1 : annotation.opacity}
+          opacity={annotation.opacity}
         >
           <Rect
-            cornerRadius={annotation.kind === "spotlight" ? 10 : 2}
-            fill={fill}
+            cornerRadius={2}
+            fill="#090a08"
             height={annotation.bounds.height}
-            opacity={annotation.kind === "spotlight" ? 0.2 : 1}
             width={annotation.bounds.width}
             x={annotation.bounds.x}
             y={annotation.bounds.y}
-            {...(annotation.kind === "spotlight"
-              ? { stroke: annotation.color, strokeWidth: 2 }
-              : {})}
           />
         </Group>
       );
-    }
     case "text":
       return (
         <Text
@@ -1136,6 +1176,8 @@ function createAnnotation(
         ...(tool === "rectangle" && style.cornerRadius > 0 ? { cornerRadius: style.cornerRadius } : {}),
       };
     case "spotlight":
+      if (bounds.width < MIN_SPOTLIGHT_SIZE || bounds.height < MIN_SPOTLIGHT_SIZE) return null;
+      return { id, kind: "spotlight", bounds, color: style.color, intensity: style.spotlightDim, opacity };
     case "blur":
     case "pixelate":
     case "blackout":

@@ -7,7 +7,10 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     str::FromStr,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -283,15 +286,22 @@ fn dashboard_supports_glass() -> bool {
     }
 }
 
+/// Set by the first `show_dashboard` call: someone asked to see the dashboard.
+static DASHBOARD_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+/// A sign-in launch keeps only its own startup window hidden. Once the dashboard has been asked
+/// for (tray, second launch, Showcase), a page that reports ready must appear, otherwise the
+/// first tray click builds a window that stays invisible and a second click is needed.
+fn dashboard_stays_hidden(launched_in_background: bool, requested: bool) -> bool {
+    launched_in_background && !requested
+}
+
 #[tauri::command]
-fn dashboard_ready(
-    app: AppHandle,
-    pending: tauri::State<'_, PendingShowcase>,
-) -> Result<(), SnaphubError> {
-    // A capture sent to Showcase is an explicit request to see the dashboard,
-    // even in a session that started hidden at sign-in.
-    let showcase_requested = pending.0.lock().is_ok_and(|slot| slot.is_some());
-    if launched_in_background() && !showcase_requested {
+fn dashboard_ready(app: AppHandle) -> Result<(), SnaphubError> {
+    if dashboard_stays_hidden(
+        launched_in_background(),
+        DASHBOARD_REQUESTED.load(Ordering::SeqCst),
+    ) {
         return Ok(());
     }
     show_dashboard(&app)
@@ -1809,6 +1819,7 @@ fn emit_capture_request(app: &AppHandle) {
 
 /// Builds a WebView window: never call from a synchronous command or an event handler on Windows (deadlock). Use an async command or spawn_blocking.
 fn show_dashboard(app: &AppHandle) -> Result<(), SnaphubError> {
+    DASHBOARD_REQUESTED.store(true, Ordering::SeqCst);
     if let Some(window) = app.get_webview_window("dashboard") {
         window
             .show()
@@ -3871,6 +3882,13 @@ mod recorder_layout_tests {
 
 #[cfg(test)]
 mod window_config_tests {
+    #[test]
+    fn a_background_launch_hides_only_the_dashboard_nobody_asked_for() {
+        assert!(super::dashboard_stays_hidden(true, false));
+        assert!(!super::dashboard_stays_hidden(true, true));
+        assert!(!super::dashboard_stays_hidden(false, false));
+    }
+
     #[test]
     fn capture_window_disables_the_undecorated_shadow() {
         let config = serde_json::from_str::<serde_json::Value>(include_str!("../tauri.conf.json"))

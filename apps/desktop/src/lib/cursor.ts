@@ -25,6 +25,17 @@ export function captureCursor(cursor: SnaphubSettings["cursor"], accentColor: st
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${String(center)} ${String(center)}, crosshair`;
 }
 
+/** A small crosshair that marks the exact spot, with the selected tool's icon below and to its right. */
+export function toolCursor(cursor: SnaphubSettings["cursor"], accentColor: string, icon: string): string {
+  if (!cursor.enabled) return "crosshair";
+  const sizeByName: Record<SnaphubSettings["cursor"]["size"], number> = { small: 28, medium: 32, large: 44 };
+  const size = sizeByName[cursor.size];
+  const hotspot = Math.round((size * 9) / 32);
+  const cross = '<path d="M9 2v4.5M9 11.5v4.5M2 9h4.5M11.5 9h4.5"/>';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${String(size)}" height="${String(size)}" viewBox="0 0 32 32"><g fill="none" stroke-linecap="round" stroke-linejoin="round"><g stroke="#090b09" stroke-width="4">${cross}</g><g stroke="${accentColor}" stroke-width="1.8">${cross}</g><rect x="13.5" y="13.5" width="18" height="18" rx="5" fill="#090b09"/><g stroke="${accentColor}" stroke-width="2.2" transform="translate(15.5 15.5) scale(.5833)">${icon}</g></g></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${String(hotspot)} ${String(hotspot)}, crosshair`;
+}
+
 export function onScreenCursor(
   cursor: SnaphubSettings["onScreen"]["cursor"],
   accentColor: string,

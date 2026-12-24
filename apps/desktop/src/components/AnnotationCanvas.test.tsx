@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import type { AnnotationScene } from "../domain/annotations";
 import { defaultAnnotationStyle } from "../domain/annotations";
 import { AnnotationCanvas } from "./AnnotationCanvas";
@@ -12,6 +13,9 @@ vi.mock("react-konva", () => {
   function Shape(): React.JSX.Element {
     return <span />;
   }
+  function Rect(props: Record<string, unknown>): React.JSX.Element {
+    return <span data-shape={JSON.stringify(props)} data-testid="konva-rect" />;
+  }
   return {
     Arrow: Shape,
     Circle: Shape,
@@ -19,7 +23,7 @@ vi.mock("react-konva", () => {
     Group: Container,
     Layer: Container,
     Line: Shape,
-    Rect: Shape,
+    Rect,
     Stage: Container,
     Text: Shape,
   };
@@ -487,6 +491,61 @@ describe("AnnotationCanvas effect previews", () => {
       fireEvent.pointerUp(canvas, { button: 0, buttons: 0, clientX: 70, clientY: 70, pointerId: 1 });
       expect(onCommit).not.toHaveBeenCalled();
       expect(onSmartMiss).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("spotlight", () => {
+    function renderSpotlight(elements: AnnotationScene["elements"] = []): { canvas: HTMLElement; onCommit: ReturnType<typeof vi.fn>; shapes: () => Record<string, unknown>[] } {
+      const onCommit = vi.fn();
+      render(
+        <AnnotationCanvas
+          activeTool="spotlight"
+          bounds={{ x: 0, y: 0, width: 420, height: 300 }}
+          cursor="crosshair"
+          scene={{ version: 1, elements }}
+          snapshotUrl=""
+          style={{ ...defaultAnnotationStyle, spotlightDim: 70 }}
+          onCommit={onCommit}
+          onDelete={() => undefined}
+          onUpdate={() => undefined}
+        />,
+      );
+      return {
+        canvas: screen.getByLabelText("Screenshot annotation canvas"),
+        onCommit,
+        shapes: () => screen.queryAllByTestId("konva-rect").map((node) => z.record(z.string(), z.unknown()).parse(JSON.parse(node.dataset.shape ?? "{}"))),
+      };
+    }
+
+    it("stores the dim on the new spotlight and ignores a stray click", () => {
+      const { canvas, onCommit } = renderSpotlight();
+      fireEvent.pointerDown(canvas, { button: 0, buttons: 1, clientX: 20, clientY: 20, pointerId: 1 });
+      fireEvent.pointerUp(canvas, { button: 0, clientX: 21, clientY: 21, pointerId: 1 });
+      expect(onCommit).not.toHaveBeenCalled();
+      fireEvent.pointerDown(canvas, { button: 0, buttons: 1, clientX: 20, clientY: 20, pointerId: 1 });
+      fireEvent.pointerUp(canvas, { button: 0, clientX: 120, clientY: 90, pointerId: 1 });
+      expect(onCommit).toHaveBeenCalledWith(expect.objectContaining({ kind: "spotlight", intensity: 70, bounds: { x: 20, y: 20, width: 100, height: 70 } }));
+    });
+
+    it("draws one dim with a hole per spotlight, and none without a spotlight", () => {
+      expect(renderSpotlight().shapes()).toHaveLength(0);
+      cleanup();
+      const base = { kind: "spotlight" as const, color: "#fff", opacity: 1 };
+      const { shapes } = renderSpotlight([
+        { ...base, id: "s1", intensity: 60, bounds: { x: 10, y: 10, width: 50, height: 50 } },
+        { ...base, id: "s2", intensity: 60, bounds: { x: 90, y: 10, width: 50, height: 50 } },
+      ]);
+      const [dim, ...holes] = shapes();
+      expect(dim).toMatchObject({ width: 420, height: 300, opacity: 0.6 });
+      expect(holes).toHaveLength(2);
+      expect(holes.every((hole) => hole.globalCompositeOperation === "destination-out")).toBe(true);
+    });
+
+    it("ignores the right mouse button", () => {
+      const { canvas, onCommit } = renderSpotlight();
+      fireEvent.pointerDown(canvas, { button: 2, buttons: 2, clientX: 20, clientY: 20, pointerId: 1 });
+      fireEvent.pointerUp(canvas, { button: 2, clientX: 120, clientY: 90, pointerId: 1 });
+      expect(onCommit).not.toHaveBeenCalled();
     });
   });
 });

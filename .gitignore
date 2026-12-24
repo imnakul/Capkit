@@ -20,3 +20,4 @@ docs/specs/*
 CHANGELOG.md
 AGENTS.md
 marketing/launch-video/out/
+/justfile

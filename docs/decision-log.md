@@ -1,5 +1,16 @@
 # Decision Log
 
+## 2026-12-24 - Context menu capture layout, and Spotlight dims its surroundings
+
+- **Confirmed:** the capture toolbar gains a third layout, Context menu. It opens on right-click only, so left-click keeps moving, drawing and placing text. Nothing is visible around the selection while it is closed, except a hint until its first use.
+- **Confirmed:** the menu also opens by itself once per capture, when the area is ready. It does not follow the pointer or reappear when the pointer stops, because it would cover the image being drawn on.
+- **Confirmed:** Settings can turn off the automatic menu, which suits small screenshots, and can hide the menu's style options. Both are on by default.
+- **Confirmed:** with a drawing tool selected, the cursor is a small crosshair with the tool's icon. This refines the earlier decision that one configured cursor stays active inside the frame; Select still uses it.
+- **Confirmed:** Start with (Settings, all layouts) selects the last used tool (default), Select, or a favourite once the area is ready.
+- **Confirmed:** the user picks the menu's look in Settings: Icon panel (default) or List with submenus.
+- **Confirmed:** Spotlight keeps its area clear and dims the rest of the selection, starting at 60% and adjustable. This replaces the accent-coloured rectangle.
+- **Confirmed:** one tray click opens the dashboard, including after a background start.
+
 ## 2026-12-08 - Editable cursor and a single-track Studio timeline
 
 - **Confirmed:** Editable cursor is the default. A raw MP4 opens with mixed system and mic audio. Studio preview and export render the editable pointer; System cursor mode includes the Windows pointer in the raw file.

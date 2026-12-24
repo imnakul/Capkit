@@ -76,7 +76,7 @@ The selected area becomes the editor. Tools appear right beside it.
 - **Redaction that sticks.** Blur, pixelate and black out. Protected areas are permanently flattened into the exported image.
 - Select, move and delete anything you drew, with full undo and redo.
 - Finish with **Copy** (`C`), **Copy & Save** (`A`), **Save** (`S`) or **Pin**.
-- Arrange the toolbar your way: one row of tools, or grouped rows you order yourself.
+- Arrange the toolbar your way: one row of tools, grouped rows you order yourself, or a right-click menu with nothing around your selection.
 
 ### Pin
 

@@ -921,7 +921,7 @@ function sameValue(left: unknown, right: unknown): boolean {
 /** "6 tools, 3 actions": what the capture toolbar shows right now. */
 function describeToolbar(toolbar: SnaphubSettings["toolbar"]): string {
   const tools =
-    toolbar.mode === "group"
+    toolbar.mode !== "individual"
       ? new Set(toolbar.groups.flat()).size
       : Object.values(toolbar.individual).filter(Boolean).length;
   const actions = Object.values(toolbar.actions).filter((action) => action.enabled).length;
