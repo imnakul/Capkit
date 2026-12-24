@@ -19,7 +19,7 @@ export const SITE_KEYWORDS = [
   "auto zoom screen recording",
   "free screenshot app",
 ];
-export const SOURCE_URL = "https://github.com/imnakul/snaphub";
+export const SOURCE_URL = "https://github.com/imnakul/Capkit";
 
 /**
  * Brand colours outside the themed page. The accent pair matches the `.v2-theme`
