@@ -2,6 +2,16 @@
 
 User-facing changes only, grouped by date under Added / Improved / Fixed.
 
+## Unreleased
+
+### Fixed
+
+- Studio: edits you make while an imported or relinked video is still copying are no longer lost.
+- Studio: dragging a trim handle back out now restores footage you trimmed from the start or end of the video.
+- Studio: crossfades no longer flash black while the next clip loads, and sound waits for the picture.
+- Recordings made before you change the recordings folder still export to MP4 with their sound.
+- Webcam footage stays in sync when a recorded window is briefly minimized.
+
 ## 0.8.0 — 2026-12-08
 
 ### Added

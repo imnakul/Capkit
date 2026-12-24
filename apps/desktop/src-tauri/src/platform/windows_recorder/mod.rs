@@ -24,8 +24,8 @@ use crate::domain::{
 };
 use crate::error::SnaphubError;
 use crate::platform::{
-    AudioDeviceBackend, RecordingSession, ScreenRecordingBackend, WindowCaptureExclusionBackend,
-    windows_display::WindowsDisplayBackend,
+    AudioDeviceBackend, PauseListener, RecordingSession, ScreenRecordingBackend,
+    WindowCaptureExclusionBackend, windows_display::WindowsDisplayBackend,
 };
 
 use audio::{AudioSource, AudioTrack};
@@ -307,8 +307,10 @@ impl ScreenRecordingBackend for WindowsRecorderBackend {
         &self,
         request: &RecordingRequestDto,
         directory: &Path,
+        on_pause: PauseListener,
     ) -> Result<(Box<dyn RecordingSession>, Vec<&'static str>), SnaphubError> {
-        let (session, audio_failures) = WindowsRecordingSession::start(request, directory)?;
+        let (session, audio_failures) =
+            WindowsRecordingSession::start(request, directory, on_pause)?;
         Ok((Box::new(session), audio_failures))
     }
 }
@@ -402,6 +404,7 @@ impl WindowsRecordingSession {
     fn start(
         request: &RecordingRequestDto,
         directory: &Path,
+        on_pause: PauseListener,
     ) -> Result<(Self, Vec<&'static str>), SnaphubError> {
         std::fs::create_dir_all(directory).map_err(SnaphubError::record)?;
         encoder::startup()?;
@@ -499,8 +502,17 @@ impl WindowsRecordingSession {
                 }
                 let minimized = stream.minimized();
                 if thread_auto_pause.swap(minimized, Ordering::AcqRel) != minimized {
+                    let was_paused = thread_clock.is_paused();
                     thread_clock
                         .set_paused(minimized || thread_manual_pause.load(Ordering::Acquire));
+                    let paused = thread_clock.is_paused();
+                    // Announced at the transition itself: a minimize and
+                    // restore between two status polls would otherwise go
+                    // unseen, and the camera would keep recording through the
+                    // gap the screen skipped.
+                    if paused != was_paused {
+                        on_pause(paused);
+                    }
                 }
                 if thread_clock.is_paused() || !thread_running.load(Ordering::Relaxed) {
                     continue;
@@ -777,7 +789,9 @@ mod tests {
             capture_keystrokes: false,
         };
 
-        let (session, _) = backend.start(&request, &directory).expect("start");
+        let (session, _) = backend
+            .start(&request, &directory, std::sync::Arc::new(|_| {}))
+            .expect("start");
         std::thread::sleep(Duration::from_secs(4));
         let stats = session.stats();
         let artifacts = session.stop().expect("stop");
@@ -842,7 +856,9 @@ mod tests {
             capture_keystrokes: false,
         };
 
-        let (session, _) = backend.start(&request, &directory).expect("start");
+        let (session, _) = backend
+            .start(&request, &directory, std::sync::Arc::new(|_| {}))
+            .expect("start");
         std::thread::sleep(Duration::from_secs(5));
         let artifacts = session.stop().expect("stop");
 

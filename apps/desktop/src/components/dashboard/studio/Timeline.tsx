@@ -49,7 +49,19 @@ export function Timeline({
       style={{ [side === "start" ? "left" : "right"]: 0 }}
       disabled={disabled}
       type="button"
-      onPointerDown={(event) => begin(event, (next) => onTrim(side, position(next.clientX) - origin))}
+      onPointerDown={(event) => {
+        // Measured from where the drag began, not from where the pointer sits
+        // on the timeline: an outward drag on the first or last clip has to
+        // reach past the edited edge to restore footage. \`onTrim\` keeps the
+        // result inside the source clip.
+        const from = event.clientX;
+        const original = selected.clip[side];
+        const width = lanes.current?.getBoundingClientRect().width ?? 0;
+        const span = duration;
+        begin(event, (next) => {
+          if (width > 0) onTrim(side, original + (next.clientX - from) / width * span);
+        });
+      }}
       onKeyDown={(event) => {
         if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
         event.preventDefault();

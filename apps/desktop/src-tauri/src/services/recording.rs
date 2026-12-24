@@ -12,7 +12,8 @@ use crate::domain::{
 };
 use crate::error::SnaphubError;
 use crate::platform::{
-    AudioDeviceBackend, RecordingSession, ScreenRecordingBackend, WindowCaptureExclusionBackend,
+    AudioDeviceBackend, PauseListener, RecordingSession, ScreenRecordingBackend,
+    WindowCaptureExclusionBackend,
 };
 use crate::services::capture::{
     default_recording_directory, load_recording_directory, persist_recording_directory,
@@ -40,6 +41,10 @@ pub struct RecordingService {
     notified_pause: AtomicBool,
     camera_dir: Mutex<Option<PathBuf>>,
     root: Mutex<PathBuf>,
+    /// Every recordings folder used this run. Changing the folder in Settings
+    /// must not orphan recordings already open in Studio, so their audio
+    /// stays exportable from the folder it was recorded in.
+    approved_roots: Mutex<Vec<PathBuf>>,
 }
 
 impl RecordingService {
@@ -59,6 +64,7 @@ impl RecordingService {
             pending_save: Mutex::new(None),
             notified_pause: AtomicBool::new(false),
             camera_dir: Mutex::new(None),
+            approved_roots: Mutex::new(vec![root.clone()]),
             root: Mutex::new(root),
         }
     }
@@ -82,7 +88,11 @@ impl RecordingService {
     /// Starts a recording. The returned names (`"system"` or `"microphone"`)
     /// are requested audio kinds that could not be opened; the video still
     /// records, and the caller reports them.
-    pub fn start(&self, request: &RecordingRequestDto) -> Result<Vec<&'static str>, SnaphubError> {
+    pub fn start(
+        &self,
+        request: &RecordingRequestDto,
+        on_pause: PauseListener,
+    ) -> Result<Vec<&'static str>, SnaphubError> {
         let mut active = self.lock()?;
         if active.is_some()
             || self
@@ -104,7 +114,7 @@ impl RecordingService {
             session_stamp(),
             uuid::Uuid::new_v4().simple()
         ));
-        let (session, audio_failures) = self.recorder.start(request, &directory)?;
+        let (session, audio_failures) = self.recorder.start(request, &directory, on_pause)?;
         *active = Some(session);
         self.notified_pause.store(false, Ordering::Release);
         if let Ok(mut camera_dir) = self.camera_dir.lock() {
@@ -239,10 +249,11 @@ impl RecordingService {
         &self,
         plan: &mut crate::platform::windows_recorder::mux::AudioPlan,
     ) -> Result<(), SnaphubError> {
-        let root = self
-            .recording_directory()?
-            .canonicalize()
-            .map_err(SnaphubError::audio)?;
+        let roots = self
+            .approved_roots
+            .lock()
+            .map_err(|_| SnaphubError::Audio("The recording location is unavailable".into()))?
+            .clone();
         if !plan.duration.is_finite()
             || plan.duration <= 0.0
             || [plan.fade_in, plan.fade_out]
@@ -268,18 +279,10 @@ impl RecordingService {
                 return Err(SnaphubError::Audio("Invalid Studio audio clip".into()));
             }
             for input in &mut clip.tracks {
-                let path = input.path.canonicalize().map_err(SnaphubError::audio)?;
-                if !path.starts_with(&root)
-                    || !path.is_file()
-                    || !matches!(
-                        path.extension().and_then(|value| value.to_str()),
-                        Some("mp4" | "m4a")
-                    )
-                    || !(0.0..=1.5).contains(&input.gain)
-                {
+                if !(0.0..=1.5).contains(&input.gain) {
                     return Err(SnaphubError::Audio("Invalid Studio audio source".into()));
                 }
-                input.path = display_path(&path);
+                input.path = display_path(&validated_audio(&roots, &input.path)?);
             }
         }
         Ok(())
@@ -397,6 +400,11 @@ impl RecordingService {
                 .map_err(|error| SnaphubError::Record(error.to_string()))?,
         );
         persist_recording_directory(&directory)?;
+        if let Ok(mut roots) = self.approved_roots.lock()
+            && !roots.contains(&directory)
+        {
+            roots.push(directory.clone());
+        }
         *self
             .root
             .lock()
@@ -446,6 +454,26 @@ fn session_stamp() -> String {
     chrono::Local::now().format("%Y-%m-%d-%H%M%S").to_string()
 }
 
+/// Canonical path of `path` when it is an existing MP4 or M4A audio source
+/// inside any of `roots`, the recordings folders approved this run.
+fn validated_audio(roots: &[PathBuf], path: &Path) -> Result<PathBuf, SnaphubError> {
+    let invalid = || SnaphubError::Audio("Invalid Studio audio source".into());
+    let candidate = path.canonicalize().map_err(SnaphubError::audio)?;
+    let inside = roots
+        .iter()
+        .filter_map(|root| root.canonicalize().ok())
+        .any(|root| candidate.starts_with(root));
+    let audio = matches!(
+        candidate.extension().and_then(|value| value.to_str()),
+        Some("mp4" | "m4a")
+    );
+    if inside && audio && candidate.is_file() {
+        Ok(candidate)
+    } else {
+        Err(invalid())
+    }
+}
+
 /// Canonical path of `path` when it is an existing MP4 inside `root`.
 fn validated_video(root: &Path, path: &Path) -> Result<PathBuf, SnaphubError> {
     let missing = |_| SnaphubError::Record("This recording file no longer exists".into());
@@ -463,6 +491,34 @@ fn validated_video(root: &Path, path: &Path) -> Result<PathBuf, SnaphubError> {
         return Err(SnaphubError::Record("This file is not a recording".into()));
     }
     Ok(candidate)
+}
+
+#[cfg(test)]
+mod audio_path_tests {
+    use super::validated_audio;
+    use std::fs;
+
+    #[test]
+    fn accepts_audio_from_any_approved_folder_after_the_folder_changes() {
+        let dir = std::env::temp_dir().join(format!("capkit-audio-{}", uuid::Uuid::new_v4()));
+        let earlier = dir.join("earlier");
+        let current = dir.join("current");
+        fs::create_dir_all(earlier.join("session")).expect("earlier");
+        fs::create_dir_all(&current).expect("current");
+        let audio = earlier.join("session").join("microphone.m4a");
+        fs::write(&audio, b"x").expect("audio");
+
+        assert!(validated_audio(std::slice::from_ref(&current), &audio).is_err());
+        assert!(validated_audio(&[earlier.clone(), current.clone()], &audio).is_ok());
+
+        let outside = dir.join("loose.m4a");
+        fs::write(&outside, b"x").expect("outside");
+        let script = earlier.join("session").join("run.bat");
+        fs::write(&script, b"x").expect("script");
+        assert!(validated_audio(&[earlier.clone(), current.clone()], &outside).is_err());
+        assert!(validated_audio(&[earlier, current], &script).is_err());
+        let _ = fs::remove_dir_all(dir);
+    }
 }
 
 #[cfg(test)]

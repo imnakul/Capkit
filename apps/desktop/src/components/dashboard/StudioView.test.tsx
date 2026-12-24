@@ -47,9 +47,14 @@ const track: CursorTrack = {
   scaleFactor: 1,
 };
 
+const picker = vi.hoisted(() => ({
+  pickStudioVideo: vi.fn((): Promise<RecordingArtifacts | null> => Promise.resolve(null)),
+}));
+
 vi.mock("../../lib/recordingTauri", () => ({
   loadCursorTrack: (): Promise<CursorTrack> => Promise.resolve(track),
   recordingSrc: (path: string): string => path,
+  pickStudioVideo: picker.pickStudioVideo,
 }));
 
 vi.mock("../../lib/tauri", () => ({
@@ -75,6 +80,7 @@ describe("StudioView", () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    vi.restoreAllMocks();
   });
 
   it("invites a recording when the library is empty", () => {
@@ -122,14 +128,42 @@ describe("StudioView", () => {
     render(<StudioView />);
     await screen.findByRole("group", { name: "Timeline" });
 
+    // jsdom lays nothing out, so the timeline is given a 1000px track.
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 0, width: 1000, height: 32 }));
     const handle = screen.getByRole("button", { name: "Trim end" });
-    // jsdom gives the track a zero-width rect, so the drag lands at 0 and the
-    // trim clamps to the minimum — enough to prove the bounds are applied.
-    fireEvent.pointerDown(handle, { pointerId: 1, clientX: 0 });
-    fireEvent.pointerUp(handle, { pointerId: 1, clientX: 0 });
+    const lanes = handle.closest(".space-y-1");
+    if (lanes === null) throw new Error("The timeline lanes are missing");
+
+    fireEvent.pointerDown(handle, { pointerId: 1, clientX: 1000 });
+    fireEvent.pointerMove(lanes, { pointerId: 1, clientX: 500 });
+    fireEvent.pointerUp(lanes, { pointerId: 1, clientX: 500 });
+    expect(await screen.findByText("Trim 0:00 – 0:05")).toBeVisible();
+
+    // The edited timeline now ends at 0:05, yet dragging outward past it
+    // restores the footage, bounded by the 10-second source.
+    fireEvent.pointerDown(handle, { pointerId: 1, clientX: 1000 });
+    fireEvent.pointerMove(lanes, { pointerId: 1, clientX: 5000 });
+    fireEvent.pointerUp(lanes, { pointerId: 1, clientX: 5000 });
+    expect(await screen.findByText("Trim 0:00 – 0:10")).toBeVisible();
+  });
+
+  it("keeps edits made while an imported MP4 is still copying", async () => {
+    const imported: RecordingArtifacts = { ...recording, id: "import-2", directory: "C:/Temp/CapKit/recordings/import-2", videoPath: "C:/Temp/CapKit/recordings/import-2/video.mp4", cursorPath: null };
+    let finishCopy: (source: RecordingArtifacts) => void = () => undefined;
+    picker.pickStudioVideo.mockReturnValueOnce(new Promise((resolve) => { finishCopy = resolve; }));
+    render(<StudioView />);
+    await screen.findByRole("img", { name: "Composed preview" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Import MP4" }));
+    const background = screen.getByRole("switch", { name: "Background" });
+    const enabledBefore = background instanceof HTMLInputElement && background.checked;
+    fireEvent.click(background);
+    finishCopy(imported);
 
     await waitFor(() => {
-      expect(screen.getByText(/Trim 0:00/)).toBeVisible();
+      const saved = readStudioProject(window.localStorage, "rec-1");
+      expect(saved?.clips.map((clip) => clip.source.id)).toEqual(["rec-1", "import-2"]);
+      expect(saved?.scene.scene.backgroundEnabled).toBe(!enabledBefore);
     });
   });
 

@@ -1902,8 +1902,22 @@ async fn list_audio_devices(
 #[tauri::command]
 async fn start_recording(app: AppHandle, request: RecordingRequestDto) -> Result<(), SnaphubError> {
     let worker_app = app.clone();
+    let listener_app = app.clone();
+    let on_pause: platform::PauseListener = std::sync::Arc::new(move |paused| {
+        if listener_app
+            .state::<RecordingService>()
+            .pause_notification_changed(paused)
+        {
+            let _ = listener_app.emit(
+                "snaphub://recording-paused",
+                serde_json::json!({ "paused": paused }),
+            );
+        }
+    });
     let audio_failures = tauri::async_runtime::spawn_blocking(move || {
-        worker_app.state::<RecordingService>().start(&request)
+        worker_app
+            .state::<RecordingService>()
+            .start(&request, on_pause)
     })
     .await
     .map_err(|error| SnaphubError::Record(format!("Recording worker failed: {error}")))

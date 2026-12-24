@@ -1,9 +1,14 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { RecordingArtifacts } from "../domain/recording";
+import { newClip, newStudioProject, positionClips } from "../domain/studioProject";
 import { defaultVideoScene, type VideoScene } from "../domain/videoScene";
 import { backgroundImageUrl, setMediaTime, StudioMediaPool } from "./studioMedia";
 
 const decoder = vi.hoisted(() => ({ decodeBackgroundImage: vi.fn<(url: string) => Promise<ImageBitmap>>() }));
 vi.mock("./backgroundLibrary", () => decoder);
+const compositor = vi.hoisted(() => ({ paintFrame: vi.fn(), clickPulseAt: vi.fn(() => 0) }));
+vi.mock("./videoCompositor", () => compositor);
+vi.mock("./recordingTauri", () => ({ recordingSrc: (path: string): string => `asset://${path}`, loadCursorTrack: vi.fn() }));
 
 function bitmap(): ImageBitmap {
   return { width: 1600, height: 900, close: vi.fn() };
@@ -44,6 +49,59 @@ describe("setMediaTime", () => {
     Object.defineProperty(playing, "paused", { value: false });
     setMediaTime(playing, 5.2, true);
     expect(playing.currentTime).toBe(5);
+  });
+});
+
+describe("crossfade preview", () => {
+  const recording = (id: string, audio: boolean): RecordingArtifacts => ({
+    id, directory: "recordings", videoPath: `${id}.mp4`, cursorPath: null,
+    microphonePath: null, systemAudioPath: audio ? `${id}-system.m4a` : null, cameraPath: null, cursorInVideo: true,
+    width: 1920, height: 1080, fps: 30, durationSeconds: 4,
+    stats: { paused: false, elapsedSeconds: 4, encodedFrames: 120, droppedFrames: 0, bytesWritten: 10 },
+  });
+  const playing = new Set<HTMLMediaElement>();
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    playing.clear();
+  });
+
+  it("holds the clock and the audio until the incoming clip has a frame", () => {
+    // The outgoing recording is decoded; the incoming one is still loading.
+    vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockImplementation(function (this: HTMLMediaElement) {
+      return this.src.includes("slow") ? 0 : 4;
+    });
+    vi.spyOn(HTMLMediaElement.prototype, "seeking", "get").mockReturnValue(false);
+    vi.spyOn(HTMLMediaElement.prototype, "paused", "get").mockImplementation(function (this: HTMLMediaElement) {
+      return !playing.has(this);
+    });
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (this: HTMLMediaElement) {
+      playing.add(this);
+      return Promise.resolve();
+    });
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(function (this: HTMLMediaElement) {
+      playing.delete(this);
+    });
+    vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => undefined);
+    compositor.paintFrame.mockClear();
+
+    const first = recording("fast", true);
+    const draft = newStudioProject(first, defaultVideoScene(4));
+    const project = { ...draft, clips: [...draft.clips, { ...newClip(recording("slow", true), "slow"), dissolve: 1 }] };
+    const clips = positionClips(project.clips);
+    const pool = new StudioMediaPool(() => undefined, () => undefined);
+    // jsdom has no 2D canvas; a held frame must not touch the context at all.
+    const calls: string[] = [];
+    const record = (name: string) => (): void => { calls.push(name); };
+    const fake = { save: record("save"), restore: record("restore"), fillRect: record("fillRect"), drawImage: record("drawImage") };
+    const context = fake as unknown as CanvasRenderingContext2D;
+
+    const midFade = (clips[1]?.start ?? 0) + 0.5;
+    expect(pool.render(context, project, clips, midFade, { width: 640, height: 360 }, true)).toBe(true);
+    expect(compositor.paintFrame).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+    expect(playing.size).toBe(0);
+    pool.close();
   });
 });
 

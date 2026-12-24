@@ -32,7 +32,6 @@ const EDGE_CANDIDATES = [
   "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
   "C:/Program Files/Google/Chrome/Application/chrome.exe",
 ];
-const DEBUG_PORT = 9339;
 /** Screen size every section is framed at, in CSS pixels. */
 const SCREEN = { width: 1440, height: 900 };
 /** Composition canvas in CSS pixels; rendered at 2× for a 3840×2400 file. */
@@ -168,7 +167,9 @@ async function launchBrowser(): Promise<{ tools: DevTools; stop: () => void }> {
   const profile = mkdtempSync(join(tmpdir(), "capkit-showcase-"));
   const browser = spawn(executable, [
     "--headless=new",
-    `--remote-debugging-port=${String(DEBUG_PORT)}`,
+    // Port 0 lets the browser pick a free port. A fixed port could already
+    // belong to another browser, whose tab this script would then drive.
+    "--remote-debugging-port=0",
     `--user-data-dir=${profile}`,
     "--hide-scrollbars",
     "--force-color-profile=srgb",
@@ -180,9 +181,16 @@ async function launchBrowser(): Promise<{ tools: DevTools; stop: () => void }> {
     browser.kill();
     setTimeout(() => rmSync(profile, { recursive: true, force: true }), 500);
   };
+  // The browser writes the port it chose into the profile created for this
+  // run, so only this browser's endpoint can ever be read from it.
+  const portFile = join(profile, "DevToolsActivePort");
   for (let attempt = 0; attempt < 50; attempt += 1) {
+    if (browser.exitCode !== null) break;
     try {
-      const response = await fetch(`http://127.0.0.1:${String(DEBUG_PORT)}/json/list`);
+      // First line is the port; the second is the browser socket path.
+      const port = Number(readFileSync(portFile, "utf8").split(/\r?\n/)[0]);
+      if (!Number.isInteger(port) || port <= 0 || port > 65_535) throw new Error("The DevTools port is not written yet");
+      const response = await fetch(`http://127.0.0.1:${String(port)}/json/list`);
       const targets: unknown = await response.json();
       const page = Array.isArray(targets) ? targets.find((target: unknown) => isRecord(target) && target.type === "page") : undefined;
       if (isRecord(page) && typeof page.webSocketDebuggerUrl === "string") {
@@ -192,7 +200,7 @@ async function launchBrowser(): Promise<{ tools: DevTools; stop: () => void }> {
         return { tools, stop };
       }
     } catch {
-      // The debugging endpoint is not up yet.
+      // The port file or the debugging endpoint is not up yet.
     }
     await delay(200);
   }
