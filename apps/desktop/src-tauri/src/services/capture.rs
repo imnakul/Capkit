@@ -628,7 +628,27 @@ impl CaptureService {
             .lock()
             .map_err(|_| SnaphubError::Export("Save location is unavailable".into()))?;
         self.record_operation("save");
-        let destination = self.next_save_path()?;
+        let label = self
+            .source_label
+            .lock()
+            .ok()
+            .and_then(|label| label.clone());
+        let destination = self.next_save_path(label.as_deref())?;
+        save_atomic(image, &destination)?;
+        Ok(destination)
+    }
+
+    /// Saves a picture taken outside a capture session, named after what it shows.
+    pub fn save_named_image(
+        &self,
+        image: &RgbaImage,
+        title: Option<&str>,
+    ) -> Result<PathBuf, SnaphubError> {
+        let _guard = self
+            .save_output_lock
+            .lock()
+            .map_err(|_| SnaphubError::Export("Save location is unavailable".into()))?;
+        let destination = self.next_save_path(title)?;
         save_atomic(image, &destination)?;
         Ok(destination)
     }
@@ -981,14 +1001,11 @@ impl CaptureService {
         fs::remove_file(candidate).map_err(SnaphubError::export)
     }
 
-    fn next_save_path(&self) -> Result<PathBuf, SnaphubError> {
+    fn next_save_path(&self, title: Option<&str>) -> Result<PathBuf, SnaphubError> {
         let directory = self.save_directory()?;
         fs::create_dir_all(&directory).map_err(SnaphubError::export)?;
-        let label = self
-            .source_label
-            .lock()
-            .ok()
-            .and_then(|label| label.as_deref().and_then(file_name_label))
+        let label = title
+            .and_then(file_name_label)
             .unwrap_or_else(|| "CapKit".into());
         let stem = format!(
             "{label}_{}_CapKit",

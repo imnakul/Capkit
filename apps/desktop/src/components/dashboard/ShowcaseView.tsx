@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { Copy, Delete, Download, Tick, Upload } from "../icons";
 import { Button } from "../ui/Button";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { SavedCapture } from "../../domain/capture";
 import {
   backgroundValue,
@@ -64,6 +65,7 @@ import {
 import { coverScreen, deviceArt, placeOnScreen, type DeviceBox } from "../../domain/devices";
 import { mockupLayout } from "../../domain/mockups";
 import { readImagePalette } from "../../lib/imagePalette";
+import { Gate, registerLive, type ImageDesign as Composition } from "../../lib/liveEditors";
 import { openMockup, useMockupFile } from "../../lib/mockupLibrary";
 import { studioImageSeed, type ReadDesign } from "../../lib/motionMedia";
 import { copyImageToClipboard, downloadBlob, renderStageBlob } from "../../lib/showcaseExport";
@@ -80,13 +82,6 @@ import { StillBackdrop } from "./showcase/StillBackdrop";
 import { CropOverlay, DemoScreenshot, EffectLayers, ShowcaseFrame } from "./showcase/stage";
 
 type PickTarget = "media" | "background";
-
-type Composition = {
-  readonly image: ImageSettings;
-  readonly scene: SceneSettings;
-  readonly frame: FrameSettings;
-  readonly text: TextSettings;
-};
 
 type ShowcaseViewProps = {
   initialCapture?: SavedCapture | null;
@@ -133,7 +128,11 @@ export function ShowcaseView({
 
   const [media, setMedia] = useState<readonly MediaItem[]>([]);
   const [activePath, setActivePath] = useState("");
-  const [naturalSize, setNaturalSize] = useState<Size | null>(null);
+  // The size belongs to one picture, so a new one is never drawn in the shape of the last.
+  const [measured, setMeasured] = useState<{ readonly path: string; readonly size: Size } | null>(null);
+  const naturalSize = measured?.path === activePath ? measured.size : null;
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [restored, setRestored] = useState(false);
   const [palette, setPalette] = useState<readonly string[]>([]);
   const [libraryImages, setLibraryImages] = useState<readonly MediaItem[]>([]);
   const [folders, setFolders] = useState<readonly MediaFolder[]>([]);
@@ -207,10 +206,6 @@ export function ShowcaseView({
   }, [initialCapture]);
 
   useEffect(() => {
-    setNaturalSize(null);
-  }, [activePath]);
-
-  useEffect(() => {
     const raw = window.localStorage.getItem(showcasePresetStorageKey);
     if (raw === null) {
       restoredRef.current = true;
@@ -263,6 +258,9 @@ export function ShowcaseView({
     autoStyledRef.current = "*";
     setStatus(`${style.name} applied`);
   }, [applyDefaultStyle, initialCapture, onDefaultStyleApplied, replace]);
+
+  // Last of the restore effects: what they set is on screen once this is.
+  useEffect(() => setRestored(true), []);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -351,6 +349,57 @@ export function ShowcaseView({
   const mockupFile = useMockupFile(chosenMockup?.path ?? null);
   // A file that is gone leaves the plain picture; the design still remembers it.
   const mockup = cropMode || mockupFile?.status === "missing" ? null : chosenMockup;
+
+  /* AI control works through these. */
+  const live = useRef({ media: activeMedia, size: naturalSize, design: composition.value, chosenMockup, cropMode, exporting });
+  live.current = { media: activeMedia, size: naturalSize, design: composition.value, chosenMockup, cropMode, exporting };
+  const brokenRef = useRef<string | null>(null);
+  const [pictureGate] = useState(() => new Gate());
+  useEffect(() => pictureGate.poke(), [activeMedia, measured, pictureGate]);
+  useEffect(() => {
+    if (!restored) return;
+    const measuredSize = (path: string, signal: AbortSignal): Promise<Size> => pictureGate.wait(() => {
+      if (live.current.media?.path !== path) throw new Error("Another picture was opened in Studio meanwhile.");
+      if (brokenRef.current === path) throw new Error("That picture could not be read. The file may be damaged.");
+      return live.current.size;
+    }, signal);
+    return registerLive("image", {
+      read: () => ({ media: live.current.media, size: live.current.size, design: live.current.design }),
+      apply: (design) => {
+        autoStyledRef.current = "*";
+        flushSync(() => replace(design));
+      },
+      open: async (item, signal) => {
+        // The picture goes into the design that is set, not into one made from its colours.
+        autoStyledRef.current = "*";
+        brokenRef.current = null;
+        flushSync(() => {
+          setMedia((current) => mergeMediaItems(current, [item]));
+          setActivePath(item.path);
+          setMeasured(null);
+          setLoadAttempt((current) => current + 1);
+          setStatus(null);
+        });
+        await measuredSize(item.path, signal);
+      },
+      render: async ({ format, scale: size, signal }) => {
+        const { chosenMockup: needed, media: shown } = live.current;
+        if (needed !== null) await openMockup(needed.path).catch(() => undefined);
+        signal.throwIfAborted();
+        // The page may be out of sight, where no frame would come to draw this.
+        flushSync(() => undefined);
+        if (shown !== null) await measuredSize(shown.path, signal);
+        const node = stageNodeRef.current;
+        if (node === null) throw new Error("Studio was closed meanwhile.");
+        const blob = await renderStageBlob(node, { format, scale: size, ...(format === "jpeg" ? { backgroundColor: "#ffffff" } : {}) });
+        signal.throwIfAborted();
+        return blob;
+      },
+      busy: () => live.current.exporting ? "The user is exporting this picture. Try again when that has finished."
+        : live.current.cropMode ? "The user is cropping this picture. Try again when they are done."
+        : null,
+    });
+  }, [pictureGate, replace, restored]);
   const art = device === null ? null : deviceArt(device, oriented);
   const framed: Size = art ?? mockup ?? oriented;
   const fitted = containScale(framed, bounds);
@@ -547,7 +596,13 @@ export function ShowcaseView({
 
   function handleMediaLoad(event: React.SyntheticEvent<HTMLImageElement>): void {
     const element = event.currentTarget;
-    setNaturalSize({ width: element.naturalWidth, height: element.naturalHeight });
+    brokenRef.current = null;
+    setMeasured({ path: activePath, size: { width: element.naturalWidth, height: element.naturalHeight } });
+  }
+
+  function handleMediaError(): void {
+    brokenRef.current = activePath;
+    pictureGate.poke();
   }
 
   function regenerateStage(): void {
@@ -725,7 +780,7 @@ export function ShowcaseView({
           {activeMedia === null ? (
             <DemoScreenshot />
           ) : (
-            <img alt={`Preview of ${activeMedia.fileName}`} className="block size-full object-fill" src={activeMedia.url} onLoad={handleMediaLoad} />
+            <img alt={`Preview of ${activeMedia.fileName}`} className="block size-full object-fill" key={loadAttempt} src={activeMedia.url} onError={handleMediaError} onLoad={handleMediaLoad} />
           )}
         </div>
         {onScreen === null ? <EffectLayers effects={image.effects} /> : null}

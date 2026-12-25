@@ -216,6 +216,16 @@ export async function listenForAudioFailure(onFailed: (kind: string) => void): P
   };
 }
 
+/** A recording can also be started and stopped by an AI app, away from the dock. */
+export async function listenForRecordingChanges(onStarted: () => void, onStopped: () => void): Promise<() => void> {
+  const { listen } = await import("@tauri-apps/api/event");
+  const stops = await Promise.all([
+    listen("snaphub://recording-started", onStarted),
+    listen("snaphub://recording-stopped", onStopped),
+  ]);
+  return (): void => { for (const stop of stops) stop(); };
+}
+
 /** Reads the cursor samples recorded alongside a video. */
 export async function loadCursorTrack(path: string): Promise<CursorTrack | null> {
   try {

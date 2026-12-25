@@ -6,6 +6,7 @@ import {
 } from "../../domain/motionProject";
 import { motionTemplates, newMotionProject, type MotionTemplate } from "../../domain/motionTemplates";
 import { formatDuration } from "../../domain/recording";
+import { projectsChangedEvent } from "../../lib/liveEditors";
 import { pickMotionMedia, reopenMedia, type MotionSeed } from "../../lib/motionMedia";
 import { recordingSrc } from "../../lib/recordingTauri";
 import { describeInvokeError } from "../../lib/tauri";
@@ -36,6 +37,8 @@ type MotionViewProps = {
 export function MotionView({ openId, onOpen, seed, onSeedUsed }: MotionViewProps): React.JSX.Element {
   // The editor writes a new project to storage a moment later, so it is handed over from here.
   const [created, setCreated] = useState<MotionProject | null>(null);
+  // Only for the first opening: later the stored project is the newer one.
+  if (created !== null && created.id !== openId) setCreated(null);
   const project = useMemo(() => {
     if (openId === null) return null;
     return created?.id === openId ? created : readMotionProject(window.localStorage, openId);
@@ -71,6 +74,11 @@ function MotionHome({ lost, seed, onCreate, onOpen, onSeedCleared }: MotionHomeP
   const [error, setError] = useState<string | null>(lost ? "That film could not be read. Start a new one, or open another below." : null);
   const [projects, setProjects] = useState(() => listMotionProjects(window.localStorage));
   const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const refresh = (): void => setProjects(listMotionProjects(window.localStorage));
+    window.addEventListener(projectsChangedEvent, refresh);
+    return (): void => window.removeEventListener(projectsChangedEvent, refresh);
+  }, []);
   const [first] = tray;
   // The clips of a Studio edit only make sense while all of its recordings are here.
   const edit = seed?.shots != null && seed.shots.length > 1

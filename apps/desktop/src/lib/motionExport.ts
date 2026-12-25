@@ -1,7 +1,7 @@
 import type { MotionModelId, MotionProject } from "../domain/motionProject";
 import { outputSize, projectSeconds } from "../domain/motionProject";
 import type { Size } from "../domain/showcase";
-import { exportFilm, type FilmPainter } from "./exportSession";
+import { evenSize, exportFilm, paintFrames, type ExportDestination, type ExportedFilm, type FilmPainter } from "./exportSession";
 import { planEncode, type EncodePlan } from "./exportSize";
 import { MotionRenderer } from "./motionRenderer";
 import type { ExportFormat } from "./videoExport";
@@ -35,7 +35,7 @@ export function motionSources(project: MotionProject): readonly string[] {
 
 export type MotionExport = {
   readonly project: MotionProject;
-  readonly destination: string;
+  readonly destination: ExportDestination;
   readonly format: ExportFormat;
   readonly targetBytes: number | null;
   readonly modelPath: (id: MotionModelId) => string | null;
@@ -43,7 +43,7 @@ export type MotionExport = {
   readonly onProgress: (fraction: number) => void;
 };
 
-async function openMotion({ project, format, modelPath, signal }: MotionExport, plan: Size): Promise<FilmPainter> {
+async function openMotion({ project, format, modelPath, signal }: Pick<MotionExport, "project" | "format" | "modelPath" | "signal">, plan: Size): Promise<FilmPainter> {
   const renderer = new MotionRenderer({ onReady: (): void => undefined, onMissing: (): void => undefined }, modelPath);
   try {
     const effects = renderer.prepareEffects();
@@ -67,8 +67,19 @@ async function openMotion({ project, format, modelPath, signal }: MotionExport, 
   }
 }
 
+/** Single frames as the export draws them, no larger than `edge`. */
+export async function previewMotion(options: Pick<MotionExport, "project" | "modelPath" | "signal"> & {
+  readonly times: readonly number[];
+  readonly edge: number;
+}): Promise<readonly OffscreenCanvas[]> {
+  const { project, modelPath, signal, times, edge } = options;
+  const last = Math.max(0, projectSeconds(project) - 1 / project.fps);
+  const size = evenSize(outputSize(project), edge);
+  return paintFrames(await openMotion({ project, format: "mp4", modelPath, signal }, size), times.map((time) => Math.min(last, time)), size);
+}
+
 /** Motion films have no sound yet. */
-export function exportMotion(options: MotionExport): Promise<{ size: number; dimensions: Size }> {
+export function exportMotion(options: MotionExport): Promise<ExportedFilm> {
   const { project, destination, format, targetBytes, signal, onProgress } = options;
   return exportFilm({
     destination,

@@ -44,7 +44,7 @@ export function clipMotion(clip: StudioClip, scene: VideoScene, track: CursorTra
   return { frames, automatic: automaticZoomBlocks(auto) };
 }
 
-function createVideo(path: string): HTMLVideoElement {
+export function createVideo(path: string): HTMLVideoElement {
   const video = document.createElement("video");
   video.playsInline = true;
   video.muted = true;
@@ -71,14 +71,14 @@ export function setMediaTime(media: HTMLMediaElement, time: number, playing: boo
   if (!playing && !media.paused) media.pause();
 }
 
-function release(media: HTMLMediaElement | null): void {
+export function releaseMedia(media: HTMLMediaElement | null): void {
   if (media === null) return;
   if (!media.paused) media.pause();
   media.removeAttribute("src");
   if (media.readyState > 0) media.load();
 }
 
-function awaitMedia(media: HTMLMediaElement, signal: AbortSignal): Promise<void> {
+export function awaitMedia(media: HTMLMediaElement, signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.reject(new DOMException("Export cancelled", "AbortError"));
   if (media.error !== null) return Promise.reject(new Error("A source video is unavailable"));
   if (media.readyState >= 2) return Promise.resolve();
@@ -235,12 +235,12 @@ export class StudioMedia {
     for (const media of [this.video, this.camera]) {
       media?.removeEventListener("loadeddata", this.onReady);
       media?.removeEventListener("seeked", this.onReady);
-      release(media);
+      releaseMedia(media);
     }
     this.video.removeEventListener("error", this.onMissing);
     for (const playback of this.audio.values()) {
       playback.gain?.disconnect();
-      release(playback.element);
+      releaseMedia(playback.element);
     }
     this.audio.clear();
   }

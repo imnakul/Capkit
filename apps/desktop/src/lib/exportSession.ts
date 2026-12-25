@@ -128,8 +128,39 @@ export type FilmPainter = {
   readonly close: () => void;
 };
 
+/** `size` within `edge`, in the even numbers a video encoder needs. */
+export function evenSize(size: Size, edge: number): Size {
+  const scale = Math.min(1, edge / Math.max(size.width, size.height));
+  const even = (value: number): number => Math.max(2, 2 * Math.round(value * scale / 2));
+  return { width: even(size.width), height: even(size.height) };
+}
+
+/** Draws single frames of a film, then closes it. */
+export async function paintFrames(painter: FilmPainter, times: readonly number[], size: Size): Promise<readonly OffscreenCanvas[]> {
+  try {
+    const canvases: OffscreenCanvas[] = [];
+    for (const time of times) {
+      const canvas = new OffscreenCanvas(size.width, size.height);
+      const context = canvas.getContext("2d", { alpha: false });
+      if (context === null) throw new Error("The preview could not be drawn");
+      await painter.frame(context, time);
+      canvases.push(canvas);
+    }
+    return canvases;
+  } finally {
+    painter.close();
+  }
+}
+
+/** Where the file goes: a path the user chose, or a function that begins the export itself and returns its id. */
+export type ExportDestination = string | (() => Promise<string>);
+
+export type ExportedFilm = { readonly path: string; readonly size: number; readonly dimensions: Size };
+
+const exportedFileSchema = z.object({ path: z.string(), size: z.number() });
+
 export type Film = {
-  readonly destination: string;
+  readonly destination: ExportDestination;
   /** Media the export reads, which Rust refuses to write over. */
   readonly sources: readonly string[];
   readonly format: ExportFormat;
@@ -170,9 +201,11 @@ async function writeFrames(id: string, film: Film, plan: EncodePlan): Promise<vo
 }
 
 /** Cancelling or failing removes the temporary file and leaves the destination as it was. */
-export async function exportFilm(film: Film): Promise<{ size: number; dimensions: Size }> {
+export async function exportFilm(film: Film): Promise<ExportedFilm> {
   const { destination, sources, signal, budget, plan } = film;
-  const id = z.string().parse(await invoke("begin_studio_export", { destination, sources }));
+  const id = typeof destination === "string"
+    ? z.string().parse(await invoke("begin_studio_export", { destination, sources }))
+    : await destination();
   const cancel = (): void => { void invoke("cancel_studio_export", { id }).catch(() => undefined); };
   signal.addEventListener("abort", cancel, { once: true });
   try {
@@ -187,8 +220,8 @@ export async function exportFilm(film: Film): Promise<{ size: number; dimensions
       }
     }
     signal.throwIfAborted();
-    const size = z.number().parse(await invoke("finish_studio_export", { id, audio: film.audio }));
-    return { size, dimensions: plan };
+    const { path, size } = exportedFileSchema.parse(await invoke("finish_studio_export", { id, audio: film.audio }));
+    return { path, size, dimensions: plan };
   } finally {
     signal.removeEventListener("abort", cancel);
     await invoke("cancel_studio_export", { id }).catch(() => undefined);

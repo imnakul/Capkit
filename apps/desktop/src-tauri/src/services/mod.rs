@@ -1,3 +1,5 @@
+pub mod ai_control;
+pub mod ai_files;
 pub mod browser_link;
 pub mod capture;
 pub mod media;

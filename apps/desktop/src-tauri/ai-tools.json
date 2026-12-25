@@ -1,0 +1,1331 @@
+[
+  {
+    "name": "capkit_status",
+    "title": "CapKit status",
+    "description": "The screens of this computer, whether something is being recorded, what is open in Studio and Motion, and where exports go. Call this first.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "CapKit status",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "take_screenshot",
+    "title": "Take a screenshot",
+    "description": "Takes a picture of a screen, a part of it, or a window, saves it with the user's screenshots and shows it to you. The user is asked first.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "target": {
+          "default": {
+            "kind": "screen"
+          },
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "screen"
+                },
+                "number": {
+                  "description": "Screen number from capkit_status. The main screen when left out.",
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "area": {
+                  "description": "Part of the screen in physical pixels from its top left corner. The whole screen when left out.",
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "width": {
+                      "type": "number"
+                    },
+                    "height": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y",
+                    "width",
+                    "height"
+                  ]
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "window"
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "All or part of the window's title."
+                }
+              },
+              "required": [
+                "kind",
+                "title"
+              ]
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Take a screenshot",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "start_recording",
+    "title": "Start recording",
+    "description": "Records a screen, a part of it, or a window as a video. The user is asked first, sees the recorder, and can stop it at any time. End it with stop_recording.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "target": {
+          "default": {
+            "kind": "screen"
+          },
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "screen"
+                },
+                "number": {
+                  "description": "Screen number from capkit_status. The main screen when left out.",
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "area": {
+                  "description": "Part of the screen in physical pixels from its top left corner. The whole screen when left out.",
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "width": {
+                      "type": "number"
+                    },
+                    "height": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y",
+                    "width",
+                    "height"
+                  ]
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "window"
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "All or part of the window's title."
+                }
+              },
+              "required": [
+                "kind",
+                "title"
+              ]
+            }
+          ]
+        },
+        "fps": {
+          "description": "The user's usual rate when left out.",
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 24
+            },
+            {
+              "type": "number",
+              "const": 30
+            },
+            {
+              "type": "number",
+              "const": 60
+            }
+          ]
+        },
+        "computerSound": {
+          "description": "The user's usual choice when left out.",
+          "type": "boolean"
+        },
+        "microphone": {
+          "default": false,
+          "description": "Only when the user wants their voice in it.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Start recording",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "pause_recording",
+    "title": "Pause or resume recording",
+    "description": "Pauses or resumes a recording that was started with start_recording.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "paused": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "paused"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Pause or resume recording",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "stop_recording",
+    "title": "Stop recording",
+    "description": "Ends a recording that was started with start_recording, saves it and returns its id for studio_video_open and motion_create.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Stop recording",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "show_in_capkit",
+    "title": "Show in CapKit",
+    "description": "Brings CapKit to the front with the picture, video or film you worked on. Use it when the user wants to see or finish something by hand.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "what": {
+          "type": "string",
+          "enum": [
+            "studio_image",
+            "studio_video",
+            "motion"
+          ]
+        },
+        "id": {
+          "description": "Recording id or motion project id. Not needed for studio_image.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "what"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Show in CapKit",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "describe",
+    "title": "Describe settings",
+    "description": "Every setting of one kind of project with its choices and limits. Read it once before your first edit of that kind.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "type": "string",
+          "enum": [
+            "studio_image",
+            "studio_video",
+            "motion",
+            "motion_shots",
+            "choices"
+          ]
+        }
+      },
+      "required": [
+        "topic"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Describe settings",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "list_media",
+    "title": "List pictures and videos",
+    "description": "The latest screenshots and recordings in CapKit, or the pictures, videos and folders inside any folder on this computer.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "folder": {
+          "description": "Full path of a folder. CapKit's own latest work when left out.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "List pictures and videos",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "view_media",
+    "title": "Look at a picture or video",
+    "description": "Shows a picture, or single frames of a video, from anywhere on this computer. The file is only read.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Full path of a file, or a recording id."
+        },
+        "atSeconds": {
+          "description": "For a video: up to 6 moments. Three spread moments when left out.",
+          "minItems": 1,
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Look at a picture or video",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "list_packs",
+    "title": "List optional devices",
+    "description": "Mockup photos for Studio and 3D devices for Motion that can be downloaded, and which are already on this computer. `use` is the setting that shows one.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "List optional devices",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "download_pack",
+    "title": "Download a device",
+    "description": "Downloads one optional device from list_packs. The user is asked first.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": [
+            "photo-pink",
+            "photo-yellow",
+            "photo-marble",
+            "photo-walnut",
+            "photo-coffee",
+            "photo-cafe",
+            "photo-desk",
+            "model-phone",
+            "model-tablet",
+            "model-laptop",
+            "model-monitor"
+          ]
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Download a device",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "studio_image_read",
+    "title": "Read Studio image",
+    "description": "The picture that is open on Studio's image side and all settings of its design.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Read Studio image",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "studio_image_open",
+    "title": "Open picture in Studio",
+    "description": "Opens a picture from anywhere on this computer on Studio's image side, in the design that is set there. The file itself is never changed.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Full path of a png, jpg, webp, bmp, gif or avif file."
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Open picture in Studio",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "studio_image_edit",
+    "title": "Edit Studio image",
+    "description": "Changes the design of the open picture: crop, turn, colour, backdrop, padding, corners, shadow, device or mockup, and text. Send only the settings to change. The user sees the change at once and can undo it. describe {\"topic\":\"studio_image\"} lists every setting.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The version from your last read or edit of this project."
+        },
+        "design": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {},
+          "description": "Settings to change, nested as in studio_image_read, such as {\"scene\":{\"cornerRadius\":20}}."
+        }
+      },
+      "required": [
+        "version",
+        "design"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Edit Studio image",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "studio_image_preview",
+    "title": "Look at Studio image",
+    "description": "Shows the open picture with its design, as an export draws it.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Look at Studio image",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "studio_image_export",
+    "title": "Export Studio image",
+    "description": "Saves the open picture with its design as a new file in the user's folder and returns its path. Nothing is replaced.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "format": {
+          "default": "png",
+          "type": "string",
+          "enum": [
+            "png",
+            "jpeg"
+          ]
+        },
+        "scale": {
+          "default": 2,
+          "description": "Size of the picture. 2 is sharp on every screen.",
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 1
+            },
+            {
+              "type": "number",
+              "const": 2
+            },
+            {
+              "type": "number",
+              "const": 3
+            }
+          ]
+        },
+        "name": {
+          "description": "File name without its extension. A number is added when it is taken.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Export Studio image",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "studio_video_open",
+    "title": "Open video in Studio",
+    "description": "Opens a recording, or any mp4 on this computer, as a Studio video project and returns it. A video from outside CapKit is copied first and never changed. Use the recording id for videos you opened before.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Recording id from list_media, or full path of an mp4."
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Open video in Studio",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "studio_video_read",
+    "title": "Read Studio video",
+    "description": "All settings, clips and zooms of a Studio video project.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Recording id."
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Read Studio video",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "studio_video_edit",
+    "title": "Edit Studio video",
+    "description": "Changes a Studio video project: cut, order and join clips, zooms, backdrop, device or mockup, pointer, click effects, camera, key labels, sound and fades. Send only what to change. describe {\"topic\":\"studio_video\"} lists every setting.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The version from your last read or edit of this project."
+        },
+        "look": {
+          "description": "Design settings to change, nested as in studio_video_read, such as {\"scene\":{\"cornerRadius\":20}}.",
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        },
+        "clips": {
+          "description": "The whole timeline in order. Clips you leave out are taken off it; settings you leave out of a clip stay.",
+          "minItems": 1,
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "description": "Keep the id of a clip you change. Leave it out for a new clip.",
+                "type": "string"
+              },
+              "recording": {
+                "description": "Recording id or full path of an mp4, for a new clip.",
+                "type": "string"
+              },
+              "start": {
+                "description": "Seconds into the source video.",
+                "type": "number",
+                "minimum": 0
+              },
+              "end": {
+                "type": "number",
+                "minimum": 0
+              },
+              "autoZoom": {
+                "description": "Zooms where the user clicked or typed.",
+                "type": "boolean"
+              },
+              "zooms": {
+                "description": "Zooms of your own, in seconds of the source video.",
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "start": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "Seconds into the source video."
+                    },
+                    "end": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "scale": {
+                      "type": "number",
+                      "minimum": 1,
+                      "maximum": 3
+                    },
+                    "cx": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1,
+                      "description": "Middle of the zoom, as a share of the picture's width."
+                    },
+                    "cy": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "end",
+                    "scale",
+                    "cx",
+                    "cy"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "dissolve": {
+                "description": "Seconds this clip fades over the one before.",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "fadeIn": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "fadeOut": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Edit Studio video",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "studio_video_preview",
+    "title": "Look at Studio video",
+    "description": "Shows single frames of a Studio video project, as an export draws them.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "atSeconds": {
+          "description": "Up to 6 moments on the timeline. Three spread moments when left out.",
+          "minItems": 1,
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Look at Studio video",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "studio_video_export",
+    "title": "Export Studio video",
+    "description": "Writes a Studio video project to a new mp4 or gif in the user's folder and returns its path. Takes roughly as long as the video, sometimes longer. A gif has no sound.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "format": {
+          "default": "mp4",
+          "type": "string",
+          "enum": [
+            "mp4",
+            "gif"
+          ]
+        },
+        "name": {
+          "description": "File name without its extension. A number is added when it is taken.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "maxMegabytes": {
+          "description": "Keeps an mp4 below this size. Best quality when left out.",
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 4000
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Export Studio video",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "motion_list",
+    "title": "List motion projects",
+    "description": "The motion projects on this computer, the latest first.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "List motion projects",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "motion_create",
+    "title": "New motion project",
+    "description": "Makes a short film from screenshots, pictures or videos: a camera moves over them, turns, and moves in on details. Starts from a template and returns the whole project.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "template": {
+          "default": "spotlight",
+          "description": "describe {\"topic\":\"motion\"} explains them. All of it can be changed afterwards.",
+          "type": "string",
+          "enum": [
+            "spotlight",
+            "reveal",
+            "film",
+            "story",
+            "orbit",
+            "trio",
+            "wall",
+            "compare",
+            "deck",
+            "blank"
+          ]
+        },
+        "media": {
+          "description": "Full paths of pictures and mp4 videos, or recording ids. The first one leads.",
+          "minItems": 1,
+          "maxItems": 12,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "fromStudio": {
+          "description": "Instead of media: \"image\" takes the picture and design that are open on Studio's image side; a recording id takes that Studio video with its clips and design.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "New motion project",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "motion_read",
+    "title": "Read motion project",
+    "description": "All settings, shots and media of a motion project.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Id from motion_list."
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Read motion project",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "motion_edit",
+    "title": "Edit motion project",
+    "description": "Changes what applies to the whole film: name, format, backdrop, device, 3D model, size, float, blur, depth and shine. Send only what to change. describe {\"topic\":\"motion\"} lists every setting.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Id from motion_list."
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The version from your last read or edit of this project."
+        },
+        "settings": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {},
+          "description": "Settings to change, nested as in motion_read."
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "settings"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Edit motion project",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "motion_edit_shots",
+    "title": "Edit shots",
+    "description": "Adds, changes, removes and orders the shots of a film, all at once or not at all. A shot has a length, layout, camera angle and move, a focus area to move in on, a title, and the way it joins the one before. describe {\"topic\":\"motion_shots\"} lists every setting.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Id from motion_list."
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The version from your last read or edit of this project."
+        },
+        "operations": {
+          "minItems": 1,
+          "maxItems": 60,
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "const": "add"
+                  },
+                  "after": {
+                    "description": "Id of the shot before it. At the end when left out.",
+                    "type": "string"
+                  },
+                  "shot": {
+                    "default": {},
+                    "description": "Its settings; the usual ones when left out.",
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "op"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "const": "update"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "shot": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {},
+                    "description": "Only the settings to change."
+                  }
+                },
+                "required": [
+                  "op",
+                  "id",
+                  "shot"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "const": "remove"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "op",
+                  "id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "const": "move"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991,
+                    "description": "Its new place. 1 is the first."
+                  }
+                },
+                "required": [
+                  "op",
+                  "id",
+                  "to"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "operations"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Edit shots",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "motion_edit_media",
+    "title": "Edit media of a film",
+    "description": "Adds pictures and videos to a film, replaces one everywhere it is shown, or takes one out. Files are only read. Shots show added media once you set their media.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Id from motion_list."
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The version from your last read or edit of this project."
+        },
+        "operation": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "op": {
+                  "type": "string",
+                  "const": "add"
+                },
+                "files": {
+                  "minItems": 1,
+                  "maxItems": 12,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "Full paths, or recording ids."
+                }
+              },
+              "required": [
+                "op",
+                "files"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "op": {
+                  "type": "string",
+                  "const": "replace"
+                },
+                "media": {
+                  "type": "string",
+                  "description": "Id of the item in this project."
+                },
+                "file": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Full path, or recording id."
+                }
+              },
+              "required": [
+                "op",
+                "media",
+                "file"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "op": {
+                  "type": "string",
+                  "const": "remove"
+                },
+                "media": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "op",
+                "media"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "operation"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Edit media of a film",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "motion_preview",
+    "title": "Look at motion project",
+    "description": "Shows single frames of a film, as an export draws them. Send two close moments to judge a movement.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Id from motion_list."
+        },
+        "atSeconds": {
+          "description": "Up to 6 moments. The middle of the shots when left out.",
+          "minItems": 1,
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Look at motion project",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "motion_export",
+    "title": "Export motion project",
+    "description": "Writes a film to a new mp4 or gif in the user's folder and returns its path. A gif is smaller in size and has fewer frames. Films have no sound.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Id from motion_list."
+        },
+        "format": {
+          "default": "mp4",
+          "type": "string",
+          "enum": [
+            "mp4",
+            "gif"
+          ]
+        },
+        "name": {
+          "description": "File name without its extension. A number is added when it is taken.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "maxMegabytes": {
+          "description": "Keeps an mp4 below this size. Best quality when left out.",
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 4000
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Export motion project",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  }
+]

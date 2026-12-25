@@ -1,25 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   formatDuration, type RecordingArtifacts,
 } from "../../domain/recording";
 import { fitRatioBox, frameForLook, mergeMediaItems, shownMockup, stageAspectRatio, type Look, type MediaItem, type Size } from "../../domain/showcase";
 import {
-  appendClip, clipDuration, defaultTransitionSeconds, moveClip, newStudioProject, patchClip,
-  positionClips, readStudioProject, relinkClip, removeClip, saveStudioProject, splitClip, visibleZooms,
+  appendClip, clipDuration, defaultTransitionSeconds, moveClip, patchClip,
+  positionClips, relinkClip, removeClip, saveStudioProject, splitClip, visibleZooms,
   type StudioClip, type StudioProject, type ZoomBlock,
 } from "../../domain/studioProject";
 import {
-  cameraRect, defaultVideoScene, storedVideoScenesSchema, videoSceneStorageKey,
+  cameraRect,
   type AudioMix, type CameraLayout, type CursorStyle, type VideoScene, type ZoomSettings,
 } from "../../domain/videoScene";
 import { loadBackgroundLibrary, pickBackgroundImage, rememberBackgroundImage } from "../../lib/backgroundLibrary";
 import { SIZE_TARGETS, exportSummary, targetBytesFor, type SizeTarget } from "../../lib/exportSize";
+import { projectsChangedEvent, registerLive } from "../../lib/liveEditors";
 import { useMockupFile } from "../../lib/mockupLibrary";
 import { studioVideoSeed, type ReadDesign } from "../../lib/motionMedia";
 import { spaceTogglesPlayback } from "../../lib/playbackKeys";
 import { addToRecordingLibrary, readRecordingLibrary } from "../../lib/recordingLibrary";
 import { pickStudioVideo } from "../../lib/recordingTauri";
-import { exportStudio } from "../../lib/studioExport";
+import { loadStudioDraft } from "../../lib/studioDraft";
+import { chooseStudioDestination, exportStudio } from "../../lib/studioExport";
 import { clipMotion, StudioMediaPool } from "../../lib/studioMedia";
 import { describeInvokeError } from "../../lib/tauri";
 import { boxOnStage, pointInWindow, videoView, visibleArea } from "../../lib/videoCompositor";
@@ -46,20 +49,6 @@ const panelTabs: readonly { id: PanelTab; label: string; ariaLabel: string; icon
   { id: "audio", label: "Audio", ariaLabel: "Show Audio controls", icon: <Speaker aria-hidden="true" size={14} /> },
 ];
 
-function loadDraft(source: RecordingArtifacts): StudioProject {
-  const stored = readStudioProject(window.localStorage, source.id);
-  if (stored !== null) return stored;
-  let scene = defaultVideoScene(source.durationSeconds);
-  try {
-    const raw = window.localStorage.getItem(videoSceneStorageKey);
-    const legacy = raw === null ? null : storedVideoScenesSchema.safeParse(JSON.parse(raw) as unknown);
-    if (legacy?.success === true) scene = legacy.data[source.id] ?? scene;
-  } catch {
-    // A corrupt legacy preference must not prevent opening the original clip.
-  }
-  return newStudioProject(source, scene);
-}
-
 type StudioViewProps = {
   initialRecording?: RecordingArtifacts | null;
   onExportingChange?: (exporting: boolean) => void;
@@ -72,7 +61,7 @@ export function StudioView({ initialRecording = null, onExportingChange, onDesig
   const [library, setLibrary] = useState<readonly RecordingArtifacts[]>(readRecordingLibrary);
   const [draft, setDraft] = useState<{ id: string; project: StudioProject } | null>(() => {
     const source = initialRecording ?? library.at(0);
-    return source === undefined ? null : { id: source.id, project: loadDraft(source) };
+    return source === undefined ? null : { id: source.id, project: loadStudioDraft(source) };
   });
   const [clipId, setClipId] = useState<string | null>(null);
   const [zoomId, setZoomId] = useState<string | null>(null);
@@ -155,6 +144,33 @@ export function StudioView({ initialRecording = null, onExportingChange, onDesig
     onDesignChange?.(draft === null ? null : (): ReturnType<ReadDesign> => studioVideoSeed(draft.id, draft.project));
   }, [draft, onDesignChange]);
   useEffect(() => (): void => onDesignChange?.(null), [onDesignChange]);
+
+  // AI control edits the open project through these.
+  const live = useRef({ project, exporting });
+  live.current = { project, exporting };
+  const openId = draft?.id ?? null;
+  useEffect(() => {
+    const opened = live.current.project;
+    if (openId === null || opened === null) return;
+    return registerLive("video", {
+      id: openId,
+      read: () => live.current.project ?? opened,
+      apply: (next) => {
+        flushSync(() => {
+          setDraft({ id: openId, project: next });
+          setFailedBackground(null);
+        });
+        pool.resetBackground();
+      },
+      busy: () => live.current.exporting ? "The user is exporting this video. Try again when that has finished." : null,
+    });
+  }, [openId, pool]);
+
+  useEffect(() => {
+    const refresh = (): void => setLibrary(readRecordingLibrary());
+    window.addEventListener(projectsChangedEvent, refresh);
+    return (): void => window.removeEventListener(projectsChangedEvent, refresh);
+  }, []);
 
   const hasProject = project !== null;
   useEffect(() => {
@@ -402,7 +418,7 @@ export function StudioView({ initialRecording = null, onExportingChange, onDesig
       if (source === null) return;
       setLibrary(addToRecordingLibrary(source));
       if (draftId === null) {
-        setDraft((current) => current ?? { id: source.id, project: loadDraft(source) });
+        setDraft((current) => current ?? { id: source.id, project: loadStudioDraft(source) });
         seek(0);
         return;
       }
@@ -504,8 +520,10 @@ export function StudioView({ initialRecording = null, onExportingChange, onDesig
     pool.close();
     try {
       const targetBytes = format === "mp4" ? targetBytesFor(sizeTarget) : null;
-      const result = await exportStudio({ project, format, targetBytes, signal: controller.signal, onProgress: setProgress });
-      if (result !== null) setStatus(exportSummary(result.dimensions, result.size, targetBytes));
+      const destination = await chooseStudioDestination(format);
+      if (destination === null) return;
+      const result = await exportStudio({ project, destination, format, targetBytes, signal: controller.signal, onProgress: setProgress });
+      setStatus(exportSummary(result.dimensions, result.size, targetBytes));
     } catch (error: unknown) {
       setStatus(controller.signal.aborted ? "Export cancelled" : describeInvokeError(error, "That export could not be produced"));
     } finally {

@@ -25,6 +25,10 @@ type StudioPageProps = {
   onDefaultStyleApplied: () => void;
   onModeChange: (mode: StudioMode) => void;
   onOpenRecordings: () => void;
+  /** False while another tab is open and this page only works out of sight. */
+  shown?: boolean;
+  /** Keeps the image side loaded for AI control, on screen or not. */
+  imageNeeded?: boolean;
 };
 
 /**
@@ -35,14 +39,15 @@ type StudioPageProps = {
  * is closed instead, which also lets go of its decoders and graphics memory.
  */
 export function StudioPage({
-  mode, recording, capture, applyDefaultStyle, onAnimate, onDefaultStyleApplied, onModeChange, onOpenRecordings,
+  mode, recording, capture, applyDefaultStyle, onAnimate, onDefaultStyleApplied, onModeChange, onOpenRecordings, shown = true, imageNeeded = false,
 }: StudioPageProps): React.JSX.Element {
   const [exportingSide, setExportingSide] = useState<StudioMode | null>(null);
   // A capture can arrive in the middle of an export. That export needs its side
   // on screen, so the switch waits until it has finished.
   const visible = exportingSide ?? mode;
   const [imageOpened, setImageOpened] = useState(visible === "image");
-  if (visible === "image" && !imageOpened) setImageOpened(true);
+  if ((visible === "image" || imageNeeded) && !imageOpened) setImageOpened(true);
+  const imageShown = visible === "image";
 
   const [animating, setAnimating] = useState(false);
   const imageDesign = useRef<ReadDesign | null>(null);
@@ -64,7 +69,7 @@ export function StudioPage({
   const trackVideoExport = useCallback((exporting: boolean): void => setExportingSide(exporting ? "video" : null), []);
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="relative flex h-full flex-col">
       <div className="flex h-11 shrink-0 items-end gap-3 px-2.5 xl:px-3">
         <Segmented disabled={exportingSide !== null} label="What to edit" options={modes} value={visible} onChange={onModeChange} />
         <Button
@@ -85,9 +90,15 @@ export function StudioPage({
       </div>
 
       {imageOpened ? (
-        <div className="transition-movement min-h-0 flex-1 duration-settle starting:opacity-0" hidden={visible !== "image"}>
+        <div
+          aria-hidden={imageShown ? undefined : true}
+          // Out of sight it keeps its size, because AI control draws what is laid out here.
+          className={!imageShown && imageNeeded ? "pointer-events-none absolute inset-x-0 bottom-0 top-11 opacity-0" : "transition-movement min-h-0 flex-1 duration-settle starting:opacity-0"}
+          hidden={!imageShown && !imageNeeded}
+          inert={!imageShown}
+        >
           <ShowcaseView
-            active={visible === "image"}
+            active={shown && imageShown}
             applyDefaultStyle={applyDefaultStyle}
             initialCapture={capture}
             onDefaultStyleApplied={onDefaultStyleApplied}
@@ -96,7 +107,7 @@ export function StudioPage({
           />
         </div>
       ) : null}
-      {visible === "video" ? (
+      {shown && visible === "video" ? (
         <div className="transition-movement min-h-0 flex-1 duration-settle starting:opacity-0">
           <StudioView initialRecording={recording} key={recording?.id ?? "latest"} onDesignChange={shareVideo} onExportingChange={trackVideoExport} />
         </div>
