@@ -2,9 +2,12 @@ import { describe, expect, it, vi, type Mock } from "vitest";
 import { animatedBackground } from "../domain/animatedBackgrounds";
 import { originalClickSettings, withClickEffect } from "../domain/clickEffects";
 import { chooseDevice } from "../domain/devices";
+import { newMockup } from "../domain/mockups";
+import type { MockupSettings } from "../domain/mockupSettings";
 import { defaultVideoScene, type VideoScene, type VideoSources } from "../domain/videoScene";
+import type { SheetCorners } from "../domain/studioCamera";
 import type { EffectLayer, FrameEffects } from "./studioGl";
-import { paintFrame, videoView, visibleArea } from "./videoCompositor";
+import { boxOnStage, paintFrame, pointInWindow, videoView, visibleArea } from "./videoCompositor";
 
 /**
  * A Canvas2D stand-in that records every call.
@@ -38,6 +41,7 @@ function fakeContext(): CanvasRenderingContext2D {
     fillText: vi.fn((text: string) => calls.push(`fillText:${text}`)),
     measureText: vi.fn((text: string) => ({ width: text.length * 8 })),
     translate: vi.fn(),
+    transform: vi.fn(() => calls.push("transform")),
     scale: vi.fn(),
     rotate: vi.fn(),
     createLinearGradient: vi.fn(() => gradient),
@@ -376,5 +380,137 @@ describe("paintFrame with effects", () => {
     const glass = fakeContext();
     paintFrame(glass, { ...flat, magnifier: { ...flat.magnifier, show: true } }, { ...sources, clicks: [], lens: { x: 960, y: 540 } }, stage, [], 0);
     expect(count(glass, "drawImage")).toBe(2);
+  });
+});
+
+describe("a mockup of the user's own", () => {
+  const media = { name: "media" } as unknown as CanvasImageSource; // Only compared, never drawn.
+  const image = { name: "mockup" } as unknown as CanvasImageSource; // Only compared, never drawn.
+  const sources: VideoSources = { media, mediaSize, background: null, mockup: image, camera: null, cursor: null, clicks: [], keystrokes: [] };
+  const straight: MockupSettings["corners"] = [{ x: 0.25, y: 0.25 }, { x: 0.75, y: 0.25 }, { x: 0.75, y: 0.75 }, { x: 0.25, y: 0.75 }];
+  const angled: MockupSettings["corners"] = [{ x: 0.2, y: 0.2 }, { x: 0.7, y: 0.3 }, { x: 0.7, y: 0.7 }, { x: 0.2, y: 0.85 }];
+
+  function mockupScene(patch: Partial<MockupSettings>, shadow = 0): VideoScene {
+    const base = defaultVideoScene(5);
+    const mockup = { ...newMockup({ path: "D:/desk.png", name: "desk.png", width: 1600, height: 900 }, null), ...patch };
+    return { ...base, frame: { ...base.frame, frameEnabled: true, shadow, mockup } };
+  }
+
+  type Effects = FrameEffects & { readonly layers: string[]; readonly sheets: SheetCorners[]; readonly screen: CanvasRenderingContext2D };
+  function effects(works = true): Effects {
+    const layers: string[] = [];
+    const sheets: SheetCorners[] = [];
+    const screen = fakeContext();
+    return {
+      layers, sheets, screen,
+      layer: (name, size): EffectLayer => {
+        layers.push(name);
+        return {
+          canvas: { width: Math.ceil(size.width), height: Math.ceil(size.height) } as OffscreenCanvas,
+          context: (name === "screen" ? screen : fakeContext()) as unknown as OffscreenCanvasRenderingContext2D,
+        };
+      },
+      background: () => false,
+      waves: () => false,
+      sheet: (_target, _source, corners): boolean => { sheets.push(corners); return works; },
+    };
+  }
+
+  const drawn = (context: CanvasRenderingContext2D): readonly unknown[] => vi.mocked(context).drawImage.mock.calls.map((call: unknown[]) => call[0]);
+  const balanced = (context: CanvasRenderingContext2D): void => {
+    const { calls } = context as unknown as { calls: string[] }; // fakeContext records its calls.
+    expect(calls.filter((call) => call === "save")).toHaveLength(calls.filter((call) => call === "restore").length);
+  };
+
+  it("fits the whole mockup on the stage and fills its screen", () => {
+    const view = videoView(mockupScene({ corners: straight }), mediaSize, stage);
+    const outer = view.mockup?.outer;
+    if (outer === undefined) throw new Error("The mockup must be placed");
+    expect(outer.x).toBeGreaterThanOrEqual(0);
+    expect(outer.y + outer.height).toBeLessThanOrEqual(stage.height + 1);
+    expect(view.x).toBeCloseTo(outer.x + outer.width * 0.25, 5);
+    expect(view.width).toBeCloseTo(outer.width / 2, 5);
+    expect(view.media.width).toBeGreaterThanOrEqual(view.width - 0.001);
+    expect(view.media.height).toBeGreaterThanOrEqual(view.height - 0.001);
+  });
+
+  it("maps between the stage and the angled screen in both directions", () => {
+    const view = videoView(mockupScene({ corners: angled }), mediaSize, stage);
+    const corners = boxOnStage(view, view);
+    corners.forEach((corner, index) => {
+      expect(corner.x).toBeCloseTo(view.mockup?.quad[index]?.x ?? 0, 5);
+      expect(corner.y).toBeCloseTo(view.mockup?.quad[index]?.y ?? 0, 5);
+    });
+    const back = pointInWindow(view, corners[2] ?? { x: 0, y: 0 });
+    expect(back?.x).toBeCloseTo(view.x + view.width, 4);
+    expect(back?.y).toBeCloseTo(view.y + view.height, 4);
+    // Far to the right the sides of the screen have met and there is no picture to point at.
+    expect(pointInWindow(view, { x: 5000, y: 180 })).toBeNull();
+  });
+
+  it("puts the picture above or below the mockup", () => {
+    const over = fakeContext();
+    paintFrame(over, mockupScene({ corners: straight, layer: "over" }), sources, stage, [], 0);
+    expect(drawn(over)).toEqual([image, media]);
+    const under = fakeContext();
+    paintFrame(under, mockupScene({ corners: straight, layer: "under" }), sources, stage, [], 0);
+    expect(drawn(under)).toEqual([media, image]);
+    balanced(under);
+  });
+
+  it("draws a straight screen directly and an angled one through the graphics card", () => {
+    const flat = effects();
+    paintFrame(fakeContext(), mockupScene({ corners: straight }), sources, stage, [], 0, flat);
+    expect(flat.sheets).toHaveLength(0);
+
+    const scene = mockupScene({ corners: angled });
+    const fx = effects();
+    const context = fakeContext();
+    paintFrame(context, scene, sources, stage, [], 0, fx);
+    expect(fx.layers).toContain("screen");
+    expect(drawn(fx.screen)).toEqual([media]);
+    expect(drawn(context)).toEqual([image]);
+    const quad = videoView(scene, mediaSize, stage).mockup?.quad;
+    fx.sheets[0]?.forEach((corner, index) => {
+      expect(Math.hypot(corner.x - (quad?.[index]?.x ?? 0), corner.y - (quad?.[index]?.y ?? 0))).toBeLessThan(6);
+      expect(corner.w).toBeGreaterThan(0);
+    });
+    balanced(context);
+  });
+
+  it("bends the picture in small pieces when the graphics card fails, and still shows it without one", () => {
+    const context = fakeContext();
+    paintFrame(context, mockupScene({ corners: angled }), sources, stage, [], 0, effects(false));
+    expect(drawn(context).length).toBeGreaterThan(100);
+    balanced(context);
+    const plain = fakeContext();
+    paintFrame(plain, mockupScene({ corners: angled }), sources, stage, [], 0, null);
+    expect(drawn(plain)).toEqual([image, media]);
+    // The far side is shorter, so the flat version has the average of both.
+    const view = videoView(mockupScene({ corners: angled }), mediaSize, stage);
+    const quad = view.mockup?.quad;
+    if (quad === undefined) throw new Error("The mockup must be placed");
+    const [acrossX, , , downY] = vi.mocked(plain).transform.mock.calls[0] as unknown as readonly [number, number, number, number]; // The mock keeps the plain arguments.
+    expect(acrossX * view.width).toBeCloseTo((quad[1].x - quad[0].x + quad[2].x - quad[3].x) / 2, 5);
+    expect(downY * view.height).toBeCloseTo((quad[3].y - quad[0].y + quad[2].y - quad[1].y) / 2, 5);
+  });
+
+  it("casts the shadow of the mockup itself, also when it is tilted", () => {
+    const context = fakeContext();
+    paintFrame(context, mockupScene({ corners: straight }, 60), sources, stage, [], 0);
+    // Once off the stage for the shadow, once in place.
+    expect(drawn(context)).toEqual([image, image, media]);
+    const fx = effects();
+    const tilted = fakeContext();
+    paintFrame(tilted, { ...mockupScene({ corners: angled }, 60), tilt: { preset: "left", strength: 100, flattenOnZoom: true } }, sources, stage, [], 0, fx);
+    expect(fx.sheets).toHaveLength(2);
+    expect(drawn(tilted)).toEqual([]);
+    balanced(tilted);
+  });
+
+  it("still plays while the mockup is loading", () => {
+    const context = fakeContext();
+    paintFrame(context, mockupScene({ corners: straight }, 60), { ...sources, mockup: null }, stage, [], 0);
+    expect(drawn(context)).toEqual([media]);
   });
 });

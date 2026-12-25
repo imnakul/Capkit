@@ -183,6 +183,9 @@ async function writeFrames(id: string, options: ExportOptions, plan: EncodePlan)
     await pool.loadBackground(project.scene).catch((cause: unknown) => {
       throw new Error("The background image could not be loaded. Choose it again or pick another backdrop.", { cause });
     });
+    await pool.loadMockup(project.scene).catch((cause: unknown) => {
+      throw new Error("The mockup image could not be loaded. Choose it again or use the design without it.", { cause });
+    });
     for (let index = 0; index < count; index += 1) {
       signal.throwIfAborted();
       const time = index / plan.fps;

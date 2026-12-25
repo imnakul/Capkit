@@ -99,7 +99,7 @@ The selected area becomes the editor. Tools appear right beside it.
 
 ### Studio
 
-- Turn a plain screenshot into something worth posting: backgrounds, gradients and wallpapers; padding, rounded corners and shadows; realistic phones, tablets, laptops, monitors and browser windows; tilt and perspective; titles and notes.
+- Turn a plain screenshot into something worth posting: backgrounds, gradients and wallpapers; padding, rounded corners and shadows; realistic phones, tablets, laptops, monitors and browser windows, or your own mockup picture; tilt and perspective; titles and notes.
 - Save your favourite looks as presets.
 
 ### Developer tools (Provisional, off by default)

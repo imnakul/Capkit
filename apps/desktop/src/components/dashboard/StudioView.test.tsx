@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CursorTrack } from "../../domain/cursorTrack";
 import type { RecordingArtifacts } from "../../domain/recording";
 import type { MediaItem } from "../../domain/showcase";
-import { readStudioProject } from "../../domain/studioProject";
+import { newMockup } from "../../domain/mockups";
+import { newStudioProject, readStudioProject, saveStudioProject } from "../../domain/studioProject";
+import { defaultVideoScene } from "../../domain/videoScene";
 import { spaceTogglesPlayback, StudioView } from "./StudioView";
 
 const dunes: MediaItem = { path: "D:/Wallpapers/dunes.jpg", fileName: "dunes.jpg", sizeBytes: 2048, modifiedAt: "2026-12-01T00:00:00.000Z", url: "asset://dunes.jpg" };
@@ -58,6 +60,8 @@ vi.mock("../../lib/recordingTauri", () => ({
 }));
 
 vi.mock("../../lib/tauri", () => ({
+  // No file can be opened, as after it was deleted.
+  importMediaFiles: (): Promise<readonly MediaItem[]> => Promise.resolve([]),
   describeInvokeError: (_error: unknown, fallback: string): string => fallback,
 }));
 
@@ -278,6 +282,16 @@ describe("StudioView", () => {
     expect(thumbnail).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(thumbnail);
     expect(thumbnail).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("says when the mockup image is gone, and keeps it in the project", async () => {
+    const scene = defaultVideoScene(10);
+    const mockup = newMockup({ path: "D:/desk.png", name: "desk.png", width: 1600, height: 900 }, null);
+    saveStudioProject(window.localStorage, "rec-1", newStudioProject(recording, { ...scene, frame: { ...scene.frame, frameEnabled: true, mockup } }));
+    render(<StudioView />);
+    expect(await screen.findByText("Mockup image unavailable. Choose it again.")).toBeVisible();
+    expect(screen.getByRole("img", { name: "Composed preview" })).toBeInTheDocument();
+    expect(readStudioProject(window.localStorage, "rec-1")?.scene.frame.mockup).toEqual(mockup);
   });
 
   it("offers both export formats", async () => {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   formatDuration, recordingLibrarySchema, recordingLibraryStorageKey, type RecordingArtifacts,
 } from "../../domain/recording";
-import { fitRatioBox, frameForLook, mergeMediaItems, stageAspectRatio, type Look, type MediaItem, type Size } from "../../domain/showcase";
+import { fitRatioBox, frameForLook, mergeMediaItems, shownMockup, stageAspectRatio, type Look, type MediaItem, type Size } from "../../domain/showcase";
 import {
   appendClip, clipDuration, defaultTransitionSeconds, moveClip, newStudioProject, patchClip,
   positionClips, readStudioProject, relinkClip, removeClip, saveStudioProject, splitClip, visibleZooms,
@@ -14,11 +14,12 @@ import {
 } from "../../domain/videoScene";
 import { loadBackgroundLibrary, pickBackgroundImage, rememberBackgroundImage } from "../../lib/backgroundLibrary";
 import { SIZE_TARGETS, exportSummary, targetBytesFor, type SizeTarget } from "../../lib/exportSize";
+import { useMockupFile } from "../../lib/mockupLibrary";
 import { pickStudioVideo } from "../../lib/recordingTauri";
 import { exportStudio } from "../../lib/studioExport";
 import { clipMotion, StudioMediaPool } from "../../lib/studioMedia";
 import { describeInvokeError } from "../../lib/tauri";
-import { videoView, visibleArea } from "../../lib/videoCompositor";
+import { boxOnStage, pointInWindow, videoView, visibleArea } from "../../lib/videoCompositor";
 import { canEncodeVideo } from "../../lib/videoExport";
 import { type KeystrokeSettings } from "../../domain/keystrokes";
 import { clampFocus } from "../../domain/zoomKeyframes";
@@ -147,13 +148,20 @@ export function StudioView({ initialRecording = null, onExportingChange }: Studi
     return { width: Math.max(2, Math.round(box.width)), height: Math.max(2, Math.round(box.height)) };
   }, [areaSize, ratio]);
 
+  const mockupFile = useMockupFile(scene === null ? null : shownMockup(scene.frame)?.path ?? null);
+  const mockupMissing = mockupFile?.status === "missing";
   // The focus box is drawn over a flat picture, so the tilt waits while a zoom is placed.
-  const previewProject = useMemo(
-    () => project === null || playing || activeZoom === undefined || project.scene.tilt.preset === "none"
-      ? project
-      : { ...project, scene: { ...project.scene, tilt: { ...project.scene.tilt, preset: "none" as const } } },
-    [activeZoom, playing, project],
-  );
+  const flat = !playing && activeZoom !== undefined;
+  const previewProject = useMemo(() => {
+    if (project === null) return null;
+    let shown = project;
+    if (flat && shown.scene.tilt.preset !== "none") {
+      shown = { ...shown, scene: { ...shown.scene, tilt: { ...shown.scene.tilt, preset: "none" } } };
+    }
+    // A mockup file that is gone leaves the plain recording; the project still remembers it.
+    if (mockupMissing) shown = { ...shown, scene: { ...shown.scene, frame: { ...shown.scene.frame, mockup: null } } };
+    return shown;
+  }, [flat, mockupMissing, project]);
 
   useEffect(() => {
     void canEncodeVideo().then(setEncodeReady);
@@ -468,15 +476,10 @@ export function StudioView({ initialRecording = null, onExportingChange }: Studi
     setZoomId(null);
   }
 
-  const view = scene === null ? null : videoView(scene, mediaSize, stageBox);
+  const view = previewProject === null ? null : videoView(previewProject.scene, mediaSize, stageBox);
   const focus = activeZoom === undefined ? null : clampFocus(activeZoom.cx, activeZoom.cy, activeZoom.scale);
   const focusArea = view === null || focus === null || activeZoom === undefined ? null : visibleArea(view, { ...focus, scale: activeZoom.scale });
-  const focusBox = focusArea === null ? null : {
-    left: `${String(focusArea.x / stageBox.width * 100)}%`,
-    top: `${String(focusArea.y / stageBox.height * 100)}%`,
-    width: `${String(focusArea.width / stageBox.width * 100)}%`,
-    height: `${String(focusArea.height / stageBox.height * 100)}%`,
-  };
+  const focusShape = view === null || focusArea === null ? null : boxOnStage(view, focusArea);
 
   function handlePreviewDown(event: React.PointerEvent<HTMLCanvasElement>): void {
     if (event.button !== 0 || scene === null || exporting) return;
@@ -501,7 +504,9 @@ export function StudioView({ initialRecording = null, onExportingChange }: Studi
     const x = (event.clientX - rect.left) / Math.max(1, rect.width) * stageBox.width;
     const y = (event.clientY - rect.top) / Math.max(1, rect.height) * stageBox.height;
     if (drag === "zoom" && view !== null && activeZoom !== undefined) {
-      updateZoom(activeZoom, clampFocus((x - view.media.x) / view.media.width, (y - view.media.y) / view.media.height, activeZoom.scale));
+      const at = pointInWindow(view, { x, y });
+      if (at === null) return;
+      updateZoom(activeZoom, clampFocus((at.x - view.media.x) / view.media.width, (at.y - view.media.y) / view.media.height, activeZoom.scale));
     } else if (drag !== "zoom") {
       patch({ camera: { ...scene.camera, position: { x: (x - drag.dx) / stageBox.width, y: (y - drag.dy) / stageBox.height } } });
     }
@@ -569,6 +574,7 @@ export function StudioView({ initialRecording = null, onExportingChange }: Studi
 
             {missingIds.length > 0 ? <span className="text-label text-warning" role="status">Relink or remove the missing clip.</span> : null}
             {backgroundBroken ? <span className="text-label text-warning" role="status">Background image unavailable. Choose it again.</span> : null}
+            {mockupMissing ? <span className="text-label text-warning" role="status">Mockup image unavailable. Choose it again.</span> : null}
             {encodeReady === false ? (
               <span className="text-label text-warning">Video export unavailable in this build</span>
             ) : null}
@@ -611,8 +617,10 @@ export function StudioView({ initialRecording = null, onExportingChange }: Studi
                 onPointerUp={() => { previewDrag.current = null; }}
                 onPointerCancel={() => { previewDrag.current = null; }}
               />
-              {focusBox === null ? null : (
-                <div aria-hidden="true" className="pointer-events-none absolute border-2 border-accent bg-accent/10" style={focusBox} />
+              {focusShape === null ? null : (
+                <svg aria-hidden="true" className="pointer-events-none absolute inset-0 size-full overflow-visible" preserveAspectRatio="none" viewBox={`0 0 ${String(stageBox.width)} ${String(stageBox.height)}`}>
+                  <polygon className="fill-accent/10 stroke-accent" points={focusShape.map((point) => `${String(point.x)},${String(point.y)}`).join(" ")} strokeWidth={2} vectorEffect="non-scaling-stroke" />
+                </svg>
               )}
             </div>
           </div>
