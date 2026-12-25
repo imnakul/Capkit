@@ -61,6 +61,13 @@ export function openMockup(path: string): Promise<string> {
   return request;
 }
 
+/** Looks at a file again after CapKit downloaded or removed it. */
+export function recheckMockup(path: string): void {
+  if (!opening.delete(path)) return;
+  // A failure is shown through the status.
+  openMockup(path).catch(() => undefined);
+}
+
 /** For a file that opened but turned out not to be a readable image. */
 export function reportMissingMockup(path: string): void {
   if (files.get(path) === missing) return;

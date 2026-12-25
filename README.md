@@ -110,7 +110,7 @@ The selected area becomes the editor. Tools appear right beside it.
 
 ### Private by design
 
-- Everything stays on your device. No account, sign-in, telemetry or network access is needed to capture, edit, record or export.
+- Everything stays on your device. No account, sign-in, telemetry or network access is needed to capture, edit, record or export. Studio's photo mockups are optional downloads, fetched only when you choose one.
 - CapKit idles in the tray and loads its capture, editing and recording tools only when you use them.
 
 ## Install

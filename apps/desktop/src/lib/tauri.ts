@@ -452,6 +452,39 @@ export async function listFolderImages(directory: string): Promise<MediaFolder> 
   return { path: parsed.path, name: parsed.name, images: toMediaItems(parsed.images, convertFileSrc) };
 }
 
+const packItemSchema = z.object({ id: z.string(), path: z.string().nullable() });
+const packProgressSchema = z.object({ id: z.string(), percent: z.number().min(0).max(100) });
+
+export type PackItem = z.infer<typeof packItemSchema>;
+export type PackProgress = z.infer<typeof packProgressSchema>;
+
+/** Studio's optional downloads, and which of them are on this computer. */
+export async function listStudioPacks(): Promise<readonly PackItem[]> {
+  if (!isTauri()) return [];
+  return z.array(packItemSchema).parse(await invoke("studio_packs"));
+}
+
+/** Downloads one file from the list built into CapKit. */
+export async function downloadStudioPack(id: string): Promise<PackItem> {
+  return packItemSchema.parse(await invoke("download_studio_pack", { id }));
+}
+
+export async function cancelStudioPack(id: string): Promise<void> {
+  await invoke("cancel_studio_pack", { id });
+}
+
+export async function removeStudioPack(id: string): Promise<PackItem> {
+  return packItemSchema.parse(await invoke("remove_studio_pack", { id }));
+}
+
+export async function listenForPackProgress(handler: (progress: PackProgress) => void): Promise<UnlistenFn> {
+  if (!isTauri()) return () => undefined;
+  return listen<unknown>("capkit://pack-progress", (event) => {
+    const parsed = packProgressSchema.safeParse(event.payload);
+    if (parsed.success) handler(parsed.data);
+  });
+}
+
 export function describeInvokeError(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message.trim() !== "") return error.message;
   if (typeof error === "string" && error.trim() !== "") return error;

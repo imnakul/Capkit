@@ -12,6 +12,7 @@ export function newMockup(file: MockupFile, screen: FoundScreen | null): MockupS
   const [a, b, c, d] = screen?.corners ?? middle;
   return {
     ...file,
+    pack: null,
     corners: [a, b, c, d],
     layer: screen === null ? "over" : "under",
     radius: screen?.radius ?? 0,
@@ -26,7 +27,7 @@ export function replaceMockup(old: MockupSettings, next: MockupSettings): Mockup
   const before = old.width / old.height;
   return Math.abs(next.width / next.height - before) > before * 0.01
     ? next
-    : { ...old, path: next.path, name: next.name, width: next.width, height: next.height };
+    : { ...old, path: next.path, pack: next.pack, name: next.name, width: next.width, height: next.height };
 }
 
 export type MockupLayout = {
