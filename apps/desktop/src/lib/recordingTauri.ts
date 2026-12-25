@@ -254,6 +254,10 @@ export function recordingSrc(path: string): string {
 
 export async function pickStudioVideo(): Promise<RecordingArtifacts | null> {
   const path = await open({ multiple: false, directory: false, filters: [{ name: "MP4 video", extensions: ["mp4"] }] });
-  if (path === null) return null;
+  return path === null ? null : importStudioVideo(path);
+}
+
+/** Copies an MP4 from anywhere on this computer into the recordings. */
+export async function importStudioVideo(path: string): Promise<RecordingArtifacts> {
   return recordingArtifactsSchema.parse(await invoke("import_studio_video", { path }));
 }

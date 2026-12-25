@@ -57,10 +57,12 @@ export type StagePanelProps = {
   /** True while the system picker is open or the chosen file is being registered. */
   pickingImage: boolean;
   onChooseImage: () => void;
+  /** In Motion the camera decides the angle and the room around the picture. */
+  cameraStage?: boolean;
 };
 
 /** Background, padding, and effects — the Showcase treatment applied to video. */
-export function StagePanel({ scene, mediaSize, onPatch, onApplyLook, images, pickingImage, onChooseImage }: StagePanelProps): React.JSX.Element {
+export function StagePanel({ scene, mediaSize, onPatch, onApplyLook, images, pickingImage, onChooseImage, cameraStage = false }: StagePanelProps): React.JSX.Element {
   const selection = scene.scene.background;
   const activePreset: BackgroundPresetId | null = selection.kind === "preset" ? selection.id : null;
   const activeImage = selection.kind === "image" ? selection.path : null;
@@ -75,11 +77,13 @@ export function StagePanel({ scene, mediaSize, onPatch, onApplyLook, images, pic
         <DeviceControls frame={scene.frame} mediaSize={mediaSize} onPatchFrame={(patch) => onPatch({ frame: { ...scene.frame, ...patch } })} />
       </CollapsibleSection>
 
-      <Toggle
-        checked={scene.scene.backgroundEnabled}
-        label="Background"
-        onChange={(value) => onPatch({ scene: { ...scene.scene, backgroundEnabled: value } })}
-      />
+      {cameraStage ? null : (
+        <Toggle
+          checked={scene.scene.backgroundEnabled}
+          label="Background"
+          onChange={(value) => onPatch({ scene: { ...scene.scene, backgroundEnabled: value } })}
+        />
+      )}
 
       <div className={scene.scene.backgroundEnabled ? "space-y-2.5" : "pointer-events-none space-y-2.5 opacity-40"}>
         <CollapsibleSection defaultOpen icon={Sparkles} title="Moving backdrop">
@@ -117,19 +121,21 @@ export function StagePanel({ scene, mediaSize, onPatch, onApplyLook, images, pic
           />
         </CollapsibleSection>
 
-        <CollapsibleSection defaultOpen icon={Image} title="Padding & radius">
-          <Slider
-            label="Padding"
-            max={200}
-            min={0}
-            suffix="px"
-            value={scene.scene.paddingTop}
-            onChange={(value) =>
-              onPatch({
-                scene: { ...scene.scene, paddingTop: value, paddingRight: value, paddingBottom: value, paddingLeft: value },
-              })
-            }
-          />
+        <CollapsibleSection defaultOpen icon={Image} title={cameraStage ? "Corners & shadow" : "Padding & radius"}>
+          {cameraStage ? null : (
+            <Slider
+              label="Padding"
+              max={200}
+              min={0}
+              suffix="px"
+              value={scene.scene.paddingTop}
+              onChange={(value) =>
+                onPatch({
+                  scene: { ...scene.scene, paddingTop: value, paddingRight: value, paddingBottom: value, paddingLeft: value },
+                })
+              }
+            />
+          )}
           {/* A device or mockup has its own corners. */}
           {hasOwnFrame(scene.frame) ? null : (
             <Slider
@@ -151,9 +157,11 @@ export function StagePanel({ scene, mediaSize, onPatch, onApplyLook, images, pic
           />
         </CollapsibleSection>
 
-        <CollapsibleSection icon={Frame} title="3D tilt">
-          <TiltControls tilt={scene.tilt} onChange={(tilt) => onPatch({ tilt })} />
-        </CollapsibleSection>
+        {cameraStage ? null : (
+          <CollapsibleSection icon={Frame} title="3D tilt">
+            <TiltControls tilt={scene.tilt} onChange={(tilt) => onPatch({ tilt })} />
+          </CollapsibleSection>
+        )}
 
         <CollapsibleSection icon={Layers} title="Overlay">
           <div className="grid grid-cols-3 gap-1.5">

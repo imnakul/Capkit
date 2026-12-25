@@ -1,7 +1,8 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { SavedCapture } from "../../domain/capture";
 import type { RecordingArtifacts } from "../../domain/recording";
-import { ChevronDown, Film, Image } from "../icons";
+import type { ReadDesign } from "../../lib/motionMedia";
+import { ChevronDown, Film, Image, Motion } from "../icons";
 import { Button } from "../ui/Button";
 import { Segmented } from "../ui/Segmented";
 import { ShowcaseView } from "./ShowcaseView";
@@ -20,6 +21,7 @@ type StudioPageProps = {
   recording: RecordingArtifacts | null;
   capture: SavedCapture | null;
   applyDefaultStyle: boolean;
+  onAnimate: (read: ReadDesign) => Promise<void>;
   onDefaultStyleApplied: () => void;
   onModeChange: (mode: StudioMode) => void;
   onOpenRecordings: () => void;
@@ -33,7 +35,7 @@ type StudioPageProps = {
  * is closed instead, which also lets go of its decoders and graphics memory.
  */
 export function StudioPage({
-  mode, recording, capture, applyDefaultStyle, onDefaultStyleApplied, onModeChange, onOpenRecordings,
+  mode, recording, capture, applyDefaultStyle, onAnimate, onDefaultStyleApplied, onModeChange, onOpenRecordings,
 }: StudioPageProps): React.JSX.Element {
   const [exportingSide, setExportingSide] = useState<StudioMode | null>(null);
   // A capture can arrive in the middle of an export. That export needs its side
@@ -42,6 +44,22 @@ export function StudioPage({
   const [imageOpened, setImageOpened] = useState(visible === "image");
   if (visible === "image" && !imageOpened) setImageOpened(true);
 
+  const [animating, setAnimating] = useState(false);
+  const imageDesign = useRef<ReadDesign | null>(null);
+  const videoDesign = useRef<ReadDesign | null>(null);
+  const [imageReady, setImageReady] = useState(false);
+  const [videoReady, setVideoReady] = useState(false);
+  const shareImage = useCallback((read: ReadDesign | null): void => { imageDesign.current = read; setImageReady(read !== null); }, []);
+  const shareVideo = useCallback((read: ReadDesign | null): void => { videoDesign.current = read; setVideoReady(read !== null); }, []);
+
+  async function animate(): Promise<void> {
+    const read = visible === "image" ? imageDesign.current : videoDesign.current;
+    if (read === null) return;
+    setAnimating(true);
+    await onAnimate(read);
+    setAnimating(false);
+  }
+
   const trackImageExport = useCallback((exporting: boolean): void => setExportingSide(exporting ? "image" : null), []);
   const trackVideoExport = useCallback((exporting: boolean): void => setExportingSide(exporting ? "video" : null), []);
 
@@ -49,8 +67,17 @@ export function StudioPage({
     <div className="flex h-full flex-col">
       <div className="flex h-11 shrink-0 items-end gap-3 px-2.5 xl:px-3">
         <Segmented disabled={exportingSide !== null} label="What to edit" options={modes} value={visible} onChange={onModeChange} />
+        <Button
+          className="ml-auto"
+          disabled={exportingSide !== null || animating || !(visible === "image" ? imageReady : videoReady)}
+          variant="ghost"
+          onClick={() => void animate()}
+        >
+          <Motion aria-hidden="true" size={14} />
+          Animate in Motion
+        </Button>
         {visible === "video" ? (
-          <Button aria-label="Back to recordings" className="ml-auto" disabled={exportingSide !== null} variant="ghost" onClick={onOpenRecordings}>
+          <Button aria-label="Back to recordings" disabled={exportingSide !== null} variant="ghost" onClick={onOpenRecordings}>
             <ChevronDown aria-hidden="true" className="rotate-90" size={14} />
             Recordings
           </Button>
@@ -64,13 +91,14 @@ export function StudioPage({
             applyDefaultStyle={applyDefaultStyle}
             initialCapture={capture}
             onDefaultStyleApplied={onDefaultStyleApplied}
+            onDesignChange={shareImage}
             onExportingChange={trackImageExport}
           />
         </div>
       ) : null}
       {visible === "video" ? (
         <div className="transition-movement min-h-0 flex-1 duration-settle starting:opacity-0">
-          <StudioView initialRecording={recording} key={recording?.id ?? "latest"} onExportingChange={trackVideoExport} />
+          <StudioView initialRecording={recording} key={recording?.id ?? "latest"} onDesignChange={shareVideo} onExportingChange={trackVideoExport} />
         </div>
       ) : null}
     </div>

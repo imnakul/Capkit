@@ -62,7 +62,7 @@ export function newStudioProject(source: RecordingArtifacts, scene: VideoScene):
   };
 }
 
-export function readStudioProject(storage: Storage, id: string): StudioProject | null {
+export function readStudioProject(storage: Pick<Storage, "getItem">, id: string): StudioProject | null {
   try {
     const text = storage.getItem(draftPrefix + id);
     if (text === null) return null;

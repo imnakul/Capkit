@@ -249,7 +249,7 @@ export class StudioMedia {
 type ImageEntry = { readonly key: string; readonly load: Promise<void>; image: ImageBitmap | null };
 
 /** One decoded image that follows the scene. It is decoded once per key, also when that fails. */
-class SceneImage {
+export class SceneImage {
   private entry: ImageEntry | null = null;
 
   constructor(

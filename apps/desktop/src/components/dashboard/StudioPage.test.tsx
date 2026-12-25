@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SavedCapture } from "../../domain/capture";
 import type { RecordingArtifacts } from "../../domain/recording";
 import type { MediaItem } from "../../domain/showcase";
+import type { ReadDesign } from "../../lib/motionMedia";
 import { StudioPage, type StudioMode } from "./StudioPage";
 
 const recording: RecordingArtifacts = {
@@ -59,10 +60,10 @@ vi.mock("../../lib/videoExport", async (importOriginal) => {
   };
 });
 
-type HarnessProps = { start: StudioMode; onOpenRecordings?: () => void };
+type HarnessProps = { start: StudioMode; onOpenRecordings?: () => void; onAnimate?: (read: ReadDesign) => Promise<void> };
 
 /** Stands in for the dashboard, which owns the mode and the arriving capture. */
-function Harness({ start, onOpenRecordings = vi.fn() }: HarnessProps): React.JSX.Element {
+function Harness({ start, onOpenRecordings = vi.fn(), onAnimate = (): Promise<void> => Promise.resolve() }: HarnessProps): React.JSX.Element {
   const [mode, setMode] = useState<StudioMode>(start);
   const [sent, setSent] = useState<SavedCapture | null>(null);
   return (
@@ -73,6 +74,7 @@ function Harness({ start, onOpenRecordings = vi.fn() }: HarnessProps): React.JSX
         capture={sent}
         mode={mode}
         recording={recording}
+        onAnimate={onAnimate}
         onDefaultStyleApplied={vi.fn()}
         onModeChange={setMode}
         onOpenRecordings={onOpenRecordings}
@@ -111,6 +113,18 @@ describe("StudioPage", () => {
     expect(screen.queryByRole("img", { name: "Composed preview" })).toBeNull();
     expect(screen.getByRole("switch", { name: "Background" })).not.toBeChecked();
     expect(screen.getByRole("button", { name: "Undo the last change" })).toBeEnabled();
+  });
+
+  it("hands the design that is on screen to Motion", async () => {
+    const onAnimate = vi.fn<(read: ReadDesign) => Promise<void>>(() => Promise.resolve());
+    render(<Harness start="video" onAnimate={onAnimate} />);
+    await screen.findByRole("img", { name: "Composed preview" });
+    fireEvent.click(screen.getByRole("button", { name: "Animate in Motion" }));
+
+    await waitFor(() => expect(onAnimate).toHaveBeenCalledOnce());
+    const seed = await onAnimate.mock.calls[0]?.[0]();
+    expect(seed).toMatchObject({ origin: { kind: "video", id: "rec-1" }, media: [{ kind: "video", recording: { id: "rec-1" } }] });
+    expect(seed?.style).not.toBeNull();
   });
 
   it("ignores undo and paste on the image side while it is hidden", async () => {
