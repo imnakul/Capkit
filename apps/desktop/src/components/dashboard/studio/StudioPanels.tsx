@@ -1,7 +1,7 @@
 import {
   defaultEffectSettings,
   overlayTones,
-  shownDevice,
+  hasOwnFrame,
   type BackgroundPresetId,
   type Look,
   type MediaItem,
@@ -71,7 +71,7 @@ export function StagePanel({ scene, mediaSize, onPatch, onApplyLook, images, pic
         <LookGrid onApply={onApplyLook} />
       </div>
 
-      <CollapsibleSection defaultOpen={shownDevice(scene.frame) !== null} icon={Smartphone} title="Device">
+      <CollapsibleSection defaultOpen={hasOwnFrame(scene.frame)} icon={Smartphone} title="Device">
         <DeviceControls frame={scene.frame} mediaSize={mediaSize} onPatchFrame={(patch) => onPatch({ frame: { ...scene.frame, ...patch } })} />
       </CollapsibleSection>
 
@@ -130,8 +130,8 @@ export function StagePanel({ scene, mediaSize, onPatch, onApplyLook, images, pic
               })
             }
           />
-          {/* A device has its own corners. */}
-          {shownDevice(scene.frame) !== null ? null : (
+          {/* A device or mockup has its own corners. */}
+          {hasOwnFrame(scene.frame) ? null : (
             <Slider
               label="Corner radius"
               max={64}

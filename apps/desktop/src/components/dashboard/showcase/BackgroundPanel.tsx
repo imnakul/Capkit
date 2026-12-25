@@ -3,7 +3,7 @@ import {
   defaultEffectSettings,
   defaultSceneSettings,
   overlayTones,
-  shownDevice,
+  hasOwnFrame,
   type BackgroundPresetId,
   type FrameId,
   type FrameSettings,
@@ -336,7 +336,7 @@ function BackgroundControls(props: BackgroundPanelProps): React.JSX.Element {
 
 function FrameControls(props: BackgroundPanelProps): React.JSX.Element {
   const { frame, scene, image, mediaSize } = props;
-  const onDevice = shownDevice(frame) !== null;
+  const onDevice = hasOwnFrame(frame);
   return (
     <div className="space-y-3">
       <PanelHeading resetLabel="Reset the frame panel" title="Choose a vessel" onReset={props.onResetFrame} />
@@ -345,7 +345,7 @@ function FrameControls(props: BackgroundPanelProps): React.JSX.Element {
         {frameOptions.filter((option) => option.replaced !== true || option.id === frame.frameId).map((option) => {
           const Icon = option.icon;
           return (
-            <Chip active={!onDevice && frame.frameId === option.id} key={option.id} label={`Use ${option.label} frame`} onClick={() => props.onPatchFrame({ frameId: option.id, device: null })}>
+            <Chip active={!onDevice && frame.frameId === option.id} key={option.id} label={`Use ${option.label} frame`} onClick={() => props.onPatchFrame({ frameId: option.id, device: null, mockup: null })}>
               <Icon aria-hidden="true" size={15} />
               {option.label}
             </Chip>
@@ -357,7 +357,7 @@ function FrameControls(props: BackgroundPanelProps): React.JSX.Element {
         <DeviceControls frame={frame} mediaSize={mediaSize} onPatchFrame={props.onPatchFrame} />
       </CollapsibleSection>
 
-      {/* A device has its own border and corners. */}
+      {/* A device or mockup has its own border and corners. */}
       {onDevice ? null : <CollapsibleSection defaultOpen icon={Frame} resetLabel="Reset the border" title="Border" onReset={() => props.onPatchFrame({ borderWidth: 0, borderColor: "#ffffff" })}>
         <Slider label="Border width" max={24} min={0} suffix="px" value={frame.borderWidth} onChange={(value) => props.onPatchFrame({ borderWidth: value }, "borderWidth")} />
         <ColorField label="Border colour" value={frame.borderColor} onChange={(value) => props.onPatchFrame({ borderColor: value }, "borderColor")} />

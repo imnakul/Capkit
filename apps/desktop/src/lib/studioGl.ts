@@ -25,7 +25,7 @@ export type EffectLayer = { readonly canvas: OffscreenCanvas; readonly context: 
  */
 export type FrameEffects = {
   /** A cleared scratch canvas. The same name returns the same canvas again. */
-  layer(name: "media" | "sheet" | "pointer", size: Size): EffectLayer | null;
+  layer(name: "media" | "screen" | "sheet" | "pointer", size: Size): EffectLayer | null;
   background(target: Canvas2D, background: AnimatedBackground, stage: Size, time: number): boolean;
   /** `clicks` are in pixels of `source`, which is drawn into `box`. */
   waves(target: Canvas2D, source: OffscreenCanvas, box: Box, clicks: readonly ActiveClick[], options: WaveOptions): boolean;
@@ -171,7 +171,7 @@ export class StudioGl implements FrameEffects {
     return this.run(() => undefined);
   }
 
-  layer(name: "media" | "sheet" | "pointer", size: Size): EffectLayer | null {
+  layer(name: "media" | "screen" | "sheet" | "pointer", size: Size): EffectLayer | null {
     if (typeof OffscreenCanvas === "undefined") return null;
     const width = Math.max(1, Math.ceil(size.width));
     const height = Math.max(1, Math.ceil(size.height));

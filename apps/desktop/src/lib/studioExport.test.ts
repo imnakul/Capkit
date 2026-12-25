@@ -11,7 +11,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ save: (): Promise<string> => Promi
 vi.mock("./videoExport", () => ({
   GifEncoder: class { addFrame(): void { /* frames are not checked here */ } finish(): void { /* nothing to write */ } },
 }));
-const state = vi.hoisted(() => ({ supported: true, failsAt: Infinity, frames: 0, held: false, closed: 0 }));
+const state = vi.hoisted(() => ({ mockup: true, supported: true, failsAt: Infinity, frames: 0, held: false, closed: 0 }));
 vi.mock("./studioMedia", () => ({
   studioAudioTracks: (): [] => [],
   StudioMediaPool: class {
@@ -19,6 +19,7 @@ vi.mock("./studioMedia", () => ({
     prepareEffects(): boolean { return state.supported; }
     get effectsAvailable(): boolean { return state.supported && state.frames < state.failsAt; }
     loadBackground(): Promise<void> { return Promise.resolve(); }
+    loadMockup(): Promise<void> { return state.mockup ? Promise.resolve() : Promise.reject(new Error("gone")); }
     prime(): Promise<void> { return Promise.resolve(); }
     render(): void { state.frames += 1; state.held = this.holdBackground; }
     close(): void { state.closed += 1; }
@@ -41,7 +42,7 @@ const run = (moveInGif = false): ReturnType<typeof exportStudio> => exportStudio
 });
 
 beforeEach(() => {
-  Object.assign(state, { supported: true, failsAt: Infinity, frames: 0, held: false, closed: 0 });
+  Object.assign(state, { mockup: true, supported: true, failsAt: Infinity, frames: 0, held: false, closed: 0 });
   tauri.invoke.mockReset().mockImplementation((command) => Promise.resolve(command === "finish_studio_export" ? 42 : command === "begin_studio_export" ? "job" : null));
   vi.stubGlobal("OffscreenCanvas", class {
     getContext(): object { return { getImageData: (): object => ({}) }; }
@@ -63,6 +64,13 @@ describe("exporting with effects", () => {
     expect(state.closed).toBe(1);
     expect(tauri.invoke).toHaveBeenCalledWith("cancel_studio_export", { id: "job" });
     expect(tauri.invoke).not.toHaveBeenCalledWith("finish_studio_export", expect.anything());
+  });
+
+  it("never exports without the mockup that was chosen", async () => {
+    state.mockup = false;
+    await expect(run()).rejects.toThrow("The mockup image could not be loaded. Choose it again or use the design without it.");
+    expect(state.frames).toBe(0);
+    expect(state.closed).toBe(1);
   });
 
   it("finishes with plain effects when there was no graphics card to begin with", async () => {

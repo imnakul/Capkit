@@ -10,9 +10,12 @@ import {
   type DeviceBox,
   type DevicePoint,
 } from "../domain/devices";
-import { containScale, overlayValue, shadowOffset, shownDevice, type Size } from "../domain/showcase";
+import { mockupLayout } from "../domain/mockups";
+import type { MockupSettings } from "../domain/mockupSettings";
+import { isFlatWarp, quadSize, unwarpPoint, warpOnto, warpPoint, type Quad, type Warp } from "../domain/quad";
+import { containScale, overlayValue, shadowOffset, shownDevice, shownMockup, type Size } from "../domain/showcase";
 import { bendsPicture } from "../domain/clickEffects";
-import { cameraBlurSamples, pointOnSheet, projectSheet, tiltAmount } from "../domain/studioCamera";
+import { cameraBlurSamples, pointOnSheet, projectSheet, tiltAmount, type SheetCorners } from "../domain/studioCamera";
 import { cameraRect, type PointerShape, type VideoScene, type VideoSources } from "../domain/videoScene";
 import { zoomAt, type ZoomKeyframe } from "../domain/zoomKeyframes";
 import { clipToScreen, paintDeviceBack, paintDeviceFront, paintDeviceShape } from "./devicePainter";
@@ -24,26 +27,89 @@ type Box = DeviceBox;
 type Point = DevicePoint;
 type Zoom = { readonly scale: number; readonly cx: number; readonly cy: number };
 
-/** The window the recording is seen through. */
+/**
+ * The window the recording is seen through. On a mockup it is the screen laid
+ * flat; `warp` turns it onto the mockup.
+ */
 export type VideoView = Box & {
-  /** The whole recording before any zoom. Larger than the window when a device cuts it. */
+  /** The whole recording before any zoom. Larger than the window when a screen cuts it. */
   readonly media: Box;
   readonly device: { readonly art: DeviceArt; readonly outer: Box; readonly settings: DeviceSettings } | null;
+  readonly mockup: MockupPlace | null;
+};
+
+type MockupPlace = {
+  readonly settings: MockupSettings;
+  /** The whole mockup image. */
+  readonly outer: Box;
+  /** The screen's corners on the stage. */
+  readonly quad: Quad;
+  readonly warp: Warp;
+  readonly radius: number;
 };
 
 /** Where the recording lands on the stage, with or without a device around it. */
 export function videoView(scene: VideoScene, mediaSize: Size, stage: Size): VideoView {
+  const mockup = shownMockup(scene.frame);
+  if (mockup !== null) return mockupView(scene, mockup, mediaSize, stage);
   const settings = shownDevice(scene.frame);
   const art = settings === null ? null : deviceArt(settings, mediaSize);
   if (settings === null || art === null) {
     const box = fittedBox(scene, mediaSize, stage);
-    return { ...box, media: box, device: null };
+    return { ...box, media: box, device: null, mockup: null };
   }
   const fitted = fittedBox(scene, art, stage);
   // The height follows the width exactly, so the screen and its border line up.
   const outer = { ...fitted, height: (fitted.width * art.height) / art.width };
   const box = coverScreen(art, outer);
-  return { ...box, media: placeOnScreen(mediaSize, box, settings), device: { art, outer, settings } };
+  return { ...box, media: placeOnScreen(mediaSize, box, settings), device: { art, outer, settings }, mockup: null };
+}
+
+function mockupView(scene: VideoScene, settings: MockupSettings, mediaSize: Size, stage: Size): VideoView {
+  const outer = fittedBox(scene, settings, stage);
+  const { quad, screen, picture, radius } = mockupLayout(settings, mediaSize, outer);
+  const box = aroundCenter(quad, screen);
+  return {
+    ...box,
+    media: { ...picture, x: box.x + picture.x, y: box.y + picture.y },
+    device: null,
+    mockup: { settings, outer, quad, warp: warpOnto(quad), radius },
+  };
+}
+
+function aroundCenter(quad: Quad, size: Size): Box {
+  const x = quad.reduce((total, point) => total + point.x, 0) / 4;
+  const y = quad.reduce((total, point) => total + point.y, 0) / 4;
+  return { x: x - size.width / 2, y: y - size.height / 2, width: size.width, height: size.height };
+}
+
+/** The point of the flat window that is seen at `at` on the stage, or null beyond the horizon of a steep mockup. */
+export function pointInWindow(view: VideoView, at: Point): Point | null {
+  if (view.mockup === null) return at;
+  const share = unwarpPoint(view.mockup.warp, at);
+  if (!(warpPoint(view.mockup.warp, share.x, share.y).w > 0)) return null;
+  return { x: view.x + share.x * view.width, y: view.y + share.y * view.height };
+}
+
+/** Where the corners of a box in the flat window are seen on the stage. */
+export function boxOnStage(view: VideoView, box: Box): readonly Point[] {
+  const corners = [
+    { x: box.x, y: box.y },
+    { x: box.x + box.width, y: box.y },
+    { x: box.x + box.width, y: box.y + box.height },
+    { x: box.x, y: box.y + box.height },
+  ];
+  const { mockup } = view;
+  if (mockup === null) return corners;
+  return corners.map((point) => {
+    const { x, y } = warpPoint(mockup.warp, (point.x - view.x) / view.width, (point.y - view.y) / view.height);
+    return { x, y };
+  });
+}
+
+/** Devices and mockups crop the recording and have a set shape. */
+function onScreen(view: VideoView): boolean {
+  return view.device !== null || view.mockup !== null;
 }
 
 function fittedBox(scene: VideoScene, mediaSize: Size, stage: Size): Box {
@@ -77,9 +143,9 @@ function place(point: Point, mediaSize: Size, view: VideoView, zoom: Zoom): Poin
   };
 }
 
-/** Effects that follow the frame's height use its short side on a tall device. */
+/** Effects that follow the frame's height use its short side on a tall screen. */
 function viewUnit(view: VideoView): number {
-  return view.device === null ? view.height : Math.min(view.width, view.height);
+  return onScreen(view) ? Math.min(view.width, view.height) : view.height;
 }
 
 /**
@@ -124,12 +190,16 @@ export function paintFrame(
 
   const tilt = tiltAmount(scene.tilt, zoom.scale);
   if (tilt <= 0.001 || !paintTilted(context, scene, sources, stage, view, radius, zoom, tilt, fx)) {
-    const { device } = view;
-    paintShadow(context, scene, () => {
-      if (device === null) roundedRect(context, view.x, view.y, view.width, view.height, radius);
-      else tracePieces(context, silhouetteOnStage(device.art, device.outer));
-    });
-    paintFramed(context, scene, sources, view, radius, zoom, fx);
+    const { device, mockup } = view;
+    if (mockup === null) {
+      paintShadow(context, scene, () => {
+        if (device === null) roundedRect(context, view.x, view.y, view.width, view.height, radius);
+        else tracePieces(context, silhouetteOnStage(device.art, device.outer));
+      });
+    } else {
+      paintMockupShadow(context, scene, sources.mockup ?? null, mockup.outer, stage);
+    }
+    paintFramed(context, scene, sources, view, stage, radius, zoom, fx);
   }
 
   if (scene.camera.show && sources.camera !== null) {
@@ -137,7 +207,7 @@ export function paintFrame(
   }
 
   if (scene.keystrokes.show && sources.keystrokes.length > 0) {
-    paintKeystrokes(context, scene.keystrokes, sources.keystrokes, view, viewUnit(view));
+    paintKeystrokes(context, scene.keystrokes, sources.keystrokes, view.mockup === null ? view : aroundCenter(view.mockup.quad, quadSize(view.mockup.quad)), viewUnit(view));
   }
 
   context.restore();
@@ -149,15 +219,30 @@ export function paintFrame(
  */
 function paintShadow(context: Canvas2D, scene: VideoScene, trace: () => void): void {
   if (scene.frame.shadow <= 0) return;
-  const offset = shadowOffset(scene.frame.shadow, 0, 0);
   context.save();
-  context.shadowColor = `rgb(0 0 0 / ${String(Math.round(scene.frame.shadow * 0.65))}%)`;
-  context.shadowBlur = 22 + scene.frame.shadow / 2 + scene.frame.shadowSpread * 0.9;
-  context.shadowOffsetX = offset.x;
-  context.shadowOffsetY = offset.y;
+  castShadow(context, scene);
   context.fillStyle = "#000000";
   trace();
   context.fill();
+  context.restore();
+}
+
+/** Gives everything drawn until the next restore the frame's shadow. */
+function castShadow(context: Canvas2D, scene: VideoScene, away = 0): void {
+  const offset = shadowOffset(scene.frame.shadow, 0, 0);
+  context.shadowColor = `rgb(0 0 0 / ${String(Math.round(scene.frame.shadow * 0.65))}%)`;
+  context.shadowBlur = 22 + scene.frame.shadow / 2 + scene.frame.shadowSpread * 0.9;
+  context.shadowOffsetX = offset.x + away;
+  context.shadowOffsetY = offset.y;
+}
+
+/** Follows the outline of the mockup image: it is drawn off the stage and only its shadow falls on it. */
+function paintMockupShadow(context: Canvas2D, scene: VideoScene, image: CanvasImageSource | null, outer: Box, stage: Size): void {
+  if (scene.frame.shadow <= 0 || image === null) return;
+  const away = stage.width * 2;
+  context.save();
+  castShadow(context, scene, away);
+  context.drawImage(image, outer.x - away, outer.y, outer.width, outer.height);
   context.restore();
 }
 
@@ -174,18 +259,27 @@ function paintTilted(
   fx: FrameEffects | null,
 ): boolean {
   if (fx === null) return false;
-  const box = view.device?.outer ?? view;
+  const { mockup } = view;
+  const box = mockup?.outer ?? view.device?.outer ?? view;
   // Clear pixels around the picture give the tilted edge something to blend with.
-  const margin = Math.ceil(view.device === null ? scene.frame.borderWidth / 2 : 0) + 2;
+  const margin = Math.ceil(onScreen(view) ? 0 : scene.frame.borderWidth / 2) + 2;
   const outer = { x: box.x - margin, y: box.y - margin, width: box.width + margin * 2, height: box.height + margin * 2 };
   const layer = fx.layer("sheet", outer);
   if (layer === null) return false;
   layer.context.save();
   layer.context.translate(-outer.x, -outer.y);
-  paintFramed(layer.context, scene, sources, view, radius, zoom, fx);
+  paintFramed(layer.context, scene, sources, view, stage, radius, zoom, fx);
   layer.context.restore();
 
   const corners = projectSheet(outer, scene.tilt.preset, amount);
+  if (mockup !== null) {
+    context.save();
+    // Only the finished sheet knows the outline of the mockup.
+    if (scene.frame.shadow > 0) castShadow(context, scene);
+    const drawn = fx.sheet(context, layer.canvas, corners, stage);
+    context.restore();
+    return drawn;
+  }
   const pieces = view.device === null
     ? [outline(box, [radius, radius, radius, radius])]
     : silhouetteOnStage(view.device.art, view.device.outer);
@@ -216,24 +310,61 @@ function tracePieces(context: Canvas2D, pieces: readonly (readonly Point[])[]): 
   }
 }
 
-/** The recording inside its rounded frame, with every effect that belongs to it. */
+/** The recording inside its rounded frame, device or mockup, with every effect that belongs to it. */
 function paintFramed(
   context: Canvas2D,
   scene: VideoScene,
   sources: VideoSources,
   view: VideoView,
+  stage: Size,
   radius: number,
   zoom: Zoom,
   fx: FrameEffects | null,
 ): void {
-  const { x, y, width, height, device } = view;
+  const { x, y, width, height, device, mockup } = view;
+  if (mockup !== null) {
+    paintMockup(context, scene, sources, view, mockup, stage, zoom, fx);
+    return;
+  }
   if (device !== null) paintDeviceBack(context, device.art, device.outer);
   context.save();
   if (device === null || !clipToScreen(context, device.art, device.outer)) {
     roundedRect(context, x, y, width, height, device === null ? radius : 0);
     context.clip();
   }
-  if (device?.settings.fit === "fit") {
+  paintContent(context, scene, sources, view, zoom, fx);
+  const glare = device === null ? null : glareShape({ width, height }, device.settings.glare);
+  if (glare !== null) {
+    context.save();
+    context.translate(x, y);
+    paintDeviceShape(context, glare);
+    context.restore();
+  }
+  context.restore();
+
+  if (device !== null) {
+    paintDeviceFront(context, device.art, device.outer);
+  } else if (scene.frame.borderWidth > 0) {
+    context.save();
+    context.strokeStyle = scene.frame.borderColor;
+    context.lineWidth = scene.frame.borderWidth;
+    roundedRect(context, x, y, width, height, radius);
+    context.stroke();
+    context.restore();
+  }
+}
+
+/** The recording with its effects and pointer. The caller has clipped to the window. */
+function paintContent(
+  context: Canvas2D,
+  scene: VideoScene,
+  sources: VideoSources,
+  view: VideoView,
+  zoom: Zoom,
+  fx: FrameEffects | null,
+): void {
+  const { x, y, width, height } = view;
+  if ((view.device ?? view.mockup)?.settings.fit === "fit") {
     context.fillStyle = "#000000";
     context.fillRect(x, y, width, height);
   }
@@ -262,24 +393,128 @@ function paintFramed(
     context.fillStyle = "#101210";
     context.fillRect(x, y, width, height);
   }
-  const glare = device === null ? null : glareShape({ width, height }, device.settings.glare);
-  if (glare !== null) {
-    context.save();
-    context.translate(x, y);
-    paintDeviceShape(context, glare);
-    context.restore();
-  }
-  context.restore();
+}
 
-  if (device !== null) {
-    paintDeviceFront(context, device.art, device.outer);
-  } else if (scene.frame.borderWidth > 0) {
+/** The user's mockup image with the recording turned onto its screen. */
+function paintMockup(
+  context: Canvas2D,
+  scene: VideoScene,
+  sources: VideoSources,
+  view: VideoView,
+  mockup: MockupPlace,
+  stage: Size,
+  zoom: Zoom,
+  fx: FrameEffects | null,
+): void {
+  const { outer, settings, warp, radius } = mockup;
+  const image = sources.mockup ?? null;
+  const paintImage = (): void => {
+    if (image === null) return;
     context.save();
-    context.strokeStyle = scene.frame.borderColor;
-    context.lineWidth = scene.frame.borderWidth;
-    roundedRect(context, x, y, width, height, radius);
-    context.stroke();
+    // Mockups are often several times larger than the stage.
+    context.imageSmoothingQuality = "high";
+    context.drawImage(image, outer.x, outer.y, outer.width, outer.height);
     context.restore();
+  };
+  const paintScreen = (target: Canvas2D): void => {
+    roundedRect(target, view.x, view.y, view.width, view.height, radius);
+    target.clip();
+    paintContent(target, scene, sources, view, zoom, fx);
+  };
+
+  if (settings.layer === "over") paintImage();
+  const sheet = isFlatWarp(warp) ? null : screenSheet(view, mockup);
+  const layer = sheet === null ? null : fx?.layer("screen", { width: sheet.box.width * sheet.density, height: sheet.box.height * sheet.density }) ?? null;
+  if (sheet === null || layer === null || fx === null) {
+    context.save();
+    // Without perspective the sides are averaged; for a straight screen that is exact.
+    const [a, b, c, d] = mockup.quad;
+    const across = { x: (b.x - a.x + c.x - d.x) / 2, y: (b.y - a.y + c.y - d.y) / 2 };
+    const down = { x: (d.x - a.x + c.x - b.x) / 2, y: (d.y - a.y + c.y - b.y) / 2 };
+    context.translate(view.x + view.width / 2, view.y + view.height / 2);
+    context.transform(across.x / view.width, across.y / view.width, down.x / view.height, down.y / view.height, 0, 0);
+    context.translate(-view.x - view.width / 2, -view.y - view.height / 2);
+    paintScreen(context);
+    context.restore();
+  } else {
+    layer.context.save();
+    layer.context.scale(layer.canvas.width / sheet.box.width, layer.canvas.height / sheet.box.height);
+    layer.context.translate(-sheet.box.x, -sheet.box.y);
+    paintScreen(layer.context);
+    layer.context.restore();
+    if (!fx.sheet(context, layer.canvas, sheet.corners, stage)) paintMesh(context, layer.canvas, sheet.corners);
+  }
+  if (settings.layer === "under") paintImage();
+}
+
+/** The flat screen with a clear edge around it, and where its corners belong. */
+function screenSheet(view: VideoView, { quad, warp }: MockupPlace): { readonly box: Box; readonly density: number; readonly corners: SheetCorners } {
+  const margin = 2;
+  const across = margin / view.width;
+  const down = margin / view.height;
+  // The near side of the screen is larger than its average size.
+  const [a, b, c, d] = quad;
+  const longest = (one: readonly [Point, Point], two: readonly [Point, Point]): number =>
+    Math.max(...[one, two].map(([from, to]) => Math.hypot(to.x - from.x, to.y - from.y)));
+  const density = Math.min(2, Math.max(1, longest([a, b], [d, c]) / view.width, longest([a, d], [b, c]) / view.height));
+  return {
+    box: { x: view.x - margin, y: view.y - margin, width: view.width + margin * 2, height: view.height + margin * 2 },
+    density,
+    corners: [
+      warpPoint(warp, -across, -down),
+      warpPoint(warp, 1 + across, -down),
+      warpPoint(warp, 1 + across, 1 + down),
+      warpPoint(warp, -across, 1 + down),
+    ],
+  };
+}
+
+const meshSteps = 10;
+
+/** Perspective without the graphics card: small triangles, each turned on its own. */
+function paintMesh(context: Canvas2D, source: OffscreenCanvas, corners: SheetCorners): void {
+  const { width, height } = source;
+  type Vertex = { readonly u: number; readonly v: number; readonly x: number; readonly y: number };
+  const vertex = (column: number, row: number): Vertex => {
+    const u = column / meshSteps;
+    const v = row / meshSteps;
+    return { u: u * width, v: v * height, ...pointOnSheet(corners, u, v) };
+  };
+  const triangle = (a: Vertex, b: Vertex, c: Vertex): void => {
+    const area = (b.u - a.u) * (c.v - a.v) - (c.u - a.u) * (b.v - a.v);
+    const along = (key: "x" | "y"): readonly [number, number] => [
+      ((b[key] - a[key]) * (c.v - a.v) - (c[key] - a[key]) * (b.v - a.v)) / area,
+      ((c[key] - a[key]) * (b.u - a.u) - (b[key] - a[key]) * (c.u - a.u)) / area,
+    ];
+    const [xu, xv] = along("x");
+    const [yu, yv] = along("y");
+    const middle = { x: (a.x + b.x + c.x) / 3, y: (a.y + b.y + c.y) / 3 };
+    context.save();
+    context.beginPath();
+    [a, b, c].forEach((point, index) => {
+      // Slightly larger triangles hide the seams between them.
+      const far = Math.hypot(point.x - middle.x, point.y - middle.y) || 1;
+      const grown = 1 + 0.8 / far;
+      const x = middle.x + (point.x - middle.x) * grown;
+      const y = middle.y + (point.y - middle.y) * grown;
+      if (index === 0) context.moveTo(x, y);
+      else context.lineTo(x, y);
+    });
+    context.closePath();
+    context.clip();
+    context.transform(xu, yu, xv, yv, a.x - xu * a.u - xv * a.v, a.y - yu * a.u - yv * a.v);
+    context.drawImage(source, 0, 0);
+    context.restore();
+  };
+  for (let row = 0; row < meshSteps; row += 1) {
+    for (let column = 0; column < meshSteps; column += 1) {
+      const a = vertex(column, row);
+      const b = vertex(column + 1, row);
+      const c = vertex(column + 1, row + 1);
+      const d = vertex(column, row + 1);
+      triangle(a, b, c);
+      triangle(a, c, d);
+    }
   }
 }
 
@@ -290,8 +525,8 @@ function mediaRect(view: VideoView, zoom: Zoom): Box {
   const height = media.height * zoom.scale;
   const x = view.x + view.width / 2 - width * zoom.cx;
   const y = view.y + view.height / 2 - height * zoom.cy;
-  if (view.device === null) return { x, y, width, height };
-  // On a device the recording can rest off centre, showing the part the user
+  if (!onScreen(view)) return { x, y, width, height };
+  // On a screen the recording can rest off centre, showing the part the user
   // kept. The camera leaves from there and never uncovers the screen.
   const toFocus = Math.min(1, Math.max(0, (zoom.scale - 1) / 0.25));
   return {

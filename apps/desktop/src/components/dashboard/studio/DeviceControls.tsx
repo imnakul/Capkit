@@ -10,7 +10,7 @@ import {
   type DeviceEntry,
   type DeviceKind,
 } from "../../../domain/devices";
-import { shownDevice, type FrameSettings, type Size } from "../../../domain/showcase";
+import { hasOwnFrame, shownDevice, type FrameSettings, type Size } from "../../../domain/showcase";
 import { Chip } from "../../ui/Chip";
 import { ControlLabel, Hint, TextField } from "../../ui/fields";
 import { Notice } from "../../ui/Notice";
@@ -18,6 +18,7 @@ import { Segmented } from "../../ui/Segmented";
 import { Slider } from "../../ui/Slider";
 import { Tile } from "../../ui/Tile";
 import { DeviceLayer } from "./DeviceArtwork";
+import { MockupControls } from "./MockupControls";
 
 const plain = deviceCatalogue.filter((entry) => !entry.named);
 const named = deviceCatalogue.filter((entry) => entry.named);
@@ -81,7 +82,7 @@ export function DeviceControls({ frame, mediaSize, onPatchFrame }: DeviceControl
         label={`Use the ${item.name} device`}
         preview={<DeviceThumbnail entry={item} />}
         title={item.name}
-        onClick={() => onPatchFrame({ frameEnabled: true, device: chooseDevice(item.id, frame.device) })}
+        onClick={() => onPatchFrame({ frameEnabled: true, device: chooseDevice(item.id, frame.device), mockup: null })}
       />
     ));
   }
@@ -93,7 +94,7 @@ export function DeviceControls({ frame, mediaSize, onPatchFrame }: DeviceControl
       ) : null}
       <div aria-label="Devices" className="grid grid-cols-3 gap-2" role="group">
         <Tile
-          active={device === null}
+          active={!hasOwnFrame(frame)}
           caption="None"
           className="aspect-[1.1]"
           label="Use no device"
@@ -102,7 +103,7 @@ export function DeviceControls({ frame, mediaSize, onPatchFrame }: DeviceControl
               <span className="block h-2/5 w-3/5 rounded-inner bg-linear-to-br from-sky-300 to-indigo-500" />
             </span>
           )}
-          onClick={() => onPatchFrame({ device: null })}
+          onClick={() => onPatchFrame({ device: null, mockup: null })}
         />
         {tiles(plain)}
       </div>
@@ -110,6 +111,8 @@ export function DeviceControls({ frame, mediaSize, onPatchFrame }: DeviceControl
       {device === null || entry === null ? null : (
         <DeviceOptions device={device} entry={entry} mediaSize={mediaSize} onChange={(patch, key) => onPatchFrame({ device: { ...device, ...patch } }, key)} />
       )}
+
+      <MockupControls frame={frame} mediaSize={mediaSize} onPatchFrame={onPatchFrame} />
 
       <div className="space-y-2">
         <ControlLabel label="Real models" />

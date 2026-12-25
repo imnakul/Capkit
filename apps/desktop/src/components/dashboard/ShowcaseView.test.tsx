@@ -2,6 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SavedCapture } from "../../domain/capture";
 import type { MediaFolder, MediaItem } from "../../domain/showcase";
+import { newMockup } from "../../domain/mockups";
+import { rememberMockup, resetMockupLibrary } from "../../lib/mockupLibrary";
 import { ShowcaseView } from "./ShowcaseView";
 
 const capture: SavedCapture = {
@@ -44,7 +46,7 @@ vi.mock("../../lib/tauri", () => ({
     modifiedAt: source.modifiedAt,
     url: source.thumbnailUrl,
   }),
-  importMediaFiles: (): Promise<readonly MediaItem[]> => Promise.resolve([wallpaper]),
+  importMediaFiles: (paths: readonly string[]): Promise<readonly MediaItem[]> => Promise.resolve(paths.includes("C:/gone.png") ? [] : [wallpaper]),
   listFolderImages: (): Promise<MediaFolder> => Promise.resolve(wallpaperFolder),
 }));
 
@@ -53,6 +55,7 @@ describe("ShowcaseView", () => {
     cleanup();
     openDialog.mockReset();
     window.localStorage.clear();
+    resetMockupLibrary();
   });
 
   it("shows the image panel on the left and the background panel on the right", () => {
@@ -195,6 +198,23 @@ describe("ShowcaseView", () => {
     expect(screen.queryByRole("button", { name: "Border & shadow" })).toBeNull();
     fireEvent.click(screen.getByRole("switch", { name: "Show frame" }));
     expect(screen.getByRole("switch", { name: "Show frame" })).not.toBeChecked();
+  });
+
+  it("shows the picture on the user's own mockup, and plainly when its file is gone", async () => {
+    const desk = newMockup({ path: "C:/desk.png", name: "desk.png", width: 1600, height: 900 }, null);
+    rememberMockup({ ...desk, path: "C:/gone.png", name: "gone.png" });
+    rememberMockup(desk);
+    const { container } = render(<ShowcaseView initialCapture={capture} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Show Frame controls" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Use the mockup desk.png" }));
+    await waitFor(() => { expect(container.querySelector("[data-mockup-image]")).toHaveAttribute("src", wallpaper.url); });
+    expect(container.querySelector("[data-mockup='desk.png']")).toContainElement(screen.getByRole("img", { name: "Preview of capture.png" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Use the mockup gone.png" }));
+    expect(await screen.findByText("Mockup image unavailable. Choose it again.")).toBeVisible();
+    expect(container.querySelector("[data-mockup]")).toBeNull();
+    expect(screen.getByRole("img", { name: "Preview of capture.png" })).toBeVisible();
   });
 
   it("saves, applies, and deletes a named style", () => {
