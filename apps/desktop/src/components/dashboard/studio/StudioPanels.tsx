@@ -1,7 +1,5 @@
 import {
-  backgroundPresets,
   defaultEffectSettings,
-  looks,
   overlayTones,
   type BackgroundPresetId,
   type Look,
@@ -18,7 +16,18 @@ import {
 } from "../../../domain/videoScene";
 import { keystrokeModes, keystrokePositions, type KeystrokeMode, type KeystrokeSettings } from "../../../domain/keystrokes";
 import { SelectPointer, Frame, Image, ImageAdd, Keyboard, Layers, MagicWand, Mic, Palette, Speaker, Sparkles, Video } from "../../icons";
-import { Chip, CollapsibleSection, ColorField, ControlLabel, Slider, Toggle } from "../showcase/primitives";
+import { Button } from "../../ui/Button";
+import { Chip } from "../../ui/Chip";
+import { CollapsibleSection } from "../../ui/CollapsibleSection";
+import { ColorField, ControlLabel, Hint, Toggle } from "../../ui/fields";
+import { Slider } from "../../ui/Slider";
+import { ImageGrid, LookGrid, PresetGrid } from "./pickers";
+
+/** `bottom-right` → `Bottom right`. */
+function sentenceCase(id: string): string {
+  const words = id.replace("-", " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
 
 export type ScenePatch = (patch: Partial<VideoScene>) => void;
 
@@ -47,26 +56,7 @@ export function StagePanel({ scene, onPatch, onApplyLook, images, pickingImage, 
     <div className="space-y-2.5">
       <div className="space-y-2">
         <ControlLabel hint="Backdrop + frame + effects" label="Looks" />
-        <div className="grid grid-cols-3 gap-2">
-          {looks.map((look) => (
-            <button
-              aria-label={`Apply the ${look.label} look — ${look.hint}`}
-              className="group outline-none"
-              key={look.id}
-              title={look.hint}
-              type="button"
-              onClick={() => onApplyLook(look)}
-            >
-              <span
-                className="grid aspect-[1.3] place-items-center rounded-md border border-content/10 shadow-sm transition-colors duration-120 motion-reduce:transition-none group-hover:scale-[1.04] group-focus-visible:ring-2 group-focus-visible:ring-accent/50"
-                style={{ background: look.swatch }}
-              >
-                <span className="block h-1/2 w-3/5 rounded-[2px] bg-content/4 shadow-[0_2px_6px_rgb(0_0_0/45%)]" />
-              </span>
-              <span className="mt-1 block truncate text-[12px] font-medium text-content/80">{look.label}</span>
-            </button>
-          ))}
-        </div>
+        <LookGrid onApply={onApplyLook} />
       </div>
 
       <Toggle
@@ -78,52 +68,25 @@ export function StagePanel({ scene, onPatch, onApplyLook, images, pickingImage, 
       <div className={scene.scene.backgroundEnabled ? "space-y-2.5" : "pointer-events-none space-y-2.5 opacity-40"}>
         <CollapsibleSection defaultOpen icon={Palette} title="Backdrop">
           <div className="space-y-2">
-            <button
+            <Button
               aria-label="Choose a background image from this computer"
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-content/10 bg-content/4 px-2 py-2 text-[12px] font-semibold text-content outline-none transition-colors duration-120 motion-reduce:transition-none hover:border-content/20 hover:bg-content/8 focus-visible:ring-2 focus-visible:ring-accent/50 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
+              className="w-full"
               disabled={pickingImage}
-              type="button"
               onClick={onChooseImage}
             >
               <ImageAdd aria-hidden="true" size={14} />
               {pickingImage ? "Opening…" : "Choose image from this PC"}
-            </button>
+            </Button>
             {images.length > 0 ? (
-              <div aria-label="Your background images" className="grid max-h-40 grid-cols-3 gap-1.5 overflow-y-auto pr-0.5" role="group">
-                {images.map((item) => (
-                  <button
-                    aria-label={`Use ${item.fileName} as the background`}
-                    aria-pressed={activeImage === item.path}
-                    className="aspect-[1.3] overflow-hidden rounded border border-content/10 outline-none transition-transform duration-120 motion-reduce:transition-none hover:scale-[1.04] focus-visible:ring-2 focus-visible:ring-accent/50 aria-pressed:border-accent aria-pressed:ring-1 aria-pressed:ring-accent"
-                    key={item.path}
-                    title={item.fileName}
-                    type="button"
-                    onClick={() => onPatch({ scene: { ...scene.scene, backgroundEnabled: true, background: { kind: "image", path: item.path, url: item.url } } })}
-                  >
-                    <img alt="" className="size-full object-cover" decoding="async" loading="lazy" src={item.url} />
-                  </button>
-                ))}
-              </div>
+              <ImageGrid
+                activePath={activeImage}
+                images={images}
+                label="Your background images"
+                onSelect={(item) => onPatch({ scene: { ...scene.scene, backgroundEnabled: true, background: { kind: "image", path: item.path, url: item.url } } })}
+              />
             ) : null}
           </div>
-          <div className="grid grid-cols-3 gap-2">
-            {backgroundPresets.map((preset) => (
-              <button
-                aria-label={`Use ${preset.label} background`}
-                aria-pressed={activePreset === preset.id}
-                className="group outline-none"
-                key={preset.id}
-                type="button"
-                onClick={() => onPatch({ scene: { ...scene.scene, background: { kind: "preset", id: preset.id } } })}
-              >
-                <span
-                  className="block aspect-[1.3] rounded-md border border-content/10 shadow-sm transition-colors duration-120 motion-reduce:transition-none group-hover:scale-[1.04] group-focus-visible:ring-2 group-focus-visible:ring-accent/50 group-aria-pressed:border-accent group-aria-pressed:ring-1 group-aria-pressed:ring-accent"
-                  style={{ background: preset.swatch }}
-                />
-                <span className="mt-1 block truncate text-[12px] font-medium text-content/60">{preset.label}</span>
-              </button>
-            ))}
-          </div>
+          <PresetGrid active={activePreset} onSelect={(id) => onPatch({ scene: { ...scene.scene, background: { kind: "preset", id } } })} />
           <ColorField
             label="Custom colour"
             value={scene.scene.customColor}
@@ -227,15 +190,15 @@ export function MotionPanel({
   return (
     <div className="space-y-2.5">
       {hasCursorTrack ? null : (
-        <p className="rounded-md border border-dashed border-content/10 px-2.5 py-2 text-[12px] leading-5 text-content/60">
+        <Hint>
           This clip has no cursor track. You can still add zooms manually.
-        </p>
+        </Hint>
       )}
 
       <div className={hasCursorTrack ? "space-y-2.5" : "pointer-events-none space-y-2.5 opacity-40"}>
         <CollapsibleSection defaultOpen icon={SelectPointer} title="Cursor">
           {cursorInVideo ? (
-            <p className="text-[12px] leading-5 text-content/55">The system cursor is part of this video.</p>
+            <p className="text-label leading-5 text-content/60">The system cursor is part of this video.</p>
           ) : null}
           <fieldset className="min-w-0 space-y-2 border-0 p-0 disabled:opacity-50" disabled={cursorInVideo || !hasCursorTrack}>
           <Toggle checked={scene.cursor.show && !cursorInVideo} disabled={cursorInVideo || !hasCursorTrack} label="Show cursor" onChange={(value) => onPatchCursor({ show: value })} />
@@ -270,18 +233,20 @@ export function MotionPanel({
           <Slider
             hint="How early the zoom starts moving"
             label="Lead-in"
+            display={`${scene.zoom.leadSeconds.toFixed(2)} s`}
             max={100}
             min={0}
-            suffix="cs"
+            suffix=" s"
             value={Math.round(scene.zoom.leadSeconds * 100)}
             onChange={(value) => onPatchZoom({ leadSeconds: value / 100 })}
           />
           <Slider
             hint="How long it stays in after the last click"
             label="Hold"
+            display={`${scene.zoom.holdSeconds.toFixed(2)} s`}
             max={300}
             min={0}
-            suffix="cs"
+            suffix=" s"
             value={Math.round(scene.zoom.holdSeconds * 100)}
             onChange={(value) => onPatchZoom({ holdSeconds: value / 100 })}
           />
@@ -289,9 +254,9 @@ export function MotionPanel({
 
         <CollapsibleSection icon={Keyboard} title="Keystrokes">
           {keysRecorded ? null : (
-            <p className="mb-2.5 rounded-md border border-dashed border-content/10 px-2.5 py-2 text-[12px] leading-5 text-content/60">
+            <Hint>
               Keys were not recorded for this clip. Turn on Keystrokes in the recorder to show shortcuts next time.
-            </p>
+            </Hint>
           )}
           <Toggle checked={scene.keystrokes.show} label="Show labels" onChange={(value) => onPatchKeystrokes({ show: value })} />
           <div className={scene.keystrokes.show ? "space-y-2.5" : "pointer-events-none space-y-2.5 opacity-40"}>
@@ -306,7 +271,7 @@ export function MotionPanel({
             <div className="grid grid-cols-2 gap-1.5">
               {keystrokePositions.map((position) => (
                 <Chip active={scene.keystrokes.position === position} key={position} label={`Place labels at the ${position}`} onClick={() => onPatchKeystrokes({ position })}>
-                  {position}
+                  {sentenceCase(position)}
                 </Chip>
               ))}
             </div>
@@ -318,23 +283,23 @@ export function MotionPanel({
 
       <CollapsibleSection icon={Video} title="Camera">
         {hasCameraTrack ? null : (
-          <p className="mb-2.5 rounded-md border border-dashed border-content/10 px-2.5 py-2 text-[12px] leading-5 text-content/60">
+          <Hint>
             This recording has no camera
-          </p>
+          </Hint>
         )}
         <Toggle checked={scene.camera.show} label="Show camera" onChange={(value) => onPatchCamera({ show: value })} disabled={!hasCameraTrack} />
         <div className={scene.camera.show ? "space-y-3.5" : "pointer-events-none space-y-3.5 opacity-40"}>
           <div className="grid grid-cols-3 gap-1.5">
             {cameraShapes.map((shape) => (
               <Chip active={scene.camera.shape === shape} key={shape} label={`Use a ${shape} camera`} onClick={() => onPatchCamera({ shape })}>
-                {shape}
+                {sentenceCase(shape)}
               </Chip>
             ))}
           </div>
           <div className="grid grid-cols-2 gap-1.5">
             {cameraCorners.map((corner) => (
               <Chip active={scene.camera.corner === corner && scene.camera.position === null} key={corner} label={`Place the camera ${corner.replace("-", " ")}`} onClick={() => onPatchCamera({ corner, position: null })}>
-                {corner.replace("-", " ")}
+                {sentenceCase(corner)}
               </Chip>
             ))}
           </div>
@@ -361,9 +326,9 @@ export function AudioPanel({
   return (
     <div className="space-y-2.5">
       {!hasSystem && !hasMicrophone ? (
-        <p className="rounded-md border border-dashed border-content/10 px-2.5 py-2 text-[12px] leading-5 text-content/60">
+        <Hint>
           This recording has no audio tracks. Turn on system audio or the microphone in the recorder before recording.
-        </p>
+        </Hint>
       ) : null}
 
       {hasSystem ? (
@@ -381,7 +346,7 @@ export function AudioPanel({
       ) : null}
 
       <CollapsibleSection icon={Frame} title="About the tracks">
-        <p className="text-[12px] leading-5 text-content/60">
+        <p className="text-label leading-5 text-content/60">
           System audio and the microphone are recorded separately so they can be balanced here. They are mixed together when you export.
         </p>
       </CollapsibleSection>

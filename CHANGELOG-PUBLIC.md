@@ -2,6 +2,18 @@
 
 User-facing changes only, grouped by date under Added / Improved / Fixed.
 
+## Unreleased
+
+### Improved
+
+- Dashboard: one consistent glass look on every page. Buttons, sliders, menus, tabs and cards now match everywhere, including Showcase and Studio.
+- Dashboard: smoother motion. Buttons respond to a press, menus grow from the pointer, and tabs and choices glide.
+- Dashboard: surfaces turn solid when Windows transparency effects are off or contrast is raised.
+
+### Fixed
+
+- Dialogs, colour pickers and copied ticks now animate instead of jumping into place.
+
 ## 0.9.0 — 2026-12-24
 
 ### Added

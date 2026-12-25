@@ -1,0 +1,239 @@
+/*
+ * CapKit design tokens: the one place that decides how the dashboard looks and moves.
+ *
+ * Components use these names (`text-body`, `rounded-panel`, `duration-quick`, `surface-panel`) and never
+ * raw pixel or millisecond values; `designTokens.test.ts` enforces that. Exported artwork is exempt,
+ * because changing the app's look must never change someone's saved image.
+ */
+
+:root {
+  --theme-hue: 60;
+  --theme-saturation: 4%;
+  --background-lightness: 97%;
+  --content-lightness: 13%;
+  /* 0 = nearly solid, 1 = most glass; set from the Glass strength setting. */
+  --glass-strength: 0.5;
+  --glass-tint: 10%;
+  --glass-base: calc(98% - 48% * var(--glass-strength));
+  --snaphub-accent: #d9ff43;
+  --capture-overlay: rgb(7 8 7 / 64%);
+  --color-lime-300: var(--snaphub-accent);
+  --font-mono: "Geist Mono Variable", "Cascadia Mono", monospace;
+  /* Shortcut badges use the same mono as every other technical value. */
+  --font-keycap: var(--font-mono);
+  --font-sans: "Geist Variable", "Segoe UI Variable", system-ui, sans-serif;
+
+  /* Panels: a sheet of glass lit from above. No blur of their own, the window behind is already blurred. */
+  --panel-fill: rgb(255 255 255 / 46%);
+  --panel-line: color-mix(in oklab, var(--color-content) 9%, transparent);
+  --panel-light: rgb(255 255 255 / 85%);
+  --panel-shade: 0 1px 2px rgb(20 20 15 / 5%), 0 4px 14px -8px rgb(20 20 15 / 10%);
+
+  /* Menus, dialogs and floating bars: the only surfaces that blur what is under them. */
+  --float-fill: color-mix(in oklab, var(--color-background-base) 78%, transparent);
+  --float-light: rgb(255 255 255 / 80%);
+  --float-shade: 0 0 0 0.5px rgb(20 20 15 / 8%), 0 16px 40px -12px rgb(20 20 15 / 28%);
+  --float-blur: blur(18px) saturate(170%);
+}
+
+.dark {
+  --background-lightness: 10%;
+  --content-lightness: 93%;
+  --glass-tint: 12%;
+  --glass-base: calc(92% - 68% * var(--glass-strength));
+
+  --panel-fill: rgb(255 255 255 / 4.5%);
+  --panel-light: rgb(255 255 255 / 8%);
+  --panel-shade: 0 1px 2px rgb(0 0 0 / 18%), 0 6px 18px -10px rgb(0 0 0 / 38%);
+
+  --float-fill: color-mix(in oklab, var(--color-background-base) 72%, transparent);
+  --float-light: rgb(255 255 255 / 14%);
+  --float-shade: 0 0 0 0.5px rgb(0 0 0 / 45%), 0 18px 48px -12px rgb(0 0 0 / 62%);
+}
+
+@theme {
+  /* Colour. Neutral levels are `content/N` with N in 4, 6, 8, 10, 15, 45, 60, 80. */
+  --color-background-base: hsl(var(--theme-hue) var(--theme-saturation) var(--background-lightness));
+  --color-content: hsl(var(--theme-hue) var(--theme-saturation) var(--content-lightness));
+  --color-accent: var(--snaphub-accent);
+  --color-accent-ink: #12130f;
+  --color-danger: #dc2626;
+  /* Behind white text, so it stays dark in both themes. */
+  --color-danger-solid: #c42b1c;
+  --color-warning: #b45309;
+  --color-success: #15803d;
+  --color-scrim: rgb(8 9 8 / 46%);
+
+  /* Text: caption = card meta, label = controls and hints, body = rows and names, title = page. */
+  --text-caption: 11px;
+  --text-label: 12px;
+  --text-body: 13px;
+  --text-title: 15px;
+  --text-display: 20px;
+
+  /* Corners, from the inside out, so nested corners stay parallel. */
+  --radius-inner: 4px;
+  --radius-control: 6px;
+  --radius-panel: 10px;
+  --radius-dialog: 14px;
+
+  /* Time: press = hover and press feedback, quick = small things and every exit, settle = things arriving. */
+  --transition-duration-press: 120ms;
+  --transition-duration-quick: 160ms;
+  --transition-duration-settle: 220ms;
+
+  /* A surface arriving: page, dialog, popover. */
+  --ease-arrive: cubic-bezier(0.16, 1, 0.3, 1);
+  /* Collapse, toast, icon swap. */
+  --ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Follows the pointer: indicators, switch thumb. */
+  --ease-track: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+html.dark {
+  --color-danger: #f87171;
+  --color-warning: #fbbf24;
+  --color-success: #4ade80;
+}
+
+/* Tailwind 4 moves things with `scale`, `translate` and `rotate`, so naming only `transform` in a
+   transition makes them jump. These two lists are complete; use them instead of `transition-[…]`. */
+@utility transition-control {
+  transition-property: color, background-color, border-color, outline-color, opacity, filter, scale;
+  transition-duration: var(--tw-duration, var(--transition-duration-press));
+  transition-timing-function: var(--tw-ease, var(--ease-track));
+}
+
+@utility transition-movement {
+  transition-property: opacity, filter, transform, translate, scale, rotate;
+  transition-duration: var(--tw-duration, var(--transition-duration-settle));
+  transition-timing-function: var(--tw-ease, var(--ease-arrive));
+}
+
+/* A resting panel or card. */
+@utility surface-panel {
+  border: 1px solid var(--panel-line);
+  background-color: var(--panel-fill);
+  box-shadow: inset 0 1px 0 var(--panel-light), var(--panel-shade);
+}
+
+/* A field, select or quiet button that sits on a panel. */
+@utility surface-control {
+  border: 1px solid color-mix(in oklab, var(--color-content) 10%, transparent);
+  background-color: color-mix(in oklab, var(--color-content) 5%, transparent);
+  &:hover:not(:disabled) {
+    border-color: color-mix(in oklab, var(--color-content) 20%, transparent);
+  }
+}
+
+/* Menus, dialogs, floating bars. Never nest one in another: a blurred parent hides the page from its child. */
+@utility surface-floating {
+  border: 1px solid var(--panel-line);
+  background-color: var(--float-fill);
+  box-shadow: inset 0 1px 0 var(--float-light), var(--float-shade);
+  backdrop-filter: var(--float-blur);
+}
+
+/* An outline, not a shadow: it survives forced colours and does not replace a surface's own shadow.
+   Mixed with the text colour so a pale accent stays visible in the light theme. */
+@utility focus-ring {
+  outline: 2px solid transparent;
+  outline-offset: 1px;
+  &:focus-visible {
+    outline-color: color-mix(in oklab, var(--color-accent) 62%, var(--color-content));
+  }
+}
+
+@utility focus-ring-inset {
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  &:focus-visible {
+    outline-color: color-mix(in oklab, var(--color-accent) 62%, var(--color-content));
+  }
+}
+
+/* Native range input. `--range-fill` (0% to 100%) paints the part before the thumb. */
+@utility range-input {
+  height: 16px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  appearance: none;
+
+  &::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 9999px;
+    background: linear-gradient(
+      to right,
+      color-mix(in oklab, var(--color-accent) 82%, var(--color-content)) var(--range-fill, 0%),
+      color-mix(in oklab, var(--color-content) 14%, transparent) 0
+    );
+  }
+
+  &::-webkit-slider-thumb {
+    width: 14px;
+    height: 14px;
+    margin-top: -5px;
+    border-radius: 9999px;
+    background: #fff;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 14%), 0 1px 3px rgb(0 0 0 / 28%);
+    appearance: none;
+    transition: transform var(--transition-duration-press) var(--ease-track);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover:not(:disabled)::-webkit-slider-thumb {
+      transform: scale(1.12);
+    }
+  }
+
+  &:active:not(:disabled)::-webkit-slider-thumb {
+    transform: scale(1.04);
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.4;
+  }
+
+  @media (forced-colors: active) {
+    &::-webkit-slider-runnable-track {
+      border: 1px solid CanvasText;
+    }
+    &::-webkit-slider-thumb {
+      border: 2px solid CanvasText;
+    }
+  }
+}
+
+/* Windows transparency effects off, or raised contrast: solid surfaces, stronger lines. */
+@media (prefers-reduced-transparency: reduce) {
+  :root,
+  .dark {
+    --panel-fill: color-mix(in oklab, var(--color-content) 4%, var(--color-background-base));
+    --float-fill: var(--color-background-base);
+    --float-blur: none;
+    --glass-base: 100%;
+  }
+}
+
+@media (prefers-contrast: more), (forced-colors: active) {
+  :root,
+  .dark {
+    --panel-fill: var(--color-background-base);
+    --panel-line: color-mix(in oklab, var(--color-content) 55%, transparent);
+    --float-fill: var(--color-background-base);
+    --float-blur: none;
+    --glass-base: 100%;
+  }
+}
+
+/* Reduced motion keeps fades and colour changes, and drops everything that moves. */
+@media (prefers-reduced-motion: reduce) {
+  body.dashboard-surface *,
+  body.dashboard-surface *::before,
+  body.dashboard-surface *::after,
+  body.dashboard-surface *::-webkit-slider-thumb {
+    transition-property: opacity, color, background-color, border-color !important;
+  }
+}

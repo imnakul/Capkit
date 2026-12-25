@@ -1,9 +1,7 @@
-import { Computer, Copy, Delete, Download, FolderAdd, Frame, Image, ImageAdd, Layers, MagicWand, Palette, Redo, RotateCounterClockwise, Save, Smartphone, Sparkles, Star, Tablet, Text, Tick, Undo } from "../../icons";
+import { Computer, Copy, Delete, Download, FolderAdd, Frame, Image, ImageAdd, Layers, MagicWand, Palette, Redo, RotateCounterClockwise, Save, Smartphone, Sparkles, Star, Tablet, Text, Undo } from "../../icons";
 import {
-  backgroundPresets,
   defaultEffectSettings,
   defaultSceneSettings,
-  looks,
   overlayTones,
   type BackgroundPresetId,
   type FrameId,
@@ -16,16 +14,23 @@ import {
   type SceneSettings,
   type TextSettings,
 } from "../../../domain/showcase";
+import { Button } from "../../ui/Button";
+import { Chip } from "../../ui/Chip";
+import { CollapsibleSection } from "../../ui/CollapsibleSection";
+import { ColorField, ControlLabel, Hint, PanelHeading, TextField, Toggle } from "../../ui/fields";
+import { IconButton } from "../../ui/IconButton";
+import { PanelTabs } from "../../ui/PanelTabs";
+import { Slider } from "../../ui/Slider";
+import { ImageGrid, LookGrid, PresetGrid } from "../studio/pickers";
 import { EffectSliders } from "./ImagePanel";
-import { Chip, CollapsibleSection, ColorField, ControlLabel, PanelHeading, Slider, TextField, Toggle } from "./primitives";
 
 export type DecorTab = "background" | "frame" | "text";
 export type PaddingSide = "top" | "right" | "bottom" | "left";
 
-const decorTabs: readonly { id: DecorTab; label: string; icon: typeof Palette }[] = [
-  { id: "background", label: "Background", icon: Palette },
-  { id: "frame", label: "Frame", icon: Frame },
-  { id: "text", label: "Text", icon: Text },
+const decorTabs: readonly { id: DecorTab; label: string; ariaLabel: string; icon: React.ReactNode }[] = [
+  { id: "background", label: "Background", ariaLabel: "Show Background controls", icon: <Palette aria-hidden="true" size={14} /> },
+  { id: "frame", label: "Frame", ariaLabel: "Show Frame controls", icon: <Frame aria-hidden="true" size={14} /> },
+  { id: "text", label: "Text", ariaLabel: "Show Text controls", icon: <Text aria-hidden="true" size={14} /> },
 ];
 
 const frameOptions: readonly { id: FrameId; label: string; icon: typeof Computer }[] = [
@@ -37,9 +42,6 @@ const frameOptions: readonly { id: FrameId; label: string; icon: typeof Computer
   { id: "laptop", label: "Laptop", icon: Computer },
   { id: "desktop", label: "Desktop", icon: Computer },
 ];
-
-const actionClass =
-  "inline-flex items-center justify-center gap-1.5 rounded-md border border-content/10 bg-content/4 px-2 py-1.5 text-[12px] font-semibold text-content outline-none transition-colors duration-120 motion-reduce:transition-none hover:border-content/15 hover:text-content focus-visible:ring-2 focus-visible:ring-accent/50 disabled:cursor-not-allowed disabled:opacity-40";
 
 export type BackgroundPanelProps = {
   activeTab: DecorTab;
@@ -88,81 +90,69 @@ export type BackgroundPanelProps = {
 export function BackgroundPanel(props: BackgroundPanelProps): React.JSX.Element {
   const { activeTab, canRedo, canUndo, styles, styleName, stylesOpen } = props;
   return (
-    <aside aria-label="Background panel" className="flex min-h-0 flex-col rounded-lg border border-content/10 bg-content/4">
+    <aside aria-label="Background panel" className="surface-panel flex min-h-0 flex-col rounded-panel">
       <div className="shrink-0 border-b border-content/10 px-2 py-2">
         <div className="flex items-center gap-1.5">
-          <button aria-label="Undo the last change" className={`${actionClass} size-8 px-0`} disabled={!canUndo} type="button" onClick={props.onUndo}>
+          <IconButton disabled={!canUndo} label="Undo the last change" size="medium" variant="outlined" onClick={props.onUndo}>
             <Undo aria-hidden="true" size={14} />
-          </button>
-          <button aria-label="Redo the last change" className={`${actionClass} size-8 px-0`} disabled={!canRedo} type="button" onClick={props.onRedo}>
+          </IconButton>
+          <IconButton disabled={!canRedo} label="Redo the last change" size="medium" variant="outlined" onClick={props.onRedo}>
             <Redo aria-hidden="true" size={14} />
-          </button>
-          <button
+          </IconButton>
+          <Button
             aria-expanded={stylesOpen}
             aria-label="Saved styles"
-            className={`${actionClass} flex-1`}
-            type="button"
+            className="h-8 flex-1"
             onClick={() => props.onStylesOpenChange(!stylesOpen)}
           >
             <Save aria-hidden="true" size={14} />
             Styles
-            {styles.length === 0 ? null : <span className="font-mono text-[11px] text-content/45">{styles.length}</span>}
-          </button>
-          <button aria-label="Reset showcase" className={`${actionClass} size-8 px-0`} type="button" onClick={props.onResetAll}>
+            {styles.length === 0 ? null : <span className="font-mono text-caption text-content/45">{styles.length}</span>}
+          </Button>
+          <IconButton label="Reset showcase" size="medium" variant="outlined" onClick={props.onResetAll}>
             <RotateCounterClockwise aria-hidden="true" size={14} />
-          </button>
+          </IconButton>
         </div>
 
         {stylesOpen ? (
-          <div className="mt-2 space-y-2 rounded-md border border-content/10 bg-content/4 p-2">
+          <div className="surface-control mt-2 space-y-2 rounded-control p-2">
             <div className="flex items-end gap-1.5">
               <div className="min-w-0 flex-1">
                 <TextField label="Style name" placeholder="Launch shots" value={styleName} onChange={props.onStyleNameChange} />
               </div>
-              <button aria-label="Save the current composition as a style" className={`${actionClass} h-8`} disabled={styleName.trim() === ""} type="button" onClick={props.onSaveStyle}>
+              <Button aria-label="Save the current composition as a style" className="h-8" disabled={styleName.trim() === ""} onClick={props.onSaveStyle}>
                 <Download aria-hidden="true" size={13} />
                 Save
-              </button>
+              </Button>
             </div>
             {styles.length === 0 ? (
-              <p className="text-[12px] leading-4 text-content/45">
+              <p className="text-label leading-4 text-content/45">
                 Save a composition once and reuse it on every future capture in one click.
               </p>
             ) : (
               <ul className="space-y-1">
                 {styles.map((style) => (
                   <li className="flex items-center gap-1" key={style.id}>
-                    <button
+                    <Button
                       aria-label={`Apply the ${style.name} style`}
-                      className={`${actionClass} min-w-0 flex-1 justify-start`}
-                      type="button"
+                      className="min-w-0 flex-1 justify-start"
                       onClick={() => props.onApplyStyle(style)}
                     >
                       <Copy aria-hidden="true" size={12} />
                       <span className="truncate">{style.name}</span>
-                    </button>
-                    <button
-                      aria-label={`Apply ${style.name} to captures sent to Showcase`}
+                    </Button>
+                    <IconButton
                       aria-pressed={style.id === props.defaultStyleId}
-                      className={`grid size-7 shrink-0 place-items-center rounded outline-none transition-colors duration-120 motion-reduce:transition-none hover:bg-content/8 focus-visible:ring-2 focus-visible:ring-accent/50 active:scale-95 motion-reduce:transform-none ${
-                        style.id === props.defaultStyleId
-                          ? "text-warning"
-                          : "text-content/45 hover:text-content"
-                      }`}
+                      className="aria-pressed:text-warning"
+                      label={`Apply ${style.name} to captures sent to Showcase`}
                       title={style.id === props.defaultStyleId ? "Default for new captures" : "Make default for new captures"}
-                      type="button"
                       onClick={() => props.onDefaultStyleChange(style.id === props.defaultStyleId ? null : style.id)}
                     >
                       <Star aria-hidden="true" size={12} strokeWidth={style.id === props.defaultStyleId ? 2.4 : 1.8} />
-                    </button>
-                    <button
-                      aria-label={`Delete the ${style.name} style`}
-                      className="grid size-7 shrink-0 place-items-center rounded text-content/45 outline-none transition-colors duration-120 motion-reduce:transition-none hover:bg-content/8 hover:text-content focus-visible:ring-2 focus-visible:ring-accent/50"
-                      type="button"
-                      onClick={() => props.onDeleteStyle(style.id)}
-                    >
+                    </IconButton>
+                    <IconButton label={`Delete the ${style.name} style`} onClick={() => props.onDeleteStyle(style.id)}>
                       <Delete aria-hidden="true" size={12} />
-                    </button>
+                    </IconButton>
                   </li>
                 ))}
               </ul>
@@ -171,25 +161,8 @@ export function BackgroundPanel(props: BackgroundPanelProps): React.JSX.Element 
         ) : null}
       </div>
 
-      <div className="grid shrink-0 grid-cols-3 border-b border-content/10 px-1 pt-1" role="tablist">
-        {decorTabs.map((tab) => {
-          const Icon = tab.icon;
-          return (
-            <button
-              aria-label={`Show ${tab.label} controls`}
-              aria-selected={activeTab === tab.id}
-              className="relative flex flex-col items-center gap-1 rounded-t-md px-1 py-2 text-[12px] font-semibold text-content/45 outline-none transition-colors duration-120 motion-reduce:transition-none hover:text-content focus-visible:ring-2 focus-visible:ring-accent/50 aria-selected:text-content"
-              key={tab.id}
-              role="tab"
-              type="button"
-              onClick={() => props.onTabChange(tab.id)}
-            >
-              <Icon aria-hidden="true" size={15} />
-              <span>{tab.label}</span>
-              {activeTab === tab.id ? <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-accent" /> : null}
-            </button>
-          );
-        })}
+      <div className="shrink-0 px-1 pt-1">
+        <PanelTabs active={activeTab} label="Background panel sections" tabs={decorTabs} onSelect={props.onTabChange} />
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-2.5" role="tabpanel">
@@ -205,6 +178,7 @@ function BackgroundControls(props: BackgroundPanelProps): React.JSX.Element {
   const { scene, libraryImages, folders, busy, search } = props;
   const activeImagePath = scene.background.kind === "image" ? scene.background.path : null;
   const activePresetId: BackgroundPresetId | null = scene.background.kind === "preset" ? scene.background.id : null;
+  const selectImage = (item: MediaItem): void => props.onPatchScene({ background: { kind: "image", path: item.path, url: item.url }, backgroundEnabled: true });
   const needle = search.trim().toLowerCase();
   const matches = (item: MediaItem): boolean => needle === "" || item.fileName.toLowerCase().includes(needle);
   const matchedLibrary = libraryImages.filter((item) => matches(item));
@@ -218,36 +192,14 @@ function BackgroundControls(props: BackgroundPanelProps): React.JSX.Element {
 
       <div className="space-y-2">
         <ControlLabel hint="Backdrop + frame + effects" label="Looks" />
-        <div className="grid grid-cols-3 gap-2">
-          {looks.map((look) => (
-            <button
-              aria-label={`Apply the ${look.label} look — ${look.hint}`}
-              className="group outline-none"
-              key={look.id}
-              title={look.hint}
-              type="button"
-              onClick={() => props.onApplyLook(look)}
-            >
-              {/* A look is a whole composition, so its card previews a framed
-                  shot on the backdrop — not just the fill, which is what the
-                  Backdrop swatches below show. */}
-              <span
-                className="grid aspect-[1.3] place-items-center rounded-md border border-content/10 shadow-sm transition-colors duration-120 motion-reduce:transition-none group-hover:scale-[1.04] group-focus-visible:ring-2 group-focus-visible:ring-accent/50"
-                style={{ background: look.swatch }}
-              >
-                <span className="block h-1/2 w-3/5 rounded-[2px] bg-content/4 shadow-[0_2px_6px_rgb(0_0_0/45%)]" />
-              </span>
-              <span className="mt-1 block truncate text-[12px] font-medium text-content/80">{look.label}</span>
-            </button>
-          ))}
-        </div>
+        <LookGrid onApply={props.onApplyLook} />
       </div>
 
       <Toggle checked={scene.backgroundEnabled} label="Background" onChange={(value) => props.onPatchScene({ backgroundEnabled: value })} />
       {scene.backgroundEnabled ? null : (
-        <p className="rounded-md border border-dashed border-content/10 px-2.5 py-2 text-[12px] leading-5 text-content/60">
-          The stage is removed entirely — the export is just the image.
-        </p>
+        <Hint>
+          The stage is removed entirely, so the export is just the image.
+        </Hint>
       )}
 
       <div className={scene.backgroundEnabled ? "space-y-2.5" : "pointer-events-none space-y-2.5 opacity-40"}>
@@ -259,28 +211,11 @@ function BackgroundControls(props: BackgroundPanelProps): React.JSX.Element {
           onReset={() => props.onPatchScene({ background: defaultSceneSettings.background, customColor: defaultSceneSettings.customColor, backgroundBlur: 0 })}
         >
           <ControlLabel hint="Only the fill behind your image" label="Backdrop fill" />
-          <button aria-label="Generate a background from the image colours" className={`${actionClass} w-full`} type="button" onClick={props.onRegenerate}>
+          <Button aria-label="Generate a background from the image colours" className="w-full" onClick={props.onRegenerate}>
             <MagicWand aria-hidden="true" size={13} />
             Match the image
-          </button>
-          <div className="grid grid-cols-3 gap-2">
-            {backgroundPresets.map((preset) => (
-              <button
-                aria-label={`Use ${preset.label} background`}
-                aria-pressed={activePresetId === preset.id}
-                className="group outline-none"
-                key={preset.id}
-                type="button"
-                onClick={() => props.onPatchScene({ background: { kind: "preset", id: preset.id } })}
-              >
-                <span
-                  className="block aspect-[1.3] rounded-md border border-content/10 shadow-sm transition-colors duration-120 motion-reduce:transition-none group-hover:scale-[1.04] group-focus-visible:ring-2 group-focus-visible:ring-accent/50 group-aria-pressed:border-accent group-aria-pressed:ring-1 group-aria-pressed:ring-accent"
-                  style={{ background: preset.swatch }}
-                />
-                <span className="mt-1 block truncate text-[12px] font-medium text-content/60">{preset.label}</span>
-              </button>
-            ))}
-          </div>
+          </Button>
+          <PresetGrid active={activePresetId} onSelect={(id) => props.onPatchScene({ background: { kind: "preset", id } })} />
           <ColorField
             label="Custom colour"
             value={scene.customColor}
@@ -313,15 +248,13 @@ function BackgroundControls(props: BackgroundPanelProps): React.JSX.Element {
         >
           <div className="flex items-center justify-between gap-2">
             <ControlLabel label="Padding" />
-            <button
-              aria-label={scene.paddingLinked ? "Unlink padding sides" : "Link padding sides"}
-              aria-pressed={scene.paddingLinked}
-              className={actionClass}
-              type="button"
+            <Chip
+              active={scene.paddingLinked}
+              label={scene.paddingLinked ? "Unlink padding sides" : "Link padding sides"}
               onClick={() => props.onPatchScene({ paddingLinked: !scene.paddingLinked })}
             >
               {scene.paddingLinked ? "Linked" : "Independent"}
-            </button>
+            </Chip>
           </div>
           <div className="grid grid-cols-2 gap-x-3 gap-y-4">
             <Slider label="Top" max={200} min={0} suffix="px" value={scene.paddingTop} onChange={(value) => props.onPaddingChange("top", value)} />
@@ -335,20 +268,20 @@ function BackgroundControls(props: BackgroundPanelProps): React.JSX.Element {
         <div className="space-y-2 pt-1">
           <ControlLabel hint="From this PC" label="Your library" />
           <div className="grid grid-cols-2 gap-2">
-            <button aria-label="Add a background image from this computer" className={actionClass} disabled={busy} type="button" onClick={props.onAddImage}>
+            <Button aria-label="Add a background image from this computer" disabled={busy} onClick={props.onAddImage}>
               <ImageAdd aria-hidden="true" size={13} />
               Add image
-            </button>
-            <button aria-label="Add a background folder from this computer" className={actionClass} disabled={busy} type="button" onClick={props.onAddFolder}>
+            </Button>
+            <Button aria-label="Add a background folder from this computer" disabled={busy} onClick={props.onAddFolder}>
               <FolderAdd aria-hidden="true" size={13} />
               Add folder
-            </button>
+            </Button>
           </div>
 
           {libraryImages.length === 0 && folders.length === 0 ? (
-            <p className="rounded-md border border-dashed border-content/10 px-2.5 py-3 text-center text-[12px] leading-5 text-content/45">
+            <Hint>
               Attach a wallpaper folder once and every image inside becomes a background.
-            </p>
+            </Hint>
           ) : (
             /* A folder can hold hundreds of files; without a filter only the
                first screenful is ever reachable. */
@@ -357,21 +290,16 @@ function BackgroundControls(props: BackgroundPanelProps): React.JSX.Element {
 
           {matchedLibrary.length > 0 ? (
             <CollapsibleSection count={matchedLibrary.length} defaultOpen icon={Image} title="Imported images">
-              <BackgroundGrid activePath={activeImagePath} images={matchedLibrary} onSelect={props.onPatchScene} />
+              <ImageGrid activePath={activeImagePath} images={matchedLibrary} label="Imported images" onSelect={selectImage} />
             </CollapsibleSection>
           ) : null}
 
           {matchedFolders.map((folder) => (
             <CollapsibleSection
               action={
-                <button
-                  aria-label={`Remove the ${folder.name} folder`}
-                  className="mr-1 grid size-7 place-items-center rounded text-content/45 outline-none transition-colors duration-120 motion-reduce:transition-none hover:bg-content/8 hover:text-content focus-visible:ring-2 focus-visible:ring-accent/50"
-                  type="button"
-                  onClick={() => props.onRemoveFolder(folder.path)}
-                >
+                <IconButton className="mr-1" label={`Remove the ${folder.name} folder`} onClick={() => props.onRemoveFolder(folder.path)}>
                   <Delete aria-hidden="true" size={12} />
-                </button>
+                </IconButton>
               }
               count={folder.images.length}
               icon={FolderAdd}
@@ -379,42 +307,14 @@ function BackgroundControls(props: BackgroundPanelProps): React.JSX.Element {
               title={folder.name}
             >
               {folder.images.length === 0 ? (
-                <p className="text-[12px] leading-5 text-content/45">No supported images in this folder.</p>
+                <p className="text-label leading-5 text-content/45">No supported images in this folder.</p>
               ) : (
-                <BackgroundGrid activePath={activeImagePath} images={folder.images} onSelect={props.onPatchScene} />
+                <ImageGrid activePath={activeImagePath} images={folder.images} label={`Images in ${folder.name}`} onSelect={selectImage} />
               )}
             </CollapsibleSection>
           ))}
         </div>
       </div>
-    </div>
-  );
-}
-
-function BackgroundGrid({
-  images,
-  activePath,
-  onSelect,
-}: {
-  images: readonly MediaItem[];
-  activePath: string | null;
-  onSelect: (patch: Partial<SceneSettings>) => void;
-}): React.JSX.Element {
-  return (
-    <div className="grid max-h-56 grid-cols-3 gap-1.5 overflow-y-auto pr-0.5">
-      {images.map((item) => (
-        <button
-          aria-label={`Use ${item.fileName} as the background`}
-          aria-pressed={activePath === item.path}
-          className="aspect-[1.3] overflow-hidden rounded border border-content/10 outline-none transition-colors duration-120 motion-reduce:transition-none hover:scale-[1.04] focus-visible:ring-2 focus-visible:ring-accent/50 aria-pressed:border-content/25 aria-pressed:ring-1 aria-pressed:ring-accent"
-          key={item.path}
-          title={item.fileName}
-          type="button"
-          onClick={() => onSelect({ background: { kind: "image", path: item.path, url: item.url }, backgroundEnabled: true })}
-        >
-          <img alt="" className="size-full object-cover" loading="lazy" src={item.url} />
-        </button>
-      ))}
     </div>
   );
 }
@@ -429,17 +329,10 @@ function FrameControls(props: BackgroundPanelProps): React.JSX.Element {
         {frameOptions.map((option) => {
           const Icon = option.icon;
           return (
-            <button
-              aria-label={`Use ${option.label} frame`}
-              aria-pressed={frame.frameId === option.id}
-              className="flex items-center gap-2 rounded-md border border-content/10 bg-content/4 px-2.5 py-2 text-left text-[12px] font-semibold text-content/80 outline-none transition-colors duration-120 motion-reduce:transition-none hover:border-content/15 focus-visible:ring-2 focus-visible:ring-accent/50 aria-pressed:border-content/25 aria-pressed:bg-content/10 aria-pressed:text-content"
-              key={option.id}
-              type="button"
-              onClick={() => props.onPatchFrame({ frameId: option.id })}
-            >
+            <Chip active={frame.frameId === option.id} key={option.id} label={`Use ${option.label} frame`} onClick={() => props.onPatchFrame({ frameId: option.id })}>
               <Icon aria-hidden="true" size={15} />
               {option.label}
-            </button>
+            </Chip>
           );
         })}
       </div>
@@ -476,15 +369,6 @@ function TextControls(props: BackgroundPanelProps): React.JSX.Element {
       {text.showTitle ? <TextField label="Title" value={text.title} onChange={(value) => props.onPatchText({ title: value }, "title")} /> : null}
       <Toggle checked={text.showNote} label="Add note" onChange={(value) => props.onPatchText({ showNote: value })} />
       {text.showNote ? <TextField label="Note" value={text.note} onChange={(value) => props.onPatchText({ note: value }, "note")} /> : null}
-      <div className="rounded-md border border-content/10 bg-content/4 px-3 py-2.5">
-        <div className="flex items-center gap-2 text-[13px] font-semibold text-content">
-          <Tick aria-hidden="true" size={14} />
-          Typography &amp; annotations
-        </div>
-        <p className="mt-1 text-[12px] leading-5 text-content/60">
-          Callouts, arrows, and redaction layers will share the same non-destructive scene model as capture editing.
-        </p>
-      </div>
     </div>
   );
 }

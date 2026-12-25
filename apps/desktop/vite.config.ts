@@ -33,6 +33,8 @@ export default defineConfig({
     sourcemap: false,
   },
   test: {
+    // The token guard test reads this file; every other stylesheet stays skipped.
+    css: { include: [/styles[\\/]tokens\.css/] },
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
     clearMocks: true,

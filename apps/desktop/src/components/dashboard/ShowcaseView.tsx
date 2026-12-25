@@ -56,7 +56,6 @@ import {
   type ShowcaseLibrary,
   type ShowcasePreset,
   type Size,
-  type StageRatioId,
   type TextSettings,
 } from "../../domain/showcase";
 import { readImagePalette } from "../../lib/imagePalette";
@@ -65,7 +64,9 @@ import { describeInvokeError, importMediaFiles, listFolderImages, savedCaptureTo
 import { useUndoable } from "../../lib/useUndoable";
 import { BackgroundPanel, type DecorTab, type PaddingSide } from "./showcase/BackgroundPanel";
 import { ImagePanel } from "./showcase/ImagePanel";
-import { NumberField } from "./showcase/primitives";
+import { NumberField } from "../ui/fields";
+import { IconSwap } from "../ui/IconSwap";
+import { Select } from "../ui/Select";
 import { CropOverlay, DemoScreenshot, EffectLayers, ShowcaseFrame } from "./showcase/stage";
 
 type PickTarget = "media" | "background";
@@ -95,11 +96,6 @@ const defaultComposition: Composition = {
   text: defaultTextSettings,
 };
 
-const toolbarButtonClass =
-  "inline-flex items-center gap-1.5 rounded-md border border-content/15 bg-content/4 px-2.5 py-1.5 text-[12px] font-semibold text-content shadow-sm outline-none transition-colors duration-120 motion-reduce:transition-none hover:border-content/25 hover:bg-content/4 focus-visible:ring-2 focus-visible:ring-accent/50 disabled:cursor-not-allowed disabled:opacity-50";
-
-const selectClass =
-  "h-7 rounded-md border border-content/15 bg-content/4 px-1.5 text-[12px] font-semibold text-content outline-none transition-colors duration-120 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-accent/50";
 
 /**
  * The Showcase studio.
@@ -743,38 +739,29 @@ export function ShowcaseView({
 
         <main
           aria-label="Showcase preview"
-          className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-content/10 bg-content/6"
+          className="flex min-h-0 min-w-0 flex-col overflow-hidden surface-panel rounded-panel"
           onDragOver={(event) => event.preventDefault()}
           onDrop={handleDrop}
         >
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-content/10 px-2.5 py-2">
-            <button aria-label="Import media from this computer" className={toolbarButtonClass} disabled={importing} type="button" onClick={() => void runImport("media")}>
+            <Button aria-label="Import media from this computer" disabled={importing} onClick={() => void runImport("media")}>
               <Upload aria-hidden="true" size={13} />
               Import media
-            </button>
+            </Button>
 
-            <label className="flex items-center gap-1.5">
-              <span className="hidden text-[12px] font-semibold text-content/80 2xl:inline">Ratio</span>
-              <select
-                aria-label="Stage aspect ratio"
-                className={`${selectClass} max-w-[132px] truncate`}
-                value={scene.aspectRatio}
-                onChange={(event) => {
-                  const id = event.currentTarget.value as StageRatioId;
-                  const entry = stageRatios.find((item) => item.id === id);
-                  patchScene({ aspectRatio: id });
-                  // Platform shapes carry their own output settings.
-                  if (entry?.scale !== undefined) setExportScale(entry.scale);
-                  if (entry?.format !== undefined) setExportFormat(entry.format);
-                }}
-              >
-                {stageRatios.map((entry) => (
-                  <option key={entry.id} value={entry.id}>
-                    {`${entry.label} — ${entry.hint}`}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <Select
+              className="max-w-40"
+              label="Stage aspect ratio"
+              options={stageRatios.map((entry) => ({ value: entry.id, label: `${entry.label}, ${entry.hint}` }))}
+              value={scene.aspectRatio}
+              onChange={(id) => {
+                const entry = stageRatios.find((item) => item.id === id);
+                patchScene({ aspectRatio: id });
+                // Platform shapes carry their own output settings.
+                if (entry?.scale !== undefined) setExportScale(entry.scale);
+                if (entry?.format !== undefined) setExportFormat(entry.format);
+              }}
+            />
             {scene.aspectRatio === "custom" ? (
               <div className="flex w-28 items-end gap-1">
                 <NumberField ariaLabel="Custom aspect width" label="W" max={64} min={1} value={scene.customAspectWidth} onChange={(value) => patchScene({ customAspectWidth: value })} />
@@ -782,31 +769,27 @@ export function ShowcaseView({
               </div>
             ) : null}
 
-            <p aria-live="polite" className="min-w-0 flex-1 truncate text-[12px] text-content/60">
+            <p aria-live="polite" className="min-w-0 flex-1 truncate text-label text-content/60">
               {status ?? activeMedia?.fileName ?? "Drop, paste, or import an image"}
             </p>
 
-            <span className="hidden font-mono text-[12px] text-content/60 xl:inline" title="Exported pixel size">
+            <span className="hidden font-mono text-label text-content/60 xl:inline" title="Exported pixel size">
               {`${String(output.width)} × ${String(output.height)}`}
             </span>
-            <select aria-label="Export scale" className={selectClass} value={String(exportScale)} onChange={(event) => setExportScale(Number(event.currentTarget.value) as ExportScale)}>
-              {exportScales.map((entry) => (
-                <option key={entry} value={String(entry)}>
-                  {`${String(entry)}×`}
-                </option>
-              ))}
-            </select>
-            <select aria-label="Export format" className={selectClass} value={exportFormat} onChange={(event) => setExportFormat(event.currentTarget.value as ExportFormat)}>
-              {exportFormats.map((entry) => (
-                <option key={entry} value={entry}>
-                  {entry.toUpperCase()}
-                </option>
-              ))}
-            </select>
-            <button aria-label="Copy the showcase to the clipboard" className={toolbarButtonClass} disabled={exporting} type="button" onClick={() => void runExport("clipboard")}>
-              {copied ? <Tick aria-hidden="true" size={13} /> : <Copy aria-hidden="true" size={13} />}
+            <Select
+              label="Export scale"
+              options={exportScales.map((entry) => ({ value: String(entry), label: `${String(entry)}×` }))}
+              value={String(exportScale)}
+              onChange={(value) => {
+                const next = exportScales.find((entry) => String(entry) === value);
+                if (next !== undefined) setExportScale(next);
+              }}
+            />
+            <Select label="Export format" options={exportFormats.map((entry) => ({ value: entry, label: entry.toUpperCase() }))} value={exportFormat} onChange={setExportFormat} />
+            <Button aria-label="Copy the showcase to the clipboard" disabled={exporting} onClick={() => void runExport("clipboard")}>
+              <IconSwap active={copied} done={<Tick size={13} />} idle={<Copy size={13} />} />
               {copied ? "Copied" : "Copy"}
-            </button>
+            </Button>
             <Button
               aria-label="Export the showcase as an image"
               variant="primary"
@@ -825,7 +808,7 @@ export function ShowcaseView({
                   <button
                     aria-label={`Show ${item.fileName} in the preview`}
                     aria-pressed={item.path === activePath}
-                    className="block size-12 overflow-hidden rounded-md border border-content/10 bg-content/4 outline-none transition-colors duration-120 motion-reduce:transition-none hover:border-content/15 focus-visible:ring-2 focus-visible:ring-accent/50 aria-pressed:border-content/25 aria-pressed:ring-1 aria-pressed:ring-accent"
+                    className="block size-12 overflow-hidden rounded-control border border-content/10 bg-content/4 transition-control hover:border-content/45 focus-ring active:scale-[0.97] aria-pressed:border-accent aria-pressed:ring-1 aria-pressed:ring-content/60 motion-reduce:active:scale-100"
                     title={`${item.fileName}, ${formatFileSize(item.sizeBytes)}`}
                     type="button"
                     onClick={() => setActivePath(item.path)}
@@ -834,7 +817,7 @@ export function ShowcaseView({
                   </button>
                   <button
                     aria-label={`Remove ${item.fileName} from the studio`}
-                    className="absolute -right-1 -top-1 hidden size-4 place-items-center rounded-full border border-content/15 bg-background-base text-content shadow-sm outline-none transition-colors duration-120 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-accent/50 group-focus-within:grid group-hover:grid"
+                    className="absolute -right-1 -top-1 hidden size-4 place-items-center rounded-full border border-content/15 bg-background-base text-content transition-control focus-ring group-focus-within:grid group-hover:grid"
                     type="button"
                     onClick={() => removeMedia(item.path)}
                   >
@@ -854,7 +837,7 @@ export function ShowcaseView({
               {scene.backgroundEnabled ? (
                 <div
                   ref={stageNodeRef}
-                  className="relative flex shrink-0 items-center justify-center overflow-hidden rounded-md border border-content/10 shadow-inner"
+                  className="relative flex shrink-0 items-center justify-center overflow-hidden rounded-control border border-content/10"
                   style={{ width: `${String(stageBox.width)}px`, height: `${String(stageBox.height)}px` }}
                 >
                   <div

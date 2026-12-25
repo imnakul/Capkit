@@ -13,7 +13,7 @@ import {
   type AudioMix, type CameraLayout, type CursorStyle, type VideoScene, type ZoomSettings,
 } from "../../domain/videoScene";
 import { loadBackgroundLibrary, pickBackgroundImage, rememberBackgroundImage } from "../../lib/backgroundLibrary";
-import { SIZE_TARGETS, exportSummary, parseSizeTarget, targetBytesFor, type SizeTarget } from "../../lib/exportSize";
+import { SIZE_TARGETS, exportSummary, targetBytesFor, type SizeTarget } from "../../lib/exportSize";
 import { pickStudioVideo } from "../../lib/recordingTauri";
 import { exportStudio } from "../../lib/studioExport";
 import { clipMotion, StudioMediaPool } from "../../lib/studioMedia";
@@ -24,16 +24,21 @@ import { type KeystrokeSettings } from "../../domain/keystrokes";
 import { clampFocus } from "../../domain/zoomKeyframes";
 import { SelectPointer, Download, Film, Palette, Pause, Play, Speaker } from "../icons";
 import { Button } from "../ui/Button";
-import { CollapsibleSection, Slider, Toggle } from "./showcase/primitives";
+import { CollapsibleSection } from "../ui/CollapsibleSection";
+import { EmptyState } from "../ui/EmptyState";
+import { Toggle } from "../ui/fields";
+import { PanelTabs } from "../ui/PanelTabs";
+import { Select } from "../ui/Select";
+import { Slider } from "../ui/Slider";
 import { AudioPanel, MotionPanel, StagePanel } from "./studio/StudioPanels";
 import { Timeline } from "./studio/Timeline";
 
 type PanelTab = "stage" | "motion" | "audio";
 
-const panelTabs: readonly { id: PanelTab; label: string; icon: typeof Palette }[] = [
-  { id: "stage", label: "Stage", icon: Palette },
-  { id: "motion", label: "Motion", icon: SelectPointer },
-  { id: "audio", label: "Audio", icon: Speaker },
+const panelTabs: readonly { id: PanelTab; label: string; ariaLabel: string; icon: React.ReactNode }[] = [
+  { id: "stage", label: "Stage", ariaLabel: "Show Stage controls", icon: <Palette aria-hidden="true" size={14} /> },
+  { id: "motion", label: "Motion", ariaLabel: "Show Motion controls", icon: <SelectPointer aria-hidden="true" size={14} /> },
+  { id: "audio", label: "Audio", ariaLabel: "Show Audio controls", icon: <Speaker aria-hidden="true" size={14} /> },
 ];
 
 /** Elements where Space must keep its native meaning (typing, opening a list, activating a focused control). */
@@ -63,7 +68,6 @@ function readLibrary(): readonly RecordingArtifacts[] {
   }
 }
 
-const selectClass = "h-7 rounded-md border border-content/15 bg-content/4 px-1.5 text-[12px] text-content outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:opacity-50";
 
 function loadDraft(source: RecordingArtifacts): StudioProject {
   const stored = readStudioProject(window.localStorage, source.id);
@@ -502,18 +506,18 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
 
   if (draft === null || focused === undefined || project === null || scene === null) {
     return (
-      <section aria-labelledby="studio-title" className="grid min-h-full place-items-center px-8 py-7 text-center">
-        <div className="max-w-sm">
-          <Film aria-hidden="true" className="mx-auto text-content/45" size={30} />
-          <h1 className="mt-3 text-[17px] font-semibold text-content" id="studio-title">
-            Nothing to edit yet
-          </h1>
-          <p className="mt-1.5 text-[13px] leading-5 text-content/60">
-            Make a recording from the Record section and it will appear here, ready to trim, style, and export.
+      <section aria-labelledby="studio-title" className="flex h-full flex-col p-2.5 xl:p-3">
+        <h1 className="sr-only" id="studio-title">
+          Studio
+        </h1>
+        <EmptyState action={<Button onClick={() => void importClip()}>Import MP4</Button>} className="flex-1" icon={Film} title="Nothing to edit yet">
+          Make a recording from the Record section and it will appear here, ready to trim, style, and export.
+        </EmptyState>
+        {status === null ? null : (
+          <p className="mt-2 text-center text-label text-warning" role="status">
+            {status}
           </p>
-          <Button className="mt-3" onClick={() => void importClip()}>Import MP4</Button>
-          {status === null ? null : <p role="status" className="mt-2 text-[12px] text-warning">{status}</p>}
-        </div>
+        )}
       </section>
     );
   }
@@ -524,49 +528,39 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
         Studio
       </h1>
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_300px] gap-3">
-        <main aria-label="Studio preview" className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-content/10 bg-content/6">
+        <main aria-label="Studio preview" className="surface-panel flex min-h-0 min-w-0 flex-col overflow-hidden rounded-panel">
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-content/10 px-2.5 py-2">
-            <button
+            <Button
               aria-label={playing ? "Pause the preview" : "Play the preview"}
-              className="inline-flex items-center gap-1.5 rounded-md border border-content/15 bg-content/4 px-2.5 py-1.5 text-[12px] font-semibold text-content outline-none transition-colors duration-120 motion-reduce:transition-none hover:bg-content/4 focus-visible:ring-2 focus-visible:ring-accent/50"
-              type="button"
               onClick={togglePlay}
             >
               {playing ? <Pause aria-hidden="true" size={13} /> : <Play aria-hidden="true" size={13} />}
               {playing ? "Pause" : "Play"}
-            </button>
+            </Button>
 
-            <p aria-live="polite" className="min-w-0 flex-1 truncate text-[12px] text-content/60">
+            <p aria-live="polite" className="min-w-0 flex-1 truncate text-label text-content/60">
               {exporting ? `Rendering ${String(Math.round(progress * 100))}%` : (status ?? `${formatDuration(duration)} after trim`)}
             </p>
 
-            {missingIds.length > 0 ? <span className="text-[12px] text-warning" role="status">Relink or remove the missing clip.</span> : null}
-            {backgroundBroken ? <span className="text-[12px] text-warning" role="status">Background image unavailable. Choose it again.</span> : null}
+            {missingIds.length > 0 ? <span className="text-label text-warning" role="status">Relink or remove the missing clip.</span> : null}
+            {backgroundBroken ? <span className="text-label text-warning" role="status">Background image unavailable. Choose it again.</span> : null}
             {encodeReady === false ? (
-              <span className="text-[12px] text-warning">Video export unavailable in this build</span>
+              <span className="text-label text-warning">Video export unavailable in this build</span>
             ) : null}
-            <button
+            <Button
               aria-label="Export as GIF"
-              className="inline-flex items-center gap-1.5 rounded-md border border-content/15 bg-content/4 px-2.5 py-1.5 text-[12px] font-semibold text-content outline-none transition-colors duration-120 motion-reduce:transition-none hover:bg-content/4 focus-visible:ring-2 focus-visible:ring-accent/50 disabled:opacity-50"
               disabled={exporting || missingIds.length > 0}
-              type="button"
               onClick={() => void runExport("gif")}
             >
               GIF
-            </button>
-            <select
-              aria-label="MP4 export size"
-              className="h-7 rounded-md border border-content/15 bg-content/4 px-1.5 text-[12px] font-semibold text-content outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:opacity-50"
+            </Button>
+            <Select
               disabled={exporting || encodeReady === false}
+              label="MP4 export size"
+              options={SIZE_TARGETS.map((option) => ({ value: option.id, label: option.label }))}
               value={sizeTarget}
-              onChange={(event) => setSizeTarget(parseSizeTarget(event.currentTarget.value))}
-            >
-              {SIZE_TARGETS.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+              onChange={setSizeTarget}
+            />
             <Button
               aria-label="Export as MP4"
               variant="primary"
@@ -583,7 +577,7 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
             <div className="relative max-h-full max-w-full" style={{ width: stageBox.width }}>
               <canvas
                 aria-label="Composed preview"
-                className="block w-full rounded-md shadow-lg"
+                className="block w-full rounded-control"
                 ref={canvasRef}
                 role="img"
                 style={{ cursor: activeZoom === undefined ? (hasCameraTrack && scene.camera.show ? "grab" : undefined) : "crosshair" }}
@@ -600,19 +594,20 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
 
           <div className="shrink-0 space-y-2 border-t border-content/10 px-2.5 py-2">
             <div className="flex flex-wrap items-center gap-1.5">
-              <select
-                aria-label="Add a recording"
-                className={selectClass}
+              <Select
+                className="max-w-44"
                 disabled={exporting}
+                label="Add a recording"
+                options={[
+                  { value: "", label: "Add recording" },
+                  ...library.map((item) => ({ value: item.id, label: `${formatDuration(item.durationSeconds)} · ${String(item.width)}×${String(item.height)}` })),
+                ]}
                 value=""
-                onChange={(event) => {
-                  const source = library.find((item) => item.id === event.currentTarget.value);
+                onChange={(id) => {
+                  const source = library.find((item) => item.id === id);
                   if (source !== undefined) append(source);
                 }}
-              >
-                <option value="">Add recording</option>
-                {library.map((item) => <option key={item.id} value={item.id}>{formatDuration(item.durationSeconds)} · {item.width}×{item.height}</option>)}
-              </select>
+              />
               <Button disabled={exporting} onClick={() => void importClip()}>Import MP4</Button>
               <Button disabled={exporting} onClick={split}>Split</Button>
               <Button disabled={exporting || clips.length < 2} onClick={removeFocused}>Remove clip</Button>
@@ -638,26 +633,9 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
           </div>
         </main>
 
-        <aside aria-label="Studio panel" className="flex min-h-0 flex-col rounded-lg border border-content/10 bg-content/4">
-          <div className="grid shrink-0 grid-cols-3 border-b border-content/10 px-1 pt-1" role="tablist">
-            {panelTabs.map((entry) => {
-              const Icon = entry.icon;
-              return (
-                <button
-                  aria-label={`Show ${entry.label} controls`}
-                  aria-selected={tab === entry.id}
-                  className="relative flex flex-col items-center gap-1 rounded-t-md px-1 py-2 text-[12px] font-semibold text-content/45 outline-none transition-colors duration-120 motion-reduce:transition-none hover:text-content focus-visible:ring-2 focus-visible:ring-accent/50 aria-selected:text-content"
-                  key={entry.id}
-                  role="tab"
-                  type="button"
-                  onClick={() => setTab(entry.id)}
-                >
-                  <Icon aria-hidden="true" size={15} />
-                  {entry.label}
-                  {tab === entry.id ? <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-accent" /> : null}
-                </button>
-              );
-            })}
+        <aside aria-label="Studio panel" className="surface-panel flex min-h-0 flex-col rounded-panel">
+          <div className="shrink-0 px-1 pt-1">
+            <PanelTabs active={tab} label="Studio panel sections" tabs={panelTabs} onSelect={setTab} />
           </div>
 
           <fieldset className="min-h-0 min-w-0 flex-1 overflow-y-auto border-0 p-2.5" disabled={exporting} role="tabpanel">

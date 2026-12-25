@@ -44,11 +44,15 @@ import {
 import { captureCursor, onScreenCursor } from "../../lib/cursor";
 import { LAYER } from "../layers";
 import { Button } from "../ui/Button";
+import { Chip } from "../ui/Chip";
+import { ColorWell } from "../ui/fields";
 import { Keycap } from "../ui/Keycap";
 import { PageHeader } from "../ui/PageHeader";
 import { Segmented } from "../ui/Segmented";
+import { Select } from "../ui/Select";
 import { SettingRow } from "../ui/SettingRow";
 import { SettingsCard } from "../ui/SettingsCard";
+import { InlineSlider } from "../ui/Slider";
 import { Switch } from "../ui/Switch";
 import {
   getStartupState,
@@ -583,25 +587,25 @@ export function SettingsView(): React.JSX.Element {
         <div className="space-y-2">
           {activeTab === "general" ? (
             <>
-              <section className="rounded-lg border border-content/10 bg-content/4 px-4 py-3">
+              <section className="surface-panel rounded-panel px-4 py-3">
                 <div className="flex items-center gap-3">
                   <Clock aria-hidden="true" className="shrink-0 text-content/60" size={16} strokeWidth={1.75} />
-                  <h2 className="text-[13px] font-semibold text-content">Open at startup</h2>
+                  <h2 className="text-body font-semibold text-content">Open at startup</h2>
                   <div className="ml-auto">
                     <Switch label="Open at startup" checked={startup.isOn} disabled={!startup.canChange || changingStartup} onChange={(enabled) => void changeStartup(enabled)} />
                   </div>
                 </div>
                 {startup.notice === null ? null : (
                   <div className="mt-2 flex items-center gap-3">
-                    <p className="min-w-0 flex-1 text-[12px] text-content/60">{startup.notice}</p>
+                    <p className="min-w-0 flex-1 text-label text-content/60">{startup.notice}</p>
                     {startup.canOpenWindowsSettings ? <Button onClick={() => void showStartupSettings()}>Open Startup settings</Button> : null}
                   </div>
                 )}
-                {startupMessage === null ? null : <p aria-live="polite" className="mt-2 text-[12px] text-content/60">{startupMessage}</p>}
+                {startupMessage === null ? null : <p aria-live="polite" className="mt-2 text-label text-content/60">{startupMessage}</p>}
               </section>
               <SettingsCard id="updates" onToggle={toggleSection} open={openSections.updates} icon={RotateCcw} title="Updates" summary={updateSummary} hint="Checks once when CapKit starts; nothing installs until you choose.">
                 {updates.status.state === "unsupported" ? (
-                  <p className="text-[12px] text-content/60">Updates come from the Microsoft Store.</p>
+                  <p className="text-label text-content/60">Updates come from the Microsoft Store.</p>
                 ) : (
                   <>
                     <SettingRow label="Check for updates automatically">
@@ -609,7 +613,7 @@ export function SettingsView(): React.JSX.Element {
                     </SettingRow>
                     <div className="mt-3 flex flex-wrap items-center gap-3">
                       <Button disabled={updates.status.state === "checking" || updates.status.state === "installing"} onClick={updates.check}>Check for updates</Button>
-                      <p aria-live="polite" className="text-[12px] text-content/60">
+                      <p aria-live="polite" className="text-label text-content/60">
                         {updates.status.state === "checking" ? "Checking…" : null}
                         {updates.status.state === "up-to-date" ? `You're on the latest version (v${updates.status.currentVersion}).` : null}
                         {updates.status.state === "available" ? `v${updates.status.version} is available.` : null}
@@ -618,7 +622,7 @@ export function SettingsView(): React.JSX.Element {
                       </p>
                       {updates.status.state === "available" ? <Button variant="primary" onClick={updates.install}>Install and restart</Button> : null}
                     </div>
-                    {updates.guardMessage === null ? null : <p className="mt-2 text-[12px] text-warning" role="alert">{updates.guardMessage}</p>}
+                    {updates.guardMessage === null ? null : <p className="mt-2 text-label text-warning" role="alert">{updates.guardMessage}</p>}
                   </>
                 )}
                 <SectionReset visible={changed.updates} onClick={() => update({ ...settings, updates: defaultSnaphubSettings.updates })} />
@@ -635,33 +639,30 @@ export function SettingsView(): React.JSX.Element {
                 <div className="flex flex-wrap gap-2">
                   {accentColors.map((color) => <ColorButton color={color} key={color} label={`Use ${color} as theme accent`} selected={settings.accentColor === color} onClick={() => update({ ...settings, accentColor: color })} />)}
                   {accentColors.some((color) => color === settings.accentColor) ? null : (
-                    <label aria-label={`Custom accent ${settings.accentColor}, choose another color`} className="relative grid size-6 cursor-pointer place-items-center rounded-full border border-content/15 ring-2 ring-accent ring-offset-2 ring-offset-background-base transition-transform duration-120 focus-within:ring-accent/50 motion-reduce:transition-none [@media(hover:hover)]:hover:scale-[1.06]" style={{ backgroundColor: settings.accentColor }}>
+                    <label aria-label={`Custom accent ${settings.accentColor}, choose another color`} className="relative grid size-6 cursor-pointer place-items-center rounded-full border border-content/15 ring-2 ring-accent ring-offset-2 ring-offset-background-base transition-control focus-within:ring-accent/50 hover:border-content/45" style={{ backgroundColor: settings.accentColor }}>
                       <Check aria-hidden="true" className="text-white mix-blend-difference" size={12} strokeWidth={2} />
                       <input className="absolute inset-0 cursor-pointer opacity-0" type="color" value={settings.accentColor} onChange={(event) => update({ ...settings, accentColor: event.currentTarget.value })} />
                     </label>
                   )}
-                  <label aria-label="Choose a custom accent color" className="relative grid size-6 cursor-pointer place-items-center rounded-full border border-dashed border-content/25 text-content/60 transition-colors duration-120 focus-within:ring-2 focus-within:ring-accent/50 hover:border-content/50 hover:text-content motion-reduce:transition-none">
+                  <label aria-label="Choose a custom accent color" className="relative grid size-6 cursor-pointer place-items-center rounded-full border border-dashed border-content/15 text-content/60 transition-control focus-within:ring-2 focus-within:ring-accent/50 hover:border-content/45 hover:text-content">
                     <Plus aria-hidden="true" size={13} />
                     <input className="absolute inset-0 cursor-pointer opacity-0" type="color" value={settings.accentColor} onChange={(event) => update({ ...settings, accentColor: event.currentTarget.value })} />
                   </label>
                 </div>
                 <div className="mt-4 flex items-center justify-between gap-4 border-t border-content/10 pt-3">
-                  <label className="text-[13px] font-medium text-content" htmlFor="glass-strength">Glass strength</label>
-                  <div className="flex items-center gap-3">
-                    <input className="w-44 accent-accent" id="glass-strength" max="100" min="0" type="range" value={settings.glassStrength} onChange={(event) => update({ ...settings, glassStrength: Number(event.currentTarget.value) })} />
-                    <span className="w-9 text-right font-mono text-[12px] tabular-nums text-content/60">{settings.glassStrength}%</span>
-                  </div>
+                  <label className="text-body font-medium text-content" htmlFor="glass-strength">Glass strength</label>
+                  <InlineSlider className="w-44" display={`${String(settings.glassStrength)}%`} id="glass-strength" max={100} min={0} value={settings.glassStrength} onChange={(glassStrength) => update({ ...settings, glassStrength })} />
                 </div>
                 <SectionReset visible={changed.accent} onClick={() => update({ ...settings, accentColor: defaultSnaphubSettings.accentColor, glassStrength: defaultSnaphubSettings.glassStrength })} />
               </SettingsCard>
               <SettingsCard id="save-location" onToggle={toggleSection} open={openSections["save-location"]} icon={FolderCog} title="Screenshot folder" summary={<span title={saveDirectory}>{shortenPath(saveDirectory)}</span>}>
                 <FolderField label="Default save location" path={saveDirectory} chooseLabel="Choose default save location" choosing={choosingDirectory} onChoose={() => void chooseSaveDirectory()} />
-                {storageMessage === null ? null : <p aria-live="polite" className="mt-2 text-[12px] text-content/60">{storageMessage}</p>}
+                {storageMessage === null ? null : <p aria-live="polite" className="mt-2 text-label text-content/60">{storageMessage}</p>}
                 <SectionReset visible onClick={() => void resetStorage()} />
               </SettingsCard>
               <SettingsCard id="save-recordings" onToggle={toggleSection} open={openSections["save-recordings"]} icon={FolderCog} title="Recording folder" summary={<span title={recordingDirectory}>{shortenPath(recordingDirectory)}</span>}>
                 <FolderField label="Default recordings location" path={recordingDirectory} chooseLabel="Choose default recordings location" choosing={choosingRecordingDirectory} onChoose={() => void chooseRecordingDirectory()} onOpen={() => void openRecordingsFolder()} openLabel="Open recordings folder" />
-                {recordingMessage === null ? null : <p aria-live="polite" className="mt-2 text-[12px] text-content/60">{recordingMessage}</p>}
+                {recordingMessage === null ? null : <p aria-live="polite" className="mt-2 text-label text-content/60">{recordingMessage}</p>}
                 <SectionReset visible onClick={() => void resetRecordings()} />
               </SettingsCard>
             </>
@@ -681,29 +682,28 @@ export function SettingsView(): React.JSX.Element {
               >
                 <div className="grid gap-5 lg:grid-cols-[1.25fr_1fr]">
                   <div>
-                    <div className="mb-2.5 flex items-center justify-between"><FieldLabel>Quick colors</FieldLabel><span className="text-[12px] tabular-nums text-content/45">{settings.palette.length} / 5 selected</span></div>
+                    <div className="mb-2.5 flex items-center justify-between"><FieldLabel>Quick colors</FieldLabel><span className="text-label tabular-nums text-content/45">{settings.palette.length} / 5 selected</span></div>
                     <div className="flex flex-wrap gap-2">
                       {[...neonColors, ...settings.customColors].filter((color, index, colors) => colors.indexOf(color) === index).map((color) => {
                         const selected = settings.palette.includes(color);
                         return <ColorButton color={color} key={color} label={`${selected ? "Remove" : "Add"} ${color}`} selected={selected} disabled={!selected && settings.palette.length === 5} onClick={() => togglePalette(color)} />;
                       })}
-                      <label aria-label="Choose a custom color" className="relative grid size-6 cursor-pointer place-items-center rounded-full border border-dashed border-content/25 text-content/60 transition-colors duration-120 hover:border-content/50 hover:text-content motion-reduce:transition-none">
+                      <label aria-label="Choose a custom color" className="relative grid size-6 cursor-pointer place-items-center rounded-full border border-dashed border-content/15 text-content/60 transition-control hover:border-content/45 hover:text-content">
                         <Plus aria-hidden="true" size={13} />
                         <input className="absolute inset-0 cursor-pointer opacity-0" type="color" value={customColor} onChange={(event) => setCustomColor(event.currentTarget.value)} />
                       </label>
                       <Button aria-label="Add custom color" onClick={addCustomColor}>Add custom</Button>
                     </div>
-                    {settings.palette.length === 5 ? <p className="mt-2 text-[12px] text-content/45">Remove one color before adding another.</p> : null}
+                    {settings.palette.length === 5 ? <p className="mt-2 text-label text-content/45">Remove one color before adding another.</p> : null}
                   </div>
                   <div className="grid grid-cols-2 gap-4">
                     <div><FieldLabel>Default color</FieldLabel><ColorSelect colors={settings.palette} value={settings.annotation.defaultColor} onChange={(defaultColor) => update({ ...settings, annotation: { ...settings.annotation, defaultColor } })} /></div>
-                    <label className="block">
+                    <div>
                       <FieldLabel>Default size</FieldLabel>
-                      <div className="mt-1.5 flex h-8 items-center gap-2.5 rounded-md border border-content/15 bg-content/4 px-2.5">
-                        <input aria-label="Default annotation size" className="min-w-0 flex-1 accent-accent" max="24" min="1" type="range" value={settings.annotation.defaultSize} onChange={(event) => update({ ...settings, annotation: { ...settings.annotation, defaultSize: Number(event.currentTarget.value) } })} />
-                        <span className="w-9 text-right font-mono text-[12px] tabular-nums text-content/60">{settings.annotation.defaultSize}px</span>
+                      <div className="mt-1.5 flex h-8 items-center">
+                        <InlineSlider aria-label="Default annotation size" className="w-32" display={`${String(settings.annotation.defaultSize)}px`} max={24} min={1} value={settings.annotation.defaultSize} onChange={(defaultSize) => update({ ...settings, annotation: { ...settings.annotation, defaultSize } })} />
                       </div>
-                    </label>
+                    </div>
                   </div>
                 </div>
                 <SettingRow label="Line style" hint="How new shapes and lines are drawn. Change it per shape from the toolbar.">
@@ -716,8 +716,7 @@ export function SettingsView(): React.JSX.Element {
                   <Segmented label="Default fill style" value={settings.annotation.fillStyle} options={fillStyleOptions} onChange={(fillStyle) => update({ ...settings, annotation: { ...settings.annotation, fillStyle } })} />
                 </SettingRow>
                 <SettingRow label="Rounded corners" hint="Corner radius for new rectangles">
-                  <input aria-label="Default corner radius" className="w-28 accent-accent" max="48" min="0" type="range" value={settings.annotation.cornerRadius} onChange={(event) => update({ ...settings, annotation: { ...settings.annotation, cornerRadius: Number(event.currentTarget.value) } })} />
-                  <span className="w-9 text-right font-mono text-[12px] tabular-nums text-content/60">{settings.annotation.cornerRadius}px</span>
+                  <InlineSlider aria-label="Default corner radius" display={`${String(settings.annotation.cornerRadius)}px`} max={48} min={0} value={settings.annotation.cornerRadius} onChange={(cornerRadius) => update({ ...settings, annotation: { ...settings.annotation, cornerRadius } })} />
                 </SettingRow>
                 <SectionReset visible={changed.colors} onClick={() => update({ ...settings, palette: defaultSnaphubSettings.palette, customColors: [], annotation: defaultSnaphubSettings.annotation })} />
               </SettingsCard>
@@ -736,9 +735,8 @@ export function SettingsView(): React.JSX.Element {
                   <Switch label="Detect controls inside windows" checked={settings.detection.uiRegions} onChange={(uiRegions) => update({ ...settings, detection: { ...settings.detection, uiRegions } })} />
                 </SettingRow>
                 <SettingRow label="Overlay tint">
-                  <input aria-label="Overlay tint color" className="size-7 cursor-pointer rounded-md border border-content/15 bg-content/4 p-0.5" type="color" value={settings.overlay.color} onChange={(event) => update({ ...settings, overlay: { ...settings.overlay, color: event.currentTarget.value } })} />
-                  <input aria-label="Overlay tint strength" className="w-28 accent-accent" max="85" min="15" type="range" value={Math.round(settings.overlay.opacity * 100)} onChange={(event) => update({ ...settings, overlay: { ...settings.overlay, opacity: Number(event.currentTarget.value) / 100 } })} />
-                  <span className="w-8 text-right font-mono text-[12px] tabular-nums text-content/60">{Math.round(settings.overlay.opacity * 100)}%</span>
+                  <ColorWell label="Overlay tint color" value={settings.overlay.color} onChange={(color) => update({ ...settings, overlay: { ...settings.overlay, color } })} />
+                  <InlineSlider aria-label="Overlay tint strength" className="w-28" display={`${String(Math.round(settings.overlay.opacity * 100))}%`} max={85} min={15} value={Math.round(settings.overlay.opacity * 100)} onChange={(percent) => update({ ...settings, overlay: { ...settings.overlay, opacity: percent / 100 } })} />
                   <InlineResetButton label="Reset overlay tint" disabled={settings.overlay.color === defaultSnaphubSettings.overlay.color && settings.overlay.opacity === defaultSnaphubSettings.overlay.opacity} onClick={() => update({ ...settings, overlay: defaultSnaphubSettings.overlay })} />
                 </SettingRow>
                 <SectionReset visible={changed.detection} onClick={resetDetection} />
@@ -751,9 +749,9 @@ export function SettingsView(): React.JSX.Element {
                   {(["crosshair", "target", "precision"] as const).map((cursorStyle) => {
                     const previewCursor = captureCursor({ enabled: true, style: cursorStyle, size: settings.cursor.size }, settings.accentColor);
                     return (
-                      <button aria-label={`Use ${cursorStyle} cursor`} aria-pressed={settings.cursor.style === cursorStyle} className="rounded-md border border-content/10 bg-content/4 px-2.5 py-2 text-left text-[12px] font-medium capitalize text-content/80 outline-none transition-colors duration-120 hover:bg-content/6 focus-visible:ring-2 focus-visible:ring-accent/50 aria-pressed:border-accent/60 aria-pressed:bg-content/8 aria-pressed:text-content motion-reduce:transition-none" key={cursorStyle} style={{ cursor: previewCursor }} type="button" onClick={() => update({ ...settings, cursor: { ...settings.cursor, style: cursorStyle } })}>
-                        {cursorStyle}
-                      </button>
+                      <Chip active={settings.cursor.style === cursorStyle} cursor={previewCursor} key={cursorStyle} label={`Use ${cursorStyle} cursor`} onClick={() => update({ ...settings, cursor: { ...settings.cursor, style: cursorStyle } })}>
+                        {capitalize(cursorStyle)}
+                      </Chip>
                     );
                   })}
                 </div>
@@ -804,31 +802,26 @@ export function SettingsView(): React.JSX.Element {
 
               <GroupLabel>Appearance</GroupLabel>
               <SettingRow label="Color">
-                <input aria-label="Custom on-screen drawing color" className="size-7 cursor-pointer rounded-md border border-content/15 bg-content/4 p-0.5" type="color" value={settings.onScreen.color} onChange={(event) => update({ ...settings, onScreen: { ...settings.onScreen, color: event.currentTarget.value } })} />
+                <ColorWell label="Custom on-screen drawing color" value={settings.onScreen.color} onChange={(color) => update({ ...settings, onScreen: { ...settings.onScreen, color } })} />
                 {neonColors.slice(0, 8).map((color) => (
                   <ColorButton color={color} key={color} label={`Use ${color} for on-screen drawing`} selected={settings.onScreen.color.toLowerCase() === color.toLowerCase()} onClick={() => update({ ...settings, onScreen: { ...settings.onScreen, color } })} />
                 ))}
               </SettingRow>
               <SettingRow label="Stroke width">
-                <input aria-label="On-screen stroke width" className="w-36 accent-accent" max="18" min="1" type="range" value={settings.onScreen.strokeSize} onChange={(event) => update({ ...settings, onScreen: { ...settings.onScreen, strokeSize: Number(event.currentTarget.value) } })} />
-                <span className="w-9 text-right font-mono text-[12px] tabular-nums text-content/60">{settings.onScreen.strokeSize}px</span>
+                <InlineSlider aria-label="On-screen stroke width" display={`${String(settings.onScreen.strokeSize)}px`} max={18} min={1} value={settings.onScreen.strokeSize} onChange={(strokeSize) => update({ ...settings, onScreen: { ...settings.onScreen, strokeSize } })} />
               </SettingRow>
               <SettingRow label="Spotlight size">
-                <input aria-label="On-screen spotlight size" className="w-36 accent-accent" max="360" min="80" step="10" type="range" value={settings.onScreen.spotlightSize} onChange={(event) => update({ ...settings, onScreen: { ...settings.onScreen, spotlightSize: Number(event.currentTarget.value) } })} />
-                <span className="w-9 text-right font-mono text-[12px] tabular-nums text-content/60">{settings.onScreen.spotlightSize}px</span>
+                <InlineSlider aria-label="On-screen spotlight size" display={`${String(settings.onScreen.spotlightSize)}px`} max={360} min={80} step={10} value={settings.onScreen.spotlightSize} onChange={(spotlightSize) => update({ ...settings, onScreen: { ...settings.onScreen, spotlightSize } })} />
               </SettingRow>
 
               <GroupLabel>Number keys</GroupLabel>
-              <p className="mb-2 text-[12px] text-content/45">Assign 0–9 once each while Screen Draw is active; the number shows on the dock tool.</p>
+              <p className="mb-2 text-label text-content/45">Assign 0–9 once each while Screen Draw is active; the number shows on the dock tool.</p>
               <div className="grid gap-x-6 sm:grid-cols-2">
                 {configurableOnScreenToolIds.map((tool) => (
-                  <label className="flex items-center gap-3 border-b border-content/8 py-1.5" key={tool}>
-                    <span className="min-w-0 flex-1 text-[13px] text-content">{onScreenToolLabels[tool]}</span>
-                    <select aria-label={`Shortcut for ${onScreenToolLabels[tool]}`} className="h-7 w-16 rounded-md border border-content/15 bg-content/4 px-2 font-mono text-[12px] text-content outline-none focus-visible:ring-2 focus-visible:ring-accent/50" value={settings.onScreen.toolShortcuts[tool]} onChange={(event) => updateOnScreenToolShortcut(tool, event.currentTarget.value)}>
-                      <option value="">Off</option>
-                      {["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"].map((key) => <option key={key} value={key}>{key}</option>)}
-                    </select>
-                  </label>
+                  <div className="flex items-center gap-3 border-b border-content/8 py-1.5" key={tool}>
+                    <span className="min-w-0 flex-1 text-body text-content">{onScreenToolLabels[tool]}</span>
+                    <Select className="w-16" label={`Shortcut for ${onScreenToolLabels[tool]}`} options={toolKeyOptions} value={settings.onScreen.toolShortcuts[tool]} onChange={(key) => updateOnScreenToolShortcut(tool, key)} />
+                  </div>
                 ))}
               </div>
 
@@ -837,9 +830,9 @@ export function SettingsView(): React.JSX.Element {
                 {(["ring", "laser", "precision", "crosshair"] as const).map((style) => {
                   const preview = onScreenCursor({ style, size: settings.onScreen.cursor.size }, settings.accentColor);
                   return (
-                    <button aria-label={`Use ${style} on-screen cursor`} aria-pressed={settings.onScreen.cursor.style === style} className="rounded-md border border-content/10 bg-content/4 px-2.5 py-2 text-left text-[12px] font-medium capitalize text-content/80 outline-none transition-colors duration-120 hover:bg-content/6 focus-visible:ring-2 focus-visible:ring-accent/50 aria-pressed:border-accent/60 aria-pressed:bg-content/8 aria-pressed:text-content motion-reduce:transition-none" key={style} style={{ cursor: preview }} type="button" onClick={() => update({ ...settings, onScreen: { ...settings.onScreen, cursor: { ...settings.onScreen.cursor, style } } })}>
-                      {style}
-                    </button>
+                    <Chip active={settings.onScreen.cursor.style === style} cursor={preview} key={style} label={`Use ${style} on-screen cursor`} onClick={() => update({ ...settings, onScreen: { ...settings.onScreen, cursor: { ...settings.onScreen.cursor, style } } })}>
+                      {capitalize(style)}
+                    </Chip>
                   );
                 })}
               </div>
@@ -866,11 +859,11 @@ export function SettingsView(): React.JSX.Element {
                 <ShortcutRow label="Capture & save" value={settings.shortcuts.captureAndSave} defaultValue={defaultSnaphubSettings.shortcuts.captureAndSave} recording={recordingShortcut === "captureAndSave"} onRecord={() => setRecordingShortcut("captureAndSave")} onReset={() => void resetShortcut("captureAndSave")} />
                 <ShortcutRow label="Start recording" value={settings.shortcuts.recordToggle} defaultValue={defaultSnaphubSettings.shortcuts.recordToggle} recording={recordingShortcut === "recordToggle"} onRecord={() => setRecordingShortcut("recordToggle")} onReset={() => void resetShortcut("recordToggle")} />
                 <GroupLabel>In capture mode</GroupLabel>
-                <p className="mb-1 text-[12px] text-content/45">Single keys, active only after you select a region.</p>
+                <p className="mb-1 text-label text-content/45">Single keys, active only after you select a region.</p>
                 <ShortcutRow label="Copy selection" value={settings.shortcuts.captureModeCopy} defaultValue={defaultSnaphubSettings.shortcuts.captureModeCopy} recording={recordingShortcut === "captureModeCopy"} onRecord={() => setRecordingShortcut("captureModeCopy")} onReset={() => void resetShortcut("captureModeCopy")} />
                 <ShortcutRow label="Copy & Save selection" value={settings.shortcuts.captureModeCopyAndSave} defaultValue={defaultSnaphubSettings.shortcuts.captureModeCopyAndSave} recording={recordingShortcut === "captureModeCopyAndSave"} onRecord={() => setRecordingShortcut("captureModeCopyAndSave")} onReset={() => void resetShortcut("captureModeCopyAndSave")} />
                 <ShortcutRow label="Save selection" value={settings.shortcuts.captureModeSave} defaultValue={defaultSnaphubSettings.shortcuts.captureModeSave} recording={recordingShortcut === "captureModeSave"} onRecord={() => setRecordingShortcut("captureModeSave")} onReset={() => void resetShortcut("captureModeSave")} />
-                {shortcutMessage === null ? null : <p aria-live="polite" className="mt-2.5 text-[12px] text-content/60">{shortcutMessage}</p>}
+                {shortcutMessage === null ? null : <p aria-live="polite" className="mt-2.5 text-label text-content/60">{shortcutMessage}</p>}
                 <SectionReset visible={changed.shortcuts} onClick={() => void resetShortcuts()} />
               </SettingsCard>
             </>
@@ -880,6 +873,8 @@ export function SettingsView(): React.JSX.Element {
     </div>
   );
 }
+
+const toolKeyOptions = [{ value: "", label: "Off" }, ...["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"].map((key) => ({ value: key, label: key }))];
 
 const sketchLevelOptions = [
   { value: "neat", label: "Neat" },
@@ -955,7 +950,7 @@ function BrowserLinkSummary(): React.JSX.Element {
       void unlisten.then((stop) => stop());
     };
   }, []);
-  if (status === null) return <span className="h-3 w-24 animate-pulse rounded bg-content/10 motion-reduce:animate-none" />;
+  if (status === null) return <span className="h-3 w-24 animate-pulse rounded-inner bg-content/10 motion-reduce:animate-none" />;
   const connected = status.connected[0];
   const text = !status.enabled
     ? "Off"
@@ -964,14 +959,14 @@ function BrowserLinkSummary(): React.JSX.Element {
       : "Waiting for the extension";
   return (
     <>
-      <span className={`size-1.5 rounded-full ${connected !== undefined ? "bg-success" : "bg-content/30"}`} />
+      <span className={`size-1.5 rounded-full ${connected !== undefined ? "bg-success" : "bg-content/45"}`} />
       {text}
     </>
   );
 }
 
 function GroupLabel({ children }: { children: React.ReactNode }): React.JSX.Element {
-  return <h3 className="mb-1 mt-5 text-[13px] font-semibold text-content">{children}</h3>;
+  return <h3 className="mb-1 mt-5 text-body font-semibold text-content">{children}</h3>;
 }
 
 type FolderFieldProps = {
@@ -989,7 +984,7 @@ function FolderField({ label, path, chooseLabel, choosing, onChoose, onOpen, ope
     <div className="flex items-center gap-2">
       <div className="min-w-0 flex-1">
         <p className="sr-only">{label}</p>
-        <p className="truncate rounded-md border border-content/15 bg-content/4 px-2.5 py-1.5 font-mono text-[12px] text-content/80" title={path}>{path}</p>
+        <p className="truncate surface-control rounded-control px-2.5 py-1.5 font-mono text-label text-content/80" title={path}>{path}</p>
       </div>
       <Button aria-label={chooseLabel} disabled={choosing} onClick={onChoose}>{choosing ? "Opening…" : "Change…"}</Button>
       {onOpen === undefined ? null : <Button aria-label={openLabel} variant="ghost" onClick={onOpen}>Open</Button>}
@@ -1033,18 +1028,18 @@ function ColorSelect({ colors, value, onChange }: ColorSelectProps): React.JSX.E
         aria-expanded={open}
         aria-haspopup="listbox"
         aria-label="Default annotation color"
-        className="flex h-8 w-full items-center gap-2 rounded-md border border-content/15 bg-content/4 px-2.5 text-left font-mono text-[12px] text-content outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-accent/50 motion-reduce:transition-none"
+        className="flex h-8 w-full items-center gap-2 surface-control rounded-control px-2.5 text-left font-mono text-label text-content transition-control focus-ring"
         type="button"
         onClick={() => setOpen((current) => !current)}
       >
         <span className="size-3.5 shrink-0 rounded-full border border-content/10" style={{ backgroundColor: value }} />
         <span className="flex-1">{value.toUpperCase()}</span>
-        <ChevronDown aria-hidden="true" className={`text-content/45 transition-transform duration-150 motion-reduce:transition-none ${open ? "rotate-180" : ""}`} size={13} />
+        <ChevronDown aria-hidden="true" className={`text-content/45 transition-transform duration-quick ${open ? "rotate-180" : ""}`} size={13} />
       </button>
       {open ? (
         <ul
           aria-label="Available annotation colors"
-          className="absolute inset-x-0 top-[calc(100%+4px)] origin-top overflow-hidden rounded-lg border border-content/10 bg-background-base py-1 shadow-xl transition-[opacity,transform] duration-[170ms] ease-arrive starting:scale-97 starting:opacity-0 motion-reduce:transition-none"
+          className="absolute inset-x-0 top-[calc(100%+4px)] origin-top overflow-hidden surface-floating rounded-panel py-1 transition-movement duration-quick ease-arrive starting:scale-95 starting:opacity-0"
           id={listboxId}
           role="listbox"
           style={{ zIndex: LAYER.popover }}
@@ -1053,7 +1048,7 @@ function ColorSelect({ colors, value, onChange }: ColorSelectProps): React.JSX.E
             <li key={color} role="none">
               <button
                 aria-selected={value === color}
-                className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left font-mono text-[12px] text-content/60 outline-none hover:bg-content/6 focus-visible:bg-content/6 aria-selected:bg-content/8 aria-selected:text-content"
+                className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left font-mono text-label text-content/60 outline-none hover:bg-content/6 focus-visible:bg-content/6 aria-selected:bg-content/8 aria-selected:text-content"
                 role="option"
                 type="button"
                 onClick={() => {
@@ -1074,7 +1069,7 @@ function ColorSelect({ colors, value, onChange }: ColorSelectProps): React.JSX.E
 }
 
 function FieldLabel({ children }: { children: React.ReactNode }): React.JSX.Element {
-  return <span className="text-[13px] font-medium text-content">{children}</span>;
+  return <span className="text-body font-medium text-content">{children}</span>;
 }
 
 type ColorButtonProps = { color: string; label: string; selected: boolean; disabled?: boolean; onClick: () => void };
@@ -1086,7 +1081,7 @@ function ColorButton({ color, label, selected, disabled = false, onClick }: Colo
     <button
       aria-label={label}
       aria-pressed={selected}
-      className="relative grid size-6 place-items-center rounded-full border border-content/15 outline-none transition-transform duration-120 focus-visible:ring-2 focus-visible:ring-accent/50 disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none [@media(hover:hover)]:hover:scale-[1.06] aria-pressed:ring-2 aria-pressed:ring-accent aria-pressed:ring-offset-2 aria-pressed:ring-offset-background-base"
+      className="relative grid size-6 place-items-center rounded-full border border-content/15 transition-control focus-ring active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 hover:border-content/45 motion-reduce:active:scale-100 aria-pressed:ring-2 aria-pressed:ring-accent aria-pressed:ring-offset-2 aria-pressed:ring-offset-background-base"
       disabled={disabled}
       style={{ backgroundColor: color }}
       type="button"
@@ -1119,7 +1114,7 @@ function ShortcutRow({ label, value, defaultValue, recording, onRecord, onReset 
       <button
         aria-label={`Configure ${label}`}
         aria-pressed={recording}
-        className="min-w-28 rounded-md border border-content/10 bg-content/6 px-2.5 py-1 text-center font-keycap text-[12px] text-content outline-none hover:bg-content/10 focus-visible:ring-2 focus-visible:ring-accent/50 aria-pressed:ring-2 aria-pressed:ring-accent"
+        className="surface-control transition-control min-w-28 rounded-control px-2.5 py-1 text-center font-keycap text-label text-content focus-ring aria-pressed:ring-2 aria-pressed:ring-accent"
         type="button"
         onClick={onRecord}
       >
