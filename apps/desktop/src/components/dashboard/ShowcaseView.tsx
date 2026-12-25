@@ -837,7 +837,7 @@ export function ShowcaseView({
             ) : null}
 
             <p aria-live="polite" className="min-w-0 flex-1 truncate text-label text-content/60">
-              {status ?? (mockupFile?.status === "missing" ? "Mockup image unavailable. Choose it again." : null) ?? activeMedia?.fileName ?? "Drop, paste, or import an image"}
+              {status ?? (mockupFile?.status === "missing" ? ((chosenMockup?.pack ?? null) === null ? "Mockup image unavailable. Choose it again." : "Mockup photo unavailable. Download it again.") : null) ?? activeMedia?.fileName ?? "Drop, paste, or import an image"}
             </p>
 
             <span className="hidden font-mono text-label text-content/60 xl:inline" title="Exported pixel size">

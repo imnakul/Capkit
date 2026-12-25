@@ -148,7 +148,8 @@ export function StudioView({ initialRecording = null, onExportingChange }: Studi
     return { width: Math.max(2, Math.round(box.width)), height: Math.max(2, Math.round(box.height)) };
   }, [areaSize, ratio]);
 
-  const mockupFile = useMockupFile(scene === null ? null : shownMockup(scene.frame)?.path ?? null);
+  const mockup = scene === null ? null : shownMockup(scene.frame);
+  const mockupFile = useMockupFile(mockup?.path ?? null);
   const mockupMissing = mockupFile?.status === "missing";
   // The focus box is drawn over a flat picture, so the tilt waits while a zoom is placed.
   const flat = !playing && activeZoom !== undefined;
@@ -574,7 +575,7 @@ export function StudioView({ initialRecording = null, onExportingChange }: Studi
 
             {missingIds.length > 0 ? <span className="text-label text-warning" role="status">Relink or remove the missing clip.</span> : null}
             {backgroundBroken ? <span className="text-label text-warning" role="status">Background image unavailable. Choose it again.</span> : null}
-            {mockupMissing ? <span className="text-label text-warning" role="status">Mockup image unavailable. Choose it again.</span> : null}
+            {mockupMissing ? <span className="text-label text-warning" role="status">{(mockup?.pack ?? null) === null ? "Mockup image unavailable. Choose it again." : "Mockup photo unavailable. Download it again."}</span> : null}
             {encodeReady === false ? (
               <span className="text-label text-warning">Video export unavailable in this build</span>
             ) : null}

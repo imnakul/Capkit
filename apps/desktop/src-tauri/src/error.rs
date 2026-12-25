@@ -30,6 +30,8 @@ pub enum SnaphubError {
     Link(String),
     #[error("SH-NOTES-001: {0}")]
     Notes(String),
+    #[error("SH-PACK-001: {0}")]
+    Pack(String),
 }
 
 impl SnaphubError {
@@ -55,6 +57,10 @@ impl SnaphubError {
 
     pub fn audio(error: impl std::fmt::Display) -> Self {
         Self::Audio(error.to_string())
+    }
+
+    pub fn pack(error: impl std::fmt::Display) -> Self {
+        Self::Pack(error.to_string())
     }
 
     pub fn startup(error: impl std::fmt::Display) -> Self {
