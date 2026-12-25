@@ -1,5 +1,6 @@
 import { save as chooseDestination } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { joinSeconds, layoutSlots, poseAt, sharpnessOf, softBelow } from "../../../domain/motionCamera";
 import {
   insertShot, mediaSize, motionModels, moveShot, newId, newShot, outputSize, patchShot, placeShots, projectSeconds, removeMedia, removeShot,
@@ -10,6 +11,7 @@ import { formatDuration } from "../../../domain/recording";
 import { frameForLook, mergeMediaItems, shownMockup, type Look, type MediaItem } from "../../../domain/showcase";
 import { loadBackgroundLibrary, pickBackgroundImage, rememberBackgroundImage } from "../../../lib/backgroundLibrary";
 import { SIZE_TARGETS, exportSummary, formatMegabytes, targetBytesFor, type SizeTarget } from "../../../lib/exportSize";
+import { registerLive } from "../../../lib/liveEditors";
 import { useMockupFile } from "../../../lib/mockupLibrary";
 import { packState, usePacks } from "../../../lib/mockupPacks";
 import { prefersReducedMotion } from "../../../lib/motion";
@@ -137,6 +139,16 @@ export function MotionEditor({ initial, onHome }: MotionEditorProps): React.JSX.
     return (): void => window.clearTimeout(timer);
   }, [project, save]);
   useEffect(() => save, [save]);
+
+  // AI control edits the open film through these, so the user can undo it.
+  const isExporting = useRef(exporting);
+  isExporting.current = exporting;
+  useEffect(() => registerLive("motion", {
+    id: initial.id,
+    read: () => latest.current,
+    apply: (next) => flushSync(() => update(next)),
+    busy: () => isExporting.current ? "The user is exporting this film. Try again when that has finished." : null,
+  }), [initial.id, update]);
 
   /* Files ------------------------------------------------------------------- */
 

@@ -108,6 +108,14 @@ The editor is in-place: the selected pixels remain the immutable source while an
 - **Implemented:** 3D phone, tablet, laptop and monitor as optional downloads (3.7 MB together). Without a graphics card, Motion says so and shows a simple version. A check in the running app is pending.
 - **Implemented:** MP4 and GIF export without sound, with progress and cancel. A large GIF shows its estimated size and suggests MP4. A check in the running app is pending.
 
+## AI control
+
+- **Implemented:** A switch in Settings → Developer, off by default, with the setup text for Claude Code and other AI apps and the names of connected apps.
+- **Implemented:** AI apps can look at pictures and MP4 videos anywhere on this computer, edit Studio pictures, Studio videos and Motion films, preview frames, and export new files to `AI exports`. Originals are never changed.
+- **Implemented:** Windows asks before each screenshot, recording and download. A check in the running app is pending.
+- **Implemented:** AI edits to an open project appear in it and can be undone. An edit made from an older state is refused, so the user's change stays.
+- **Implemented:** A recording started by an AI app shows the normal recorder controls, and either side can stop it. A check in the running app is pending.
+
 ## Settings and shortcuts
 
 - **Implemented:** Global shortcuts for Start Capture, Capture & Copy, Capture & Save, and Screen Draw.

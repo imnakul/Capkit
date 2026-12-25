@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RecordingArtifacts, RecordingSource } from "../domain/recording";
 import { RecorderDock } from "./RecorderDock";
@@ -86,8 +86,10 @@ const audioFailedListeners = vi.hoisted(() => ({
   handlers: [] as ((kind: string) => void)[],
 }));
 
-const dockEvents = vi.hoisted((): { finished: (() => void) | null } => ({
+const dockEvents = vi.hoisted((): { finished: (() => void) | null; started: (() => void) | null; stopped: (() => void) | null } => ({
   finished: null,
+  started: null,
+  stopped: null,
 }));
 
 const emittedEvents = vi.hoisted(() => ({
@@ -97,6 +99,8 @@ const emittedEvents = vi.hoisted(() => ({
 vi.mock("@tauri-apps/api/event", () => ({
   listen: (event: string, handler: never): Promise<() => void> => {
     if (event === "snaphub://camera-track-finished") dockEvents.finished = handler;
+    if (event === "snaphub://recording-started") dockEvents.started = handler;
+    if (event === "snaphub://recording-stopped") dockEvents.stopped = handler;
     return Promise.resolve((): void => undefined);
   },
   emit: (event: string): Promise<void> => {
@@ -656,6 +660,37 @@ describe("RecorderDock", () => {
       ).not.toBeInTheDocument();
     });
     expect(trigger).toHaveFocus();
+  });
+
+  it("takes over a recording an AI app starts, and leaves when the app stops it", async () => {
+    render(<RecorderDock />);
+    await screen.findByRole("button", { name: "Choose what to record" });
+    fireEvent.click(screen.getByRole("button", { name: "Recording options" }));
+    await waitFor(() => expect(dockEvents.started).not.toBeNull());
+
+    act(() => dockEvents.started?.());
+    expect(await screen.findByRole("button", { name: /^Stop/ })).toBeVisible();
+    expect(screen.queryByRole("combobox", { name: "Frame rate" })).toBeNull();
+    expect(mocks.start).not.toHaveBeenCalled();
+
+    act(() => dockEvents.stopped?.());
+    await waitFor(() => expect(mocks.close).toHaveBeenCalledOnce());
+    // The AI app's side adds it to the library.
+    expect(mocks.stop).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem("capkit.recordings.v1")).toBeNull();
+  });
+
+  it("closes instead of reporting a failure when both sides stop at once", async () => {
+    mocks.stop.mockImplementationOnce(() => {
+      dockEvents.stopped?.();
+      return Promise.reject(new Error("nothing is being recorded"));
+    });
+    render(<RecorderDock />);
+    await waitFor(() => expect(dockEvents.started).not.toBeNull());
+    act(() => dockEvents.started?.());
+    fireEvent.click(await screen.findByRole("button", { name: /^Stop/ }));
+    await waitFor(() => expect(mocks.close).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("keeps only one menu open at a time", async () => {

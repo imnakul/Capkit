@@ -19,6 +19,10 @@ pub(crate) mod windows_glass;
 #[cfg(target_os = "windows")]
 pub(crate) mod windows_ocr;
 #[cfg(target_os = "windows")]
+pub(crate) mod windows_pipe;
+#[cfg(target_os = "windows")]
+pub(crate) mod windows_prompt;
+#[cfg(target_os = "windows")]
 pub(crate) mod windows_recorder;
 #[cfg(target_os = "windows")]
 pub mod windows_shell;

@@ -285,6 +285,12 @@ impl PackStore {
         ITEMS.iter().map(|item| self.describe(item)).collect()
     }
 
+    /// The site a download comes from, to name it before anything is fetched.
+    pub fn host(&self, id: &str) -> Result<&'static str, SnaphubError> {
+        let url = PackItem::find(id)?.url;
+        Ok(url.split('/').nth(2).unwrap_or(url))
+    }
+
     /// Downloads one file, checks it and only then puts it in place.
     pub async fn download(
         &self,

@@ -10,7 +10,7 @@ use crate::domain::{
     AudioDeviceDto, RecordingArtifactsDto, RecordingRequestDto, RecordingSourceDto,
     RecordingStatsDto,
 };
-use crate::error::SnaphubError;
+use crate::error::{SnaphubError, save_problem};
 use crate::platform::{
     AudioDeviceBackend, PauseListener, RecordingSession, ScreenRecordingBackend,
     WindowCaptureExclusionBackend,
@@ -211,8 +211,10 @@ impl RecordingService {
         let (width, height, fps, duration_seconds, embedded_audio) =
             crate::platform::windows_recorder::mux::inspect_import(&display_path(&source))?;
         let id = uuid::Uuid::new_v4().to_string();
-        let directory = self.recording_directory()?.join(format!("import-{id}"));
-        std::fs::create_dir(&directory).map_err(SnaphubError::record)?;
+        let root = self.recording_directory()?;
+        let directory = root.join(format!("import-{id}"));
+        std::fs::create_dir(&directory)
+            .map_err(|error| SnaphubError::Record(save_problem(&root, &error)))?;
         let video_path = directory.join("video.mp4");
         let bytes_written = match std::fs::copy(source, &video_path) {
             Ok(bytes) => bytes,
