@@ -2,13 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   formatBytes,
   formatDuration,
-  recordingLibrarySchema,
   recordingLibraryStorageKey,
   type RecordingArtifacts,
 } from "../../domain/recording";
+import { addToRecordingLibrary, readRecordingLibrary } from "../../lib/recordingLibrary";
 import { copyRecording, openRecorder, openRecording, pickStudioVideo, recordingSupported, revealRecording } from "../../lib/recordingTauri";
 import { describeInvokeError } from "../../lib/tauri";
-import { Delete, Film, FolderOpen, Record } from "../icons";
+import { Delete, Film, FolderOpen, Motion, Record } from "../icons";
 import { Button } from "../ui/Button";
 import { cardClass, cardGridClass } from "../ui/CardGrid";
 import { EmptyState } from "../ui/EmptyState";
@@ -19,13 +19,10 @@ import { IconSwapButton } from "../ui/IconSwapButton";
 import { PageHeader } from "../ui/PageHeader";
 import { RecordingPreview } from "./RecordingPreview";
 
-/** Reads the recordings the user has made but not yet discarded. */
-function readLibrary(): readonly RecordingArtifacts[] {
-  const raw = window.localStorage.getItem(recordingLibraryStorageKey);
-  if (raw === null) return [];
-  const parsed = recordingLibrarySchema.safeParse(JSON.parse(raw) as unknown);
-  return parsed.success ? parsed.data : [];
-}
+type RecordViewProps = {
+  onEdit: (recording: RecordingArtifacts) => void;
+  onAnimate: (recording: RecordingArtifacts) => void;
+};
 
 /**
  * The Screen record section: start a recording, and find the ones you made.
@@ -34,13 +31,13 @@ function readLibrary(): readonly RecordingArtifacts[] {
  * the dock has to sit over the screen being recorded while staying out of the
  * video itself. Editing opens in Studio.
  */
-export function RecordView({ onEdit }: { onEdit: (recording: RecordingArtifacts) => void }): React.JSX.Element {
+export function RecordView({ onEdit, onAnimate }: RecordViewProps): React.JSX.Element {
   const [library, setLibrary] = useState<readonly RecordingArtifacts[]>([]);
   const [supported, setSupported] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setLibrary(readLibrary());
+    setLibrary(readRecordingLibrary());
     void recordingSupported()
       .then(setSupported)
       .catch(() => setSupported(false));
@@ -51,7 +48,7 @@ export function RecordView({ onEdit }: { onEdit: (recording: RecordingArtifacts)
   useEffect(() => {
     function onStorage(event: StorageEvent): void {
       if (event.key !== null && event.key !== recordingLibraryStorageKey) return;
-      setLibrary(readLibrary());
+      setLibrary(readRecordingLibrary());
     }
     window.addEventListener("storage", onStorage);
     return (): void => window.removeEventListener("storage", onStorage);
@@ -62,9 +59,7 @@ export function RecordView({ onEdit }: { onEdit: (recording: RecordingArtifacts)
     try {
       const source = await pickStudioVideo();
       if (source === null) return;
-      const entries = [source, ...readLibrary()];
-      window.localStorage.setItem(recordingLibraryStorageKey, JSON.stringify(entries));
-      setLibrary(entries);
+      setLibrary(addToRecordingLibrary(source));
       onEdit(source);
     } catch (cause: unknown) {
       setError(describeInvokeError(cause, "That MP4 could not be imported"));
@@ -157,6 +152,7 @@ export function RecordView({ onEdit }: { onEdit: (recording: RecordingArtifacts)
               <RecordingCard
                 item={item}
                 key={item.id}
+                onAnimate={onAnimate}
                 onCopy={copy}
                 onEdit={onEdit}
                 onOpen={(value) => void play(value)}
@@ -180,11 +176,12 @@ type RecordingCardProps = {
   onCopy: (item: RecordingArtifacts) => Promise<boolean>;
   onReveal: (item: RecordingArtifacts) => void;
   onEdit: (item: RecordingArtifacts) => void;
+  onAnimate: (item: RecordingArtifacts) => void;
   onRemove: (id: string) => void;
 };
 
 /** One recording, with Copy and Show in folder revealed on hover like screenshot cards. */
-function RecordingCard({ item, onOpen, onCopy, onReveal, onEdit, onRemove }: RecordingCardProps): React.JSX.Element {
+function RecordingCard({ item, onOpen, onCopy, onReveal, onEdit, onAnimate, onRemove }: RecordingCardProps): React.JSX.Element {
   const [copied, setCopied] = useState(false);
   const copiedTimer = useRef<number | null>(null);
 
@@ -229,6 +226,9 @@ function RecordingCard({ item, onOpen, onCopy, onReveal, onEdit, onRemove }: Rec
         <Button aria-label="Edit this recording" onClick={() => onEdit(item)}>
           Edit
         </Button>
+        <IconButton label="Animate this recording in Motion" onClick={() => onAnimate(item)}>
+          <Motion aria-hidden="true" size={13} />
+        </IconButton>
         <IconButton label="Remove this recording from the list" onClick={() => onRemove(item.id)}>
           <Delete aria-hidden="true" size={13} />
         </IconButton>

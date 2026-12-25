@@ -1,6 +1,7 @@
 type TileProps = {
   label: string;
-  active: boolean;
+  /** Chosen or not, for tiles that stay chosen. Left out when a click only starts something. */
+  active?: boolean;
   disabled?: boolean;
   title?: string;
   /** Aspect ratio and any extra layout for the tile. */
