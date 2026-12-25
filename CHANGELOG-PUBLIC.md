@@ -4,6 +4,13 @@ User-facing changes only, grouped by date under Added / Improved / Fixed.
 
 ## Unreleased
 
+### Added
+
+- Studio: click effects. Clicks can ripple like water, send a shockwave, light a spotlight or draw a double ring, with your colour, reach, strength and duration.
+- Studio: six moving backdrops with colour sets, your own colours, speed and grain.
+- Studio: tilt the video in 3D, pick a Calm, Natural or Snappy zoom, add camera blur, and magnify what's under the pointer.
+- Studio: new pointer shapes and colours. The pointer can press in on clicks, blur as it moves and hide when it's still.
+
 ### Improved
 
 - Dashboard: one consistent glass look on every page. Buttons, sliders, menus, tabs and cards now match everywhere, including Showcase and Studio.

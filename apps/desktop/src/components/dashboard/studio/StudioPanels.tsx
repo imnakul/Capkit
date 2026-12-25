@@ -8,19 +8,24 @@ import {
 import {
   cameraCorners,
   cameraShapes,
+  pointerShapes,
   type AudioMix,
   type CameraLayout,
   type CursorStyle,
+  type PointerShape,
   type VideoScene,
   type ZoomSettings,
 } from "../../../domain/videoScene";
 import { keystrokeModes, keystrokePositions, type KeystrokeMode, type KeystrokeSettings } from "../../../domain/keystrokes";
-import { SelectPointer, Frame, Image, ImageAdd, Keyboard, Layers, MagicWand, Mic, Palette, Speaker, Sparkles, Video } from "../../icons";
+import { zoomFeels, zoomFeelSettings } from "../../../domain/studioCamera";
+import { SelectPointer, Frame, Image, ImageAdd, Keyboard, Layers, MagicWand, Magnifier, MouseClick, Mic, Palette, Speaker, Sparkles, Video } from "../../icons";
 import { Button } from "../../ui/Button";
 import { Chip } from "../../ui/Chip";
 import { CollapsibleSection } from "../../ui/CollapsibleSection";
 import { ColorField, ControlLabel, Hint, Toggle } from "../../ui/fields";
+import { Segmented } from "../../ui/Segmented";
 import { Slider } from "../../ui/Slider";
+import { AnimatedBackdrop, ClickControls, MagnifierControls, TiltControls } from "./EffectControls";
 import { ImageGrid, LookGrid, PresetGrid } from "./pickers";
 
 /** `bottom-right` → `Bottom right`. */
@@ -28,6 +33,8 @@ function sentenceCase(id: string): string {
   const words = id.replace("-", " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
+
+const pointerLabels: Record<PointerShape, string> = { arrow: "Arrow", rounded: "Rounded", dot: "Dot" };
 
 export type ScenePatch = (patch: Partial<VideoScene>) => void;
 
@@ -66,7 +73,14 @@ export function StagePanel({ scene, onPatch, onApplyLook, images, pickingImage, 
       />
 
       <div className={scene.scene.backgroundEnabled ? "space-y-2.5" : "pointer-events-none space-y-2.5 opacity-40"}>
-        <CollapsibleSection defaultOpen icon={Palette} title="Backdrop">
+        <CollapsibleSection defaultOpen icon={Sparkles} title="Moving backdrop">
+          <AnimatedBackdrop
+            selected={selection.kind === "animated" ? selection : null}
+            onSelect={(background) => onPatch({ scene: { ...scene.scene, background } })}
+          />
+        </CollapsibleSection>
+
+        <CollapsibleSection defaultOpen={selection.kind !== "animated"} icon={Palette} title="Backdrop">
           <div className="space-y-2">
             <Button
               aria-label="Choose a background image from this computer"
@@ -125,6 +139,10 @@ export function StagePanel({ scene, onPatch, onApplyLook, images, pickingImage, 
           />
         </CollapsibleSection>
 
+        <CollapsibleSection icon={Frame} title="3D tilt">
+          <TiltControls tilt={scene.tilt} onChange={(tilt) => onPatch({ tilt })} />
+        </CollapsibleSection>
+
         <CollapsibleSection icon={Layers} title="Overlay">
           <div className="grid grid-cols-3 gap-1.5">
             {overlayTones.map((tone) => (
@@ -170,6 +188,7 @@ export function MotionPanel({
   hasCursorTrack,
   hasCameraTrack,
   clickCount,
+  onPatch,
   onPatchCursor,
   onPatchZoom,
   onPatchCamera,
@@ -182,6 +201,7 @@ export function MotionPanel({
   keysRecorded: boolean;
   hasCameraTrack: boolean;
   clickCount: number;
+  onPatch: ScenePatch;
   onPatchCursor: (patch: Partial<CursorStyle>) => void;
   onPatchZoom: (patch: Partial<ZoomSettings>) => void;
   onPatchCamera: (patch: Partial<CameraLayout>) => void;
@@ -216,8 +236,26 @@ export function MotionPanel({
             onChange={(value) => onPatchCursor({ smoothing: value })}
           />
           <Slider label="Size" max={220} min={60} suffix="%" value={scene.cursor.size} onChange={(value) => onPatchCursor({ size: value })} />
-          <Toggle checked={scene.cursor.clickHighlight} label="Ring on click" onChange={(value) => onPatchCursor({ clickHighlight: value })} />
+          <Segmented
+            disabled={cursorInVideo || !hasCursorTrack}
+            label="Pointer shape"
+            options={pointerShapes.map((shape) => ({ value: shape, label: pointerLabels[shape] }))}
+            value={scene.cursor.shape}
+            onChange={(shape) => onPatchCursor({ shape })}
+          />
+          <ColorField label="Pointer colour" value={scene.cursor.tint} onChange={(tint) => onPatchCursor({ tint })} />
+          <Slider hint="A soft trail behind fast moves" label="Motion blur" max={100} min={0} suffix="%" value={scene.cursor.motionBlur} onChange={(motionBlur) => onPatchCursor({ motionBlur })} />
+          <Toggle checked={scene.cursor.press} label="Press in on click" onChange={(press) => onPatchCursor({ press })} />
+          <Toggle checked={scene.cursor.hideWhenIdle} label="Hide when still" onChange={(hideWhenIdle) => onPatchCursor({ hideWhenIdle })} />
           </fieldset>
+        </CollapsibleSection>
+
+        <CollapsibleSection defaultOpen icon={MouseClick} title="Click effect">
+          <ClickControls
+            click={scene.click}
+            shown={scene.cursor.clickHighlight}
+            onChange={(clickHighlight, click) => onPatch({ cursor: { ...scene.cursor, clickHighlight }, click })}
+          />
         </CollapsibleSection>
 
         <CollapsibleSection defaultOpen icon={Sparkles} title="Zoom on click">
@@ -229,6 +267,12 @@ export function MotionPanel({
             onChange={(value) => onPatchZoom({ followTyping: value })}
           />
           <ControlLabel hint={`${String(clickCount)} clicks found`} label="Detected" />
+          <Segmented
+            label="Zoom feel"
+            options={zoomFeels.map((feel) => ({ value: feel, label: zoomFeelSettings[feel].label }))}
+            value={scene.zoom.feel}
+            onChange={(feel) => onPatchZoom({ feel, transitionSeconds: zoomFeelSettings[feel].transition })}
+          />
           <Slider label="Zoom level" max={300} min={110} suffix="%" value={Math.round(scene.zoom.scale * 100)} onChange={(value) => onPatchZoom({ scale: value / 100 })} />
           <Slider
             hint="How early the zoom starts moving"
@@ -250,6 +294,11 @@ export function MotionPanel({
             value={Math.round(scene.zoom.holdSeconds * 100)}
             onChange={(value) => onPatchZoom({ holdSeconds: value / 100 })}
           />
+          <Slider hint="Softens the picture while the camera moves" label="Camera blur" max={100} min={0} suffix="%" value={scene.zoom.motionBlur} onChange={(motionBlur) => onPatchZoom({ motionBlur })} />
+        </CollapsibleSection>
+
+        <CollapsibleSection icon={Magnifier} title="Magnifier">
+          <MagnifierControls magnifier={scene.magnifier} onChange={(magnifier) => onPatch({ magnifier })} />
         </CollapsibleSection>
 
         <CollapsibleSection icon={Keyboard} title="Keystrokes">

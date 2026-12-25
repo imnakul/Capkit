@@ -1,6 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
-import { defaultVideoScene } from "../domain/videoScene";
-import { clickPulseAt, paintFrame } from "./videoCompositor";
+import { describe, expect, it, vi, type Mock } from "vitest";
+import { animatedBackground } from "../domain/animatedBackgrounds";
+import { originalClickSettings, withClickEffect } from "../domain/clickEffects";
+import { defaultVideoScene, type VideoScene, type VideoSources } from "../domain/videoScene";
+import type { EffectLayer, FrameEffects } from "./studioGl";
+import { paintFrame } from "./videoCompositor";
 
 /**
  * A Canvas2D stand-in that records every call.
@@ -36,7 +39,7 @@ function fakeContext(): CanvasRenderingContext2D {
     translate: vi.fn(),
     scale: vi.fn(),
     createLinearGradient: vi.fn(() => gradient),
-    createRadialGradient: vi.fn(() => gradient),
+    createRadialGradient: vi.fn(() => { calls.push("createRadialGradient"); return gradient; }),
     set fillStyle(value: unknown) {
       void value;
     },
@@ -87,7 +90,7 @@ describe("paintFrame", () => {
       background: null,
       camera: null,
       cursor: null,
-      clickPulse: 0,
+      clicks: [],
       keystrokes: [],
     }, stage, [], 0);
 
@@ -107,7 +110,7 @@ describe("paintFrame", () => {
       background: null,
       camera: null,
       cursor: null,
-      clickPulse: 0,
+      clicks: [],
       keystrokes: [],
     }, stage, [], 0);
     // With no background, no padding, and no media, the only fill left is the
@@ -126,22 +129,22 @@ describe("paintFrame", () => {
       background: null,
       camera: null,
       cursor: null,
-      clickPulse: 0,
+      clicks: [],
       keystrokes: [],
     }, stage, [], 0);
     expect(context.calls).toContain("drawImage");
   });
 
-  it("does not draw a cursor when the scene hides it", () => {
+  it("keeps the ring with the pointer in scenes saved before effects could be chosen", () => {
     const context = fakeContext() as unknown as { calls: string[]; arc: ReturnType<typeof vi.fn> };
-    const scene = { ...defaultVideoScene(5), cursor: { ...defaultVideoScene(5).cursor, show: false } };
+    const scene = { ...defaultVideoScene(5), click: originalClickSettings, cursor: { ...defaultVideoScene(5).cursor, show: false } };
     paintFrame(context as unknown as CanvasRenderingContext2D, scene, {
       media: {} as CanvasImageSource,
       mediaSize,
       background: null,
       camera: null,
       cursor: { x: 500, y: 500 },
-      clickPulse: 1,
+      clicks: [{ x: 500, y: 500, progress: 0 }],
       keystrokes: [],
     }, stage, [], 0);
     // The cursor glyph is drawn via a path (moveTo/lineTo), not arc; the click
@@ -158,7 +161,7 @@ describe("paintFrame", () => {
       background: null,
       camera: null,
       cursor: { x: 500, y: 500 },
-      clickPulse: 1,
+      clicks: [{ x: 500, y: 500, progress: 0 }],
       keystrokes: [],
     }, stage, [], 0);
     expect(active.arc).toHaveBeenCalled();
@@ -170,7 +173,7 @@ describe("paintFrame", () => {
       background: null,
       camera: null,
       cursor: { x: 500, y: 500 },
-      clickPulse: 0,
+      clicks: [],
       keystrokes: [],
     }, stage, [], 0);
     expect(idle.arc).not.toHaveBeenCalled();
@@ -185,7 +188,7 @@ describe("paintFrame", () => {
       background: null,
       camera: null,
       cursor: null,
-      clickPulse: 0,
+      clicks: [],
       keystrokes: [],
     }, stage, [], 0);
     // Camera enabled but no source: only the media draw happens.
@@ -201,7 +204,7 @@ describe("paintFrame", () => {
       background: null,
       camera: cameraSource,
       cursor: null,
-      clickPulse: 0,
+      clicks: [],
       keystrokes: [],
     }, stage, [], 0);
     expect(withCamera.drawImage).toHaveBeenCalledTimes(2);
@@ -215,7 +218,7 @@ describe("paintFrame", () => {
       background: null,
       camera: null,
       cursor: null,
-      clickPulse: 0,
+      clicks: [],
       keystrokes: [
         { label: "Ctrl + C", opacity: 1 },
         { label: "Ctrl + V", opacity: 0.5 },
@@ -237,21 +240,85 @@ describe("paintFrame", () => {
       { media: {} as CanvasImageSource, camera: {} as CanvasImageSource, cursor: { x: 1, y: 1 } },
     ]) {
       expect(() =>
-        paintFrame(fakeContext(), scene, { ...sources, mediaSize, background: null, clickPulse: 0.5, keystrokes: [] }, stage, [], 0),
+        paintFrame(fakeContext(), scene, { ...sources, mediaSize, background: null, clicks: [{ x: 400, y: 300, progress: 0.5 }], keystrokes: [] }, stage, [], 0),
       ).not.toThrow();
     }
   });
 });
 
-describe("clickPulseAt", () => {
-  it("fades out over the pulse window", () => {
-    const events = [{ time: 1, kind: "down" }];
-    expect(clickPulseAt(events, 1)).toBeCloseTo(1, 1);
-    expect(clickPulseAt(events, 1.45)).toBeCloseTo(0, 1);
-    expect(clickPulseAt(events, 2)).toBe(0);
+describe("paintFrame with effects", () => {
+  const sources: VideoSources = {
+    media: {} as CanvasImageSource, mediaSize, background: null, camera: null, cursor: null,
+    clicks: [{ x: 960, y: 540, progress: 0.3 }], keystrokes: [],
+  };
+
+  const count = (context: CanvasRenderingContext2D, name: string): number =>
+    (context as unknown as { calls: string[] }).calls.filter((call) => call === name).length; // fakeContext records its calls.
+
+  function effects(works: boolean): FrameEffects & { used: string[]; waves: Mock<FrameEffects["waves"]> } {
+    const used: string[] = [];
+    const paint = (name: string) => (): boolean => { used.push(name); return works; };
+    return {
+      used,
+      layer: (): EffectLayer => ({ canvas: {} as OffscreenCanvas, context: fakeContext() as unknown as OffscreenCanvasRenderingContext2D }),
+      background: paint("background"),
+      waves: vi.fn<FrameEffects["waves"]>(paint("waves")),
+      sheet: paint("sheet"),
+    };
+  }
+
+  const scene: VideoScene = {
+    ...defaultVideoScene(5),
+    scene: { ...defaultVideoScene(5).scene, background: animatedBackground("mesh") },
+    tilt: { preset: "left", strength: 100, flattenOnZoom: true },
+  };
+
+  it("uses the moving backdrop, bent water and tilt", () => {
+    const fx = effects(true);
+    paintFrame(fakeContext(), scene, sources, stage, [], 0, fx);
+    expect(fx.used).toEqual(["background", "waves", "sheet"]);
   });
 
-  it("ignores releases", () => {
-    expect(clickPulseAt([{ time: 1, kind: "up" }], 1)).toBe(0);
+  it("bends the picture around the place that was clicked", () => {
+    const fx = effects(true);
+    paintFrame(fakeContext(), { ...scene, tilt: { ...scene.tilt, preset: "none" } }, sources, stage, [], 0, fx);
+    const [, , box, clicks] = fx.waves.mock.calls[0] ?? [];
+    expect(clicks?.[0]?.x).toBeCloseTo((box?.width ?? 0) / 2);
+    expect(clicks?.[0]?.y).toBeCloseTo((box?.height ?? 0) / 2);
+  });
+
+  it.each([["the graphics card fails", effects(false)], ["there is none", null]])("draws a flat picture with a ring when %s", (_name, fx) => {
+    const context = fakeContext();
+    paintFrame(context, scene, sources, stage, [], 0, fx);
+    expect(count(context, "drawImage")).toBe(1);
+    expect(count(context, "arc")).toBe(1);
+  });
+
+  it("faces the viewer while zoomed in", () => {
+    const fx = effects(true);
+    paintFrame(fakeContext(), scene, { ...sources, zoom: { scale: 2, cx: 0.5, cy: 0.5 } }, stage, [], 0, fx);
+    expect(fx.used).not.toContain("sheet");
+  });
+
+  it("averages several copies while the camera moves fast, and draws one while it rests", () => {
+    const flat = { ...scene, tilt: { ...scene.tilt, preset: "none" as const } };
+    const still = { scale: 1, cx: 0.5, cy: 0.5 };
+    const resting = fakeContext();
+    paintFrame(resting, flat, { ...sources, clicks: [], zoom: still, zoomBefore: still }, stage, [], 0);
+    expect(count(resting, "drawImage")).toBe(1);
+    const moving = fakeContext();
+    paintFrame(moving, flat, { ...sources, clicks: [], zoom: { scale: 1.6, cx: 0.4, cy: 0.5 }, zoomBefore: still }, stage, [], 0);
+    expect(count(moving, "drawImage")).toBeGreaterThan(1);
+  });
+
+  it("dims around the click for a spotlight, and shows the glass only when it is on", () => {
+    const flat = { ...scene, tilt: { ...scene.tilt, preset: "none" as const } };
+    const spotlight = fakeContext();
+    paintFrame(spotlight, { ...flat, click: withClickEffect(flat.click, "spotlight") }, sources, stage, [], 0);
+    expect(count(spotlight, "createRadialGradient")).toBeGreaterThan(0);
+    expect(count(spotlight, "arc")).toBe(0);
+    const glass = fakeContext();
+    paintFrame(glass, { ...flat, magnifier: { ...flat.magnifier, show: true } }, { ...sources, clicks: [], lens: { x: 960, y: 540 } }, stage, [], 0);
+    expect(count(glass, "drawImage")).toBe(2);
   });
 });

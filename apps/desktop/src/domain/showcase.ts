@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { animatedBackgroundSchema, animatedFallbackCss } from "./animatedBackgrounds";
 
 /**
  * Domain model for the Showcase studio.
@@ -96,6 +97,7 @@ export const backgroundSelectionSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("color"), value: z.string().min(1) }),
   z.object({ kind: z.literal("image"), path: z.string().min(1), url: z.string().min(1) }),
   z.object({ kind: z.literal("gradient"), value: z.string().min(1) }),
+  animatedBackgroundSchema,
 ]);
 
 export type BackgroundSelection = z.infer<typeof backgroundSelectionSchema>;
@@ -107,6 +109,7 @@ export type BackgroundSelection = z.infer<typeof backgroundSelectionSchema>;
 export function backgroundValue(selection: BackgroundSelection): string {
   if (selection.kind === "color") return selection.value;
   if (selection.kind === "gradient") return selection.value;
+  if (selection.kind === "animated") return animatedFallbackCss(selection.colors);
   if (selection.kind === "image") return `url("${selection.url}") center / cover no-repeat`;
   const preset = backgroundPresets.find((item) => item.id === selection.id);
   return preset?.background ?? backgroundPresets.at(0)?.background ?? "#171815";

@@ -27,6 +27,7 @@ import { Button } from "../ui/Button";
 import { CollapsibleSection } from "../ui/CollapsibleSection";
 import { EmptyState } from "../ui/EmptyState";
 import { Toggle } from "../ui/fields";
+import { Notice } from "../ui/Notice";
 import { PanelTabs } from "../ui/PanelTabs";
 import { Select } from "../ui/Select";
 import { Slider } from "../ui/Slider";
@@ -104,6 +105,7 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
   const [mediaRevision, refreshMedia] = useState(0);
   const [backgroundImages, setBackgroundImages] = useState<readonly MediaItem[]>([]);
   const [pickingImage, setPickingImage] = useState(false);
+  const [effectsMissing, setEffectsMissing] = useState(false);
   const [failedBackground, setFailedBackground] = useState<string | null>(null);
   const [pool] = useState(() => new StudioMediaPool(
     () => refreshMedia((current) => current + 1),
@@ -138,6 +140,14 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
     const box = fitRatioBox(ratio, { width: Math.max(320, areaSize.width), height: Math.max(200, areaSize.height) });
     return { width: Math.max(2, Math.round(box.width)), height: Math.max(2, Math.round(box.height)) };
   }, [areaSize, ratio]);
+
+  // The focus box is drawn over a flat picture, so the tilt waits while a zoom is placed.
+  const previewProject = useMemo(
+    () => project === null || playing || activeZoom === undefined || project.scene.tilt.preset === "none"
+      ? project
+      : { ...project, scene: { ...project.scene, tilt: { ...project.scene.tilt, preset: "none" as const } } },
+    [activeZoom, playing, project],
+  );
 
   useEffect(() => {
     void canEncodeVideo().then(setEncodeReady);
@@ -191,14 +201,17 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
   /** Paints the preview; returns true while playback should hold for the media to catch up. */
   const draw = useCallback((at: number, play: boolean): boolean => {
     const canvas = canvasRef.current;
-    if (canvas === null || project === null) return false;
+    if (canvas === null || previewProject === null) return false;
     if (canvas.width !== stageBox.width || canvas.height !== stageBox.height) {
       canvas.width = stageBox.width;
       canvas.height = stageBox.height;
     }
     const context = canvas.getContext("2d", { alpha: false });
-    return context !== null && pool.render(context, project, clips, at, stageBox, play);
-  }, [clips, pool, project, stageBox]);
+    if (context === null) return false;
+    const hold = pool.render(context, previewProject, clips, at, stageBox, play);
+    setEffectsMissing(!pool.effectsAvailable);
+    return hold;
+  }, [clips, pool, previewProject, stageBox]);
 
   useEffect(() => {
     if (!playing && !exporting) {
@@ -639,6 +652,11 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
           </div>
 
           <fieldset className="min-h-0 min-w-0 flex-1 overflow-y-auto border-0 p-2.5" disabled={exporting} role="tabpanel">
+            {effectsMissing ? (
+              <Notice className="mb-2.5" tone="warning">
+                Studio can’t use this computer’s graphics card, so water, tilt and moving backdrops appear in their plain form, here and in exports.
+              </Notice>
+            ) : null}
             {tab === "stage" ? <StagePanel images={backgroundImages} pickingImage={pickingImage} scene={scene} onApplyLook={applyLook} onChooseImage={() => void chooseBackgroundImage()} onPatch={patch} /> : null}
             {tab === "motion" ? (
               <div className="space-y-2.5">
@@ -659,6 +677,7 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
                   hasCursorTrack={track !== null}
                   keysRecorded={track?.keysRecorded ?? false}
                   scene={{ ...scene, zoom: { ...scene.zoom, enabled: focused.clip.autoZoom } }}
+                  onPatch={patch}
                   onPatchCamera={(next: Partial<CameraLayout>) => patch({ camera: { ...scene.camera, ...next } })}
                   onPatchCursor={(next: Partial<CursorStyle>) => patch({ cursor: { ...scene.cursor, ...next } })}
                   onPatchKeystrokes={(next: Partial<KeystrokeSettings>) => patch({ keystrokes: { ...scene.keystrokes, ...next } })}

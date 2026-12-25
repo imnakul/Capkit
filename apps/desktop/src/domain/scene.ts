@@ -1,3 +1,4 @@
+import { animatedFallbackStops } from "./animatedBackgrounds";
 import {
   backgroundPresets,
   hexToRgb,
@@ -157,6 +158,7 @@ export function backgroundPaint(selection: BackgroundSelection): BackgroundPaint
   if (selection.kind === "color") return { kind: "solid", color: selection.value };
   if (selection.kind === "image") return { kind: "image", url: selection.url };
   if (selection.kind === "gradient") return paintFromGeneratedCss(selection.value);
+  if (selection.kind === "animated") return { kind: "linear", angleDeg: 135, stops: [...animatedFallbackStops(selection.colors)] };
   const preset = presetPaints[selection.id];
   if (preset !== undefined) return preset;
   const fallback = backgroundPresets.find((entry) => entry.id === selection.id);
