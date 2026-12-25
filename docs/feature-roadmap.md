@@ -38,7 +38,7 @@ Implementation progress is tracked separately in [Current implementation status]
 - Advanced typography and image adjustments
 - Clipart, icons, stickers, reusable assets, and brand kits
 - Background removal, backgrounds, gradients, patterns, borders, shadows, and rounded corners
-- Device and browser mockups
+- Device and browser mockups (drawn devices implemented 2026-12-25 for images and video; importing your own mockup, downloadable packs and 3D models remain)
 - Social, presentation, tutorial, comparison, and numbered-step layouts
 - Templates and reusable watermark presets
 - PNG, JPEG, WebP, PDF, and later PPTX-compatible export

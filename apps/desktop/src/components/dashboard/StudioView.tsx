@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   formatDuration, recordingLibrarySchema, recordingLibraryStorageKey, type RecordingArtifacts,
 } from "../../domain/recording";
-import { fitRatioBox, mergeMediaItems, stageAspectRatio, type Look, type MediaItem, type Size } from "../../domain/showcase";
+import { fitRatioBox, frameForLook, mergeMediaItems, stageAspectRatio, type Look, type MediaItem, type Size } from "../../domain/showcase";
 import {
   appendClip, clipDuration, defaultTransitionSeconds, moveClip, newStudioProject, patchClip,
   positionClips, readStudioProject, relinkClip, removeClip, saveStudioProject, splitClip, visibleZooms,
@@ -18,7 +18,7 @@ import { pickStudioVideo } from "../../lib/recordingTauri";
 import { exportStudio } from "../../lib/studioExport";
 import { clipMotion, StudioMediaPool } from "../../lib/studioMedia";
 import { describeInvokeError } from "../../lib/tauri";
-import { videoBounds } from "../../lib/videoCompositor";
+import { videoView, visibleArea } from "../../lib/videoCompositor";
 import { canEncodeVideo } from "../../lib/videoExport";
 import { type KeystrokeSettings } from "../../domain/keystrokes";
 import { clampFocus } from "../../domain/zoomKeyframes";
@@ -322,7 +322,7 @@ export function StudioView({ initialRecording = null, onExportingChange }: Studi
   }
 
   function applyLook(look: Look): void {
-    if (scene !== null) patch({ scene: { ...scene.scene, backgroundEnabled: true, ...look.scene }, frame: { ...scene.frame, ...look.frame } });
+    if (scene !== null) patch({ scene: { ...scene.scene, backgroundEnabled: true, ...look.scene }, frame: frameForLook(scene.frame, look) });
   }
 
   function updateFocused(next: Partial<StudioClip>): void {
@@ -468,13 +468,14 @@ export function StudioView({ initialRecording = null, onExportingChange }: Studi
     setZoomId(null);
   }
 
-  const bounds = scene === null ? null : videoBounds(scene, mediaSize, stageBox);
+  const view = scene === null ? null : videoView(scene, mediaSize, stageBox);
   const focus = activeZoom === undefined ? null : clampFocus(activeZoom.cx, activeZoom.cy, activeZoom.scale);
-  const focusBox = bounds === null || focus === null || activeZoom === undefined ? null : {
-    left: `${String((bounds.x + bounds.width * (focus.cx - 0.5 / activeZoom.scale)) / stageBox.width * 100)}%`,
-    top: `${String((bounds.y + bounds.height * (focus.cy - 0.5 / activeZoom.scale)) / stageBox.height * 100)}%`,
-    width: `${String(bounds.width / activeZoom.scale / stageBox.width * 100)}%`,
-    height: `${String(bounds.height / activeZoom.scale / stageBox.height * 100)}%`,
+  const focusArea = view === null || focus === null || activeZoom === undefined ? null : visibleArea(view, { ...focus, scale: activeZoom.scale });
+  const focusBox = focusArea === null ? null : {
+    left: `${String(focusArea.x / stageBox.width * 100)}%`,
+    top: `${String(focusArea.y / stageBox.height * 100)}%`,
+    width: `${String(focusArea.width / stageBox.width * 100)}%`,
+    height: `${String(focusArea.height / stageBox.height * 100)}%`,
   };
 
   function handlePreviewDown(event: React.PointerEvent<HTMLCanvasElement>): void {
@@ -499,8 +500,8 @@ export function StudioView({ initialRecording = null, onExportingChange }: Studi
     const rect = event.currentTarget.getBoundingClientRect();
     const x = (event.clientX - rect.left) / Math.max(1, rect.width) * stageBox.width;
     const y = (event.clientY - rect.top) / Math.max(1, rect.height) * stageBox.height;
-    if (drag === "zoom" && bounds !== null && activeZoom !== undefined) {
-      updateZoom(activeZoom, clampFocus((x - bounds.x) / bounds.width, (y - bounds.y) / bounds.height, activeZoom.scale));
+    if (drag === "zoom" && view !== null && activeZoom !== undefined) {
+      updateZoom(activeZoom, clampFocus((x - view.media.x) / view.media.width, (y - view.media.y) / view.media.height, activeZoom.scale));
     } else if (drag !== "zoom") {
       patch({ camera: { ...scene.camera, position: { x: (x - drag.dx) / stageBox.width, y: (y - drag.dy) / stageBox.height } } });
     }
@@ -668,7 +669,7 @@ export function StudioView({ initialRecording = null, onExportingChange }: Studi
                 Studio can’t use this computer’s graphics card, so water, tilt and moving backdrops appear in their plain form, here and in exports.
               </Notice>
             ) : null}
-            {tab === "stage" ? <StagePanel images={backgroundImages} pickingImage={pickingImage} scene={scene} onApplyLook={applyLook} onChooseImage={() => void chooseBackgroundImage()} onPatch={patch} /> : null}
+            {tab === "stage" ? <StagePanel mediaSize={mediaSize} images={backgroundImages} pickingImage={pickingImage} scene={scene} onApplyLook={applyLook} onChooseImage={() => void chooseBackgroundImage()} onPatch={patch} /> : null}
             {tab === "motion" ? (
               <div className="space-y-2.5">
                 {activeZoom === undefined ? null : (

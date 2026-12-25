@@ -3,6 +3,7 @@ import {
   defaultEffectSettings,
   defaultSceneSettings,
   overlayTones,
+  shownDevice,
   type BackgroundPresetId,
   type FrameId,
   type FrameSettings,
@@ -12,6 +13,7 @@ import {
   type MediaItem,
   type SavedStyle,
   type SceneSettings,
+  type Size,
   type TextSettings,
 } from "../../../domain/showcase";
 import { Button } from "../../ui/Button";
@@ -22,6 +24,7 @@ import { IconButton } from "../../ui/IconButton";
 import { PanelTabs } from "../../ui/PanelTabs";
 import { Slider } from "../../ui/Slider";
 import { AnimatedBackdrop } from "../studio/EffectControls";
+import { DeviceControls } from "../studio/DeviceControls";
 import { ImageGrid, LookGrid, PresetGrid } from "../studio/pickers";
 import { EffectSliders } from "./ImagePanel";
 
@@ -34,14 +37,15 @@ const decorTabs: readonly { id: DecorTab; label: string; ariaLabel: string; icon
   { id: "text", label: "Text", ariaLabel: "Show Text controls", icon: <Text aria-hidden="true" size={14} /> },
 ];
 
-const frameOptions: readonly { id: FrameId; label: string; icon: typeof Computer }[] = [
+/** The last four came before drawn devices. Only designs that already use one still offer it. */
+const frameOptions: readonly { id: FrameId; label: string; icon: typeof Computer; replaced?: true }[] = [
   { id: "clean", label: "Clean", icon: Layers },
   { id: "browser", label: "Browser", icon: Computer },
   { id: "glass", label: "Glass", icon: Sparkles },
-  { id: "iphone", label: "Mobile", icon: Smartphone },
-  { id: "tablet", label: "Tablet", icon: Tablet },
-  { id: "laptop", label: "Laptop", icon: Computer },
-  { id: "desktop", label: "Desktop", icon: Computer },
+  { id: "iphone", label: "Mobile", icon: Smartphone, replaced: true },
+  { id: "tablet", label: "Tablet", icon: Tablet, replaced: true },
+  { id: "laptop", label: "Laptop", icon: Computer, replaced: true },
+  { id: "desktop", label: "Desktop", icon: Computer, replaced: true },
 ];
 
 export type BackgroundPanelProps = {
@@ -50,6 +54,8 @@ export type BackgroundPanelProps = {
   scene: SceneSettings;
   frame: FrameSettings;
   image: ImageSettings;
+  /** The picture after cropping and turning. */
+  mediaSize: Size;
   text: TextSettings;
   libraryImages: readonly MediaItem[];
   folders: readonly MediaFolder[];
@@ -329,16 +335,17 @@ function BackgroundControls(props: BackgroundPanelProps): React.JSX.Element {
 }
 
 function FrameControls(props: BackgroundPanelProps): React.JSX.Element {
-  const { frame, scene, image } = props;
+  const { frame, scene, image, mediaSize } = props;
+  const onDevice = shownDevice(frame) !== null;
   return (
     <div className="space-y-3">
       <PanelHeading resetLabel="Reset the frame panel" title="Choose a vessel" onReset={props.onResetFrame} />
       <Toggle checked={frame.frameEnabled} label="Show frame" onChange={(value) => props.onPatchFrame({ frameEnabled: value })} />
       <div className={frame.frameEnabled ? "grid grid-cols-2 gap-2" : "pointer-events-none grid grid-cols-2 gap-2 opacity-40"}>
-        {frameOptions.map((option) => {
+        {frameOptions.filter((option) => option.replaced !== true || option.id === frame.frameId).map((option) => {
           const Icon = option.icon;
           return (
-            <Chip active={frame.frameId === option.id} key={option.id} label={`Use ${option.label} frame`} onClick={() => props.onPatchFrame({ frameId: option.id })}>
+            <Chip active={!onDevice && frame.frameId === option.id} key={option.id} label={`Use ${option.label} frame`} onClick={() => props.onPatchFrame({ frameId: option.id, device: null })}>
               <Icon aria-hidden="true" size={15} />
               {option.label}
             </Chip>
@@ -346,11 +353,16 @@ function FrameControls(props: BackgroundPanelProps): React.JSX.Element {
         })}
       </div>
 
-      <CollapsibleSection defaultOpen icon={Frame} resetLabel="Reset the border" title="Border" onReset={() => props.onPatchFrame({ borderWidth: 0, borderColor: "#ffffff" })}>
+      <CollapsibleSection defaultOpen icon={Smartphone} title="Device">
+        <DeviceControls frame={frame} mediaSize={mediaSize} onPatchFrame={props.onPatchFrame} />
+      </CollapsibleSection>
+
+      {/* A device has its own border and corners. */}
+      {onDevice ? null : <CollapsibleSection defaultOpen icon={Frame} resetLabel="Reset the border" title="Border" onReset={() => props.onPatchFrame({ borderWidth: 0, borderColor: "#ffffff" })}>
         <Slider label="Border width" max={24} min={0} suffix="px" value={frame.borderWidth} onChange={(value) => props.onPatchFrame({ borderWidth: value }, "borderWidth")} />
         <ColorField label="Border colour" value={frame.borderColor} onChange={(value) => props.onPatchFrame({ borderColor: value }, "borderColor")} />
         <Slider label="Corner radius" max={64} min={0} suffix="px" value={scene.cornerRadius} onChange={(value) => props.onPatchScene({ cornerRadius: value }, "cornerRadius")} />
-      </CollapsibleSection>
+      </CollapsibleSection>}
 
       <CollapsibleSection defaultOpen icon={Layers} resetLabel="Reset the shadow" title="Shadow" onReset={() => props.onPatchFrame({ shadow: 48, shadowColor: "#000000", shadowSpread: 40 })}>
         <Slider label="Shadow strength" max={100} min={0} suffix="%" value={frame.shadow} onChange={(value) => props.onPatchFrame({ shadow: value }, "shadow")} />

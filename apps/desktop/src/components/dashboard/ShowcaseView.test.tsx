@@ -191,7 +191,8 @@ describe("ShowcaseView", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "Show Frame controls" }));
     expect(screen.getByRole("switch", { name: "Show frame" })).toBeChecked();
-    fireEvent.click(screen.getByRole("button", { name: "Use Mobile frame" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use the Phone device" }));
+    expect(screen.queryByRole("button", { name: "Border & shadow" })).toBeNull();
     fireEvent.click(screen.getByRole("switch", { name: "Show frame" }));
     expect(screen.getByRole("switch", { name: "Show frame" })).not.toBeChecked();
   });

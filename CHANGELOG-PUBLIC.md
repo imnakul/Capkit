@@ -10,6 +10,7 @@ User-facing changes only, grouped by date under Added / Improved / Fixed.
 - Studio: six moving backdrops with colour sets, your own colours, speed and grain.
 - Studio: tilt the video in 3D, pick a Calm, Natural or Snappy zoom, add camera blur, and magnify what's under the pointer.
 - Studio: new pointer shapes and colours. The pointer can press in on clicks, blur as it moves and hide when it's still.
+- Studio: put a screenshot or a video on a device. Choose a phone, tablet, laptop, monitor or browser window, or one of ten real models, with colours, a screen reflection and control over which part stays visible.
 - Studio: use the flowing backdrops behind screenshots too.
 
 ### Improved

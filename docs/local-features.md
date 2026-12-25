@@ -85,8 +85,9 @@ The editor is in-place: the selected pixels remain the immutable source while an
 ## Studio: images
 
 - **Implemented:** Full-width image side of Studio with saved-capture selection and still frames of the moving backdrops.
-- **Implemented:** Background enable/disable, solid colors, gradients, wallpapers, custom colors, independent top/right/bottom/left padding, linked padding, roundedness, frames, glass/browser/device treatments, shadows, image effects, title/note layers, local preset save/reset, and export composition.
+- **Implemented:** Background enable/disable, solid colors, gradients, wallpapers, custom colors, independent top/right/bottom/left padding, linked padding, roundedness, frames, glass/browser treatments, shadows, image effects, title/note layers, local preset save/reset, and export composition.
 - **Implemented:** Image dragging, zoom, four-direction positioning, tilt, and perspective/depth controls.
+- **Implemented:** Device mockups for images and video: six unbranded devices, ten real models, colours, upright or sideways, fill or show all, screen reflection and a browser address. A check in the running app is pending.
 - **Partial:** The full Studio roadmap and broad export fidelity still need manual validation.
 
 ## Recording and Studio: video

@@ -1,9 +1,10 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
 import { animatedBackground } from "../domain/animatedBackgrounds";
 import { originalClickSettings, withClickEffect } from "../domain/clickEffects";
+import { chooseDevice } from "../domain/devices";
 import { defaultVideoScene, type VideoScene, type VideoSources } from "../domain/videoScene";
 import type { EffectLayer, FrameEffects } from "./studioGl";
-import { paintFrame } from "./videoCompositor";
+import { paintFrame, videoView, visibleArea } from "./videoCompositor";
 
 /**
  * A Canvas2D stand-in that records every call.
@@ -38,6 +39,7 @@ function fakeContext(): CanvasRenderingContext2D {
     measureText: vi.fn((text: string) => ({ width: text.length * 8 })),
     translate: vi.fn(),
     scale: vi.fn(),
+    rotate: vi.fn(),
     createLinearGradient: vi.fn(() => gradient),
     createRadialGradient: vi.fn(() => { calls.push("createRadialGradient"); return gradient; }),
     set fillStyle(value: unknown) {
@@ -243,6 +245,60 @@ describe("paintFrame", () => {
         paintFrame(fakeContext(), scene, { ...sources, mediaSize, background: null, clicks: [{ x: 400, y: 300, progress: 0.5 }], keystrokes: [] }, stage, [], 0),
       ).not.toThrow();
     }
+  });
+});
+
+describe("videoView", () => {
+  const plain = defaultVideoScene(5);
+  const withDevice = (id: string): VideoScene => ({ ...plain, frame: { ...plain.frame, frameEnabled: true, device: chooseDevice(id, null) } });
+  const none = { scale: 1, cx: 0.5, cy: 0.5 };
+
+  it("gives the picture the whole frame without a device", () => {
+    const view = videoView(plain, mediaSize, stage);
+    expect(view.device).toBeNull();
+    expect(visibleArea(view, none)).toEqual({ x: view.x, y: view.y, width: view.width, height: view.height });
+  });
+
+  it("shows no device this version does not know", () => {
+    expect(videoView(withDevice("phone-2040"), mediaSize, stage)).toEqual(videoView(plain, mediaSize, stage));
+  });
+
+  it("keeps the device on the stage and the picture on its screen", () => {
+    for (const id of ["phone", "laptop", "monitor", "browser"]) {
+      const view = videoView(withDevice(id), mediaSize, stage);
+      const outer = view.device?.outer;
+      if (outer === undefined) throw new Error("The device must be placed");
+      expect(outer.x).toBeGreaterThanOrEqual(0);
+      expect(outer.y).toBeGreaterThanOrEqual(0);
+      expect(outer.x + outer.width).toBeLessThanOrEqual(stage.width);
+      expect(outer.y + outer.height).toBeLessThanOrEqual(stage.height + 1);
+      expect(view.width).toBeLessThanOrEqual(outer.width);
+      expect(outer.width / outer.height).toBeCloseTo((view.device?.art.width ?? 0) / (view.device?.art.height ?? 1), 5);
+    }
+  });
+
+  it("rests on the part of a wide recording the user kept, and never uncovers the screen", () => {
+    const scene = withDevice("phone");
+    const upright = { ...scene, frame: { ...scene.frame, device: { ...chooseDevice("phone", null), turn: "portrait" as const, focusX: 100 } } };
+    const view = videoView(upright, mediaSize, stage);
+    expect(view.media.width).toBeGreaterThan(view.width * 3);
+    expect(view.media.x + view.media.width).toBeCloseTo(view.x + view.width, 5);
+    const area = visibleArea(view, none);
+    expect(area.x).toBeCloseTo(view.x, 5);
+    expect(area.width).toBeCloseTo(view.width, 5);
+    const zoomed = visibleArea(view, { scale: 2, cx: 0, cy: 0 });
+    expect(zoomed.x).toBeCloseTo(view.media.x, 5);
+    expect(zoomed.width).toBeCloseTo(view.width / 2, 5);
+  });
+
+  it("paints the recording once, on the screen", () => {
+    const context = fakeContext() as unknown as CanvasRenderingContext2D & { calls: string[] };
+    paintFrame(context, withDevice("laptop"), {
+      media: {} as CanvasImageSource, mediaSize, background: null, camera: null, cursor: null, clicks: [], keystrokes: [],
+    }, stage, [], 0);
+    const count = (name: string): number => context.calls.filter((call) => call === name).length;
+    expect(count("drawImage")).toBe(1);
+    expect(count("save")).toBe(count("restore"));
   });
 });
 

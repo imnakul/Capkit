@@ -20,6 +20,7 @@ import {
   fitRatioBox,
   flipTransform,
   formatFileSize,
+  frameForLook,
   imageFilterValue,
   isAutoBackground,
   mediaTransform,
@@ -38,6 +39,7 @@ import {
   showcasePresetStorageKey,
   showcaseDefaultStyleStorageKey,
   showcaseStylesStorageKey,
+  shownDevice,
   spotlightGradient,
   stageAspectRatio,
   stageRatios,
@@ -58,11 +60,13 @@ import {
   type Size,
   type TextSettings,
 } from "../../domain/showcase";
+import { coverScreen, deviceArt, placeOnScreen } from "../../domain/devices";
 import { readImagePalette } from "../../lib/imagePalette";
 import { copyImageToClipboard, downloadBlob, renderStageBlob } from "../../lib/showcaseExport";
 import { describeInvokeError, importMediaFiles, listFolderImages, savedCaptureToMedia } from "../../lib/tauri";
 import { useUndoable } from "../../lib/useUndoable";
 import { BackgroundPanel, type DecorTab, type PaddingSide } from "./showcase/BackgroundPanel";
+import { DeviceFrame } from "./showcase/DeviceFrame";
 import { ImagePanel } from "./showcase/ImagePanel";
 import { NumberField } from "../ui/fields";
 import { IconSwap } from "../ui/IconSwap";
@@ -328,11 +332,21 @@ export function ShowcaseView({
   const ratioBox = ratio === null ? null : fitRatioBox(ratio, area);
   const outer = ratioBox ?? area;
   const bounds: Size = { width: Math.max(40, outer.width - paddingX), height: Math.max(40, outer.height - paddingY) };
-  const scale = containScale(oriented, bounds);
+  // Cropping shows the whole picture, so the device steps aside for it.
+  const device = cropMode ? null : shownDevice(frame);
+  const art = device === null ? null : deviceArt(device, oriented);
+  const framed: Size = art ?? oriented;
+  const fitted = containScale(framed, bounds);
+  const framedSize: Size = { width: framed.width * fitted, height: framed.height * fitted };
+  const deviceScreen = art === null ? null : coverScreen(art, { x: 0, y: 0, ...framedSize });
+  const onScreen = device === null || deviceScreen === null ? null : placeOnScreen(oriented, deviceScreen, device);
+  const scale = onScreen === null ? fitted : onScreen.width / oriented.width;
+  // The picture must meet the edge of a screen exactly; elsewhere whole pixels look sharper.
+  const px = (value: number): string => `${String(onScreen === null ? Math.round(value) : value)}px`;
   // Auto wraps the stage around the media so all four gutters equal the padding.
   const stageBox: Size = ratioBox ?? {
-    width: Math.round(oriented.width * scale) + paddingX,
-    height: Math.round(oriented.height * scale) + paddingY,
+    width: Math.round(framedSize.width) + paddingX,
+    height: Math.round(framedSize.height) + paddingY,
   };
   const displaySize: Size = { width: natural.width * scale, height: natural.height * scale };
   const cropBoxSize: Size = { width: cropped.width * scale, height: cropped.height * scale };
@@ -531,7 +545,7 @@ export function ShowcaseView({
       ...current,
       image: { ...current.image, ...look.image },
       scene: { ...current.scene, backgroundEnabled: true, ...look.scene },
-      frame: { ...current.frame, ...look.frame },
+      frame: frameForLook(current.frame, look),
     }));
     autoStyledRef.current = "*";
     setStatus(`${look.label} look applied`);
@@ -652,8 +666,57 @@ export function ShowcaseView({
     if (dragRef.current?.pointerId === event.pointerId) dragRef.current = null;
   }
 
+  const picture = (
+    <div
+      className={onScreen === null ? "relative overflow-hidden" : "absolute overflow-hidden"}
+      style={{
+        width: px(mediaBoxSize.width),
+        height: px(mediaBoxSize.height),
+        ...(onScreen === null || deviceScreen === null
+          ? {
+              borderRadius: `${String(Math.max(0, scene.cornerRadius - (frame.frameEnabled ? 4 : 0)))}px`,
+              boxShadow: frame.borderWidth > 0 ? `inset 0 0 0 ${String(frame.borderWidth)}px ${frame.borderColor}` : undefined,
+            }
+          : { left: px(onScreen.x - deviceScreen.x), top: px(onScreen.y - deviceScreen.y) }),
+        transform: flipTransform(image),
+      }}
+    >
+      <div
+        className="absolute left-1/2 top-1/2 overflow-hidden"
+        style={{
+          width: px(cropBoxSize.width),
+          height: px(cropBoxSize.height),
+          marginLeft: px(-cropBoxSize.width / 2),
+          marginTop: px(-cropBoxSize.height / 2),
+          transform: `rotate(${String(image.quarterTurns * 90)}deg)`,
+        }}
+      >
+        <div
+          className="absolute"
+          style={{
+            width: px(displaySize.width),
+            height: px(displaySize.height),
+            left: px(-displaySize.width * safeCrop.left),
+            top: px(-displaySize.height * safeCrop.top),
+            filter: imageFilterValue(image),
+          }}
+        >
+          {activeMedia === null ? (
+            <DemoScreenshot />
+          ) : (
+            <img alt={`Preview of ${activeMedia.fileName}`} className="block size-full object-fill" src={activeMedia.url} onLoad={handleMediaLoad} />
+          )}
+        </div>
+        {onScreen === null ? <EffectLayers effects={image.effects} /> : null}
+      </div>
+      {/* Outside the rotated, clipped crop box so the frame and grid are
+          never cut off by it. */}
+      {cropMode ? <CropOverlay displaySize={displaySize} image={image} onChange={updateCropInsets} /> : null}
+    </div>
+  );
+
   const artwork = (
-    <div className="relative z-10 flex max-w-full flex-col items-center gap-4" style={{ perspective: "1100px" }}>
+    <div className={`relative z-10 flex flex-col items-center gap-4 ${art === null ? "max-w-full" : "shrink-0"}`} style={{ perspective: "1100px" }}>
       <div className="relative">
         <div
           className={cropMode ? "touch-none" : "cursor-grab touch-none active:cursor-grabbing"}
@@ -663,50 +726,16 @@ export function ShowcaseView({
           onPointerMove={moveMediaDrag}
           onPointerUp={endMediaDrag}
         >
-          <ShowcaseFrame frame={frame} radius={scene.cornerRadius} tiltX={image.tiltX} tiltY={image.tiltY}>
-            <div
-              className="relative overflow-hidden"
-              style={{
-                width: `${String(Math.round(mediaBoxSize.width))}px`,
-                height: `${String(Math.round(mediaBoxSize.height))}px`,
-                borderRadius: `${String(Math.max(0, scene.cornerRadius - (frame.frameEnabled ? 4 : 0)))}px`,
-                boxShadow: frame.borderWidth > 0 ? `inset 0 0 0 ${String(frame.borderWidth)}px ${frame.borderColor}` : undefined,
-                transform: flipTransform(image),
-              }}
-            >
-              <div
-                className="absolute left-1/2 top-1/2 overflow-hidden"
-                style={{
-                  width: `${String(Math.round(cropBoxSize.width))}px`,
-                  height: `${String(Math.round(cropBoxSize.height))}px`,
-                  marginLeft: `${String(Math.round(-cropBoxSize.width / 2))}px`,
-                  marginTop: `${String(Math.round(-cropBoxSize.height / 2))}px`,
-                  transform: `rotate(${String(image.quarterTurns * 90)}deg)`,
-                }}
-              >
-                <div
-                  className="absolute"
-                  style={{
-                    width: `${String(Math.round(displaySize.width))}px`,
-                    height: `${String(Math.round(displaySize.height))}px`,
-                    left: `${String(Math.round(-displaySize.width * safeCrop.left))}px`,
-                    top: `${String(Math.round(-displaySize.height * safeCrop.top))}px`,
-                    filter: imageFilterValue(image),
-                  }}
-                >
-                  {activeMedia === null ? (
-                    <DemoScreenshot />
-                  ) : (
-                    <img alt={`Preview of ${activeMedia.fileName}`} className="block size-full object-fill" src={activeMedia.url} onLoad={handleMediaLoad} />
-                  )}
-                </div>
-                <EffectLayers effects={image.effects} />
-              </div>
-              {/* Outside the rotated, clipped crop box so the frame and grid are
-                  never cut off by it. */}
-              {cropMode ? <CropOverlay displaySize={displaySize} image={image} onChange={updateCropInsets} /> : null}
-            </div>
-          </ShowcaseFrame>
+          {device === null || art === null || deviceScreen === null ? (
+            <ShowcaseFrame frame={frame} radius={scene.cornerRadius} tiltX={image.tiltX} tiltY={image.tiltY}>
+              {picture}
+            </ShowcaseFrame>
+          ) : (
+            <DeviceFrame art={art} device={device} frame={frame} screen={deviceScreen} size={framedSize} tiltX={image.tiltX} tiltY={image.tiltY}>
+              {picture}
+              <EffectLayers effects={image.effects} />
+            </DeviceFrame>
+          )}
         </div>
         {text.showNote ? (
           <div className="absolute -right-5 -top-5 z-30 rotate-[-4deg] rounded-sm border border-stone-900/10 bg-[#d9ff43] px-2.5 py-1.5 text-[11px] font-semibold text-content shadow-lg">
@@ -895,6 +924,7 @@ export function ShowcaseView({
           folders={folders}
           frame={frame}
           image={image}
+          mediaSize={oriented}
           libraryImages={libraryImages}
           scene={scene}
           search={search}

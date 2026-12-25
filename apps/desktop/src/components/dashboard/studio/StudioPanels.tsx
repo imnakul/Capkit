@@ -1,9 +1,11 @@
 import {
   defaultEffectSettings,
   overlayTones,
+  shownDevice,
   type BackgroundPresetId,
   type Look,
   type MediaItem,
+  type Size,
 } from "../../../domain/showcase";
 import {
   cameraCorners,
@@ -18,13 +20,14 @@ import {
 } from "../../../domain/videoScene";
 import { keystrokeModes, keystrokePositions, type KeystrokeMode, type KeystrokeSettings } from "../../../domain/keystrokes";
 import { zoomFeels, zoomFeelSettings } from "../../../domain/studioCamera";
-import { SelectPointer, Frame, Image, ImageAdd, Keyboard, Layers, MagicWand, Magnifier, MouseClick, Mic, Palette, Speaker, Sparkles, Video } from "../../icons";
+import { SelectPointer, Frame, Image, ImageAdd, Keyboard, Layers, MagicWand, Magnifier, MouseClick, Mic, Palette, Speaker, Sparkles, Smartphone, Video } from "../../icons";
 import { Button } from "../../ui/Button";
 import { Chip } from "../../ui/Chip";
 import { CollapsibleSection } from "../../ui/CollapsibleSection";
 import { ColorField, ControlLabel, Hint, Toggle } from "../../ui/fields";
 import { Segmented } from "../../ui/Segmented";
 import { Slider } from "../../ui/Slider";
+import { DeviceControls } from "./DeviceControls";
 import { AnimatedBackdrop, ClickControls, MagnifierControls, TiltControls } from "./EffectControls";
 import { ImageGrid, LookGrid, PresetGrid } from "./pickers";
 
@@ -47,6 +50,8 @@ export type StagePanelProps = {
   scene: VideoScene;
   onPatch: ScenePatch;
   onApplyLook: (look: Look) => void;
+  /** The recording being framed. */
+  mediaSize: Size;
   /** Background images from this PC, shared with Showcase. */
   images: readonly MediaItem[];
   /** True while the system picker is open or the chosen file is being registered. */
@@ -55,7 +60,7 @@ export type StagePanelProps = {
 };
 
 /** Background, padding, and effects — the Showcase treatment applied to video. */
-export function StagePanel({ scene, onPatch, onApplyLook, images, pickingImage, onChooseImage }: StagePanelProps): React.JSX.Element {
+export function StagePanel({ scene, mediaSize, onPatch, onApplyLook, images, pickingImage, onChooseImage }: StagePanelProps): React.JSX.Element {
   const selection = scene.scene.background;
   const activePreset: BackgroundPresetId | null = selection.kind === "preset" ? selection.id : null;
   const activeImage = selection.kind === "image" ? selection.path : null;
@@ -65,6 +70,10 @@ export function StagePanel({ scene, onPatch, onApplyLook, images, pickingImage, 
         <ControlLabel hint="Backdrop + frame + effects" label="Looks" />
         <LookGrid onApply={onApplyLook} />
       </div>
+
+      <CollapsibleSection defaultOpen={shownDevice(scene.frame) !== null} icon={Smartphone} title="Device">
+        <DeviceControls frame={scene.frame} mediaSize={mediaSize} onPatchFrame={(patch) => onPatch({ frame: { ...scene.frame, ...patch } })} />
+      </CollapsibleSection>
 
       <Toggle
         checked={scene.scene.backgroundEnabled}
@@ -121,14 +130,17 @@ export function StagePanel({ scene, onPatch, onApplyLook, images, pickingImage, 
               })
             }
           />
-          <Slider
-            label="Corner radius"
-            max={64}
-            min={0}
-            suffix="px"
-            value={scene.scene.cornerRadius}
-            onChange={(value) => onPatch({ scene: { ...scene.scene, cornerRadius: value } })}
-          />
+          {/* A device has its own corners. */}
+          {shownDevice(scene.frame) !== null ? null : (
+            <Slider
+              label="Corner radius"
+              max={64}
+              min={0}
+              suffix="px"
+              value={scene.scene.cornerRadius}
+              onChange={(value) => onPatch({ scene: { ...scene.scene, cornerRadius: value } })}
+            />
+          )}
           <Slider
             label="Shadow"
             max={100}
