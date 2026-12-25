@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { chooseDevice } from "./devices";
 import {
   backgroundValue,
   clampCropInset,
@@ -15,9 +16,12 @@ import {
   fitScale,
   flipTransform,
   formatFileSize,
+  frameForLook,
+  frameSettingsSchema,
   hexToRgb,
   imageFilterValue,
   isAutoBackground,
+  looks,
   maxCropInset,
   mergeMediaFolders,
   mergeMediaItems,
@@ -34,6 +38,7 @@ import {
   rotateQuarterTurns,
   shadowOffset,
   shadowValue,
+  shownDevice,
   spotlightGradient,
   stageAspectRatio,
   toMediaItems,
@@ -211,6 +216,28 @@ describe("crop dragging", () => {
 
   it("mirrors the delta when the image is flipped", () => {
     expect(cropDragDelta(10, 6, { ...defaultImageSettings, flipHorizontal: true })).toEqual({ x: -10, y: 6 });
+  });
+});
+
+describe("devices in a design", () => {
+  it("opens designs from before devices, and ones with damaged device settings, without a device", () => {
+    const { device, ...before } = defaultFrameSettings;
+    expect(device).toBeNull();
+    expect(frameSettingsSchema.parse(before)).toEqual(defaultFrameSettings);
+    expect(frameSettingsSchema.parse({ ...before, device: { id: 4 } }).device).toBeNull();
+  });
+
+  it("hides the device with the frame", () => {
+    const frame = { ...defaultFrameSettings, device: chooseDevice("tablet", null) };
+    expect(shownDevice({ ...frame, frameEnabled: true })?.id).toBe("tablet");
+    expect(shownDevice({ ...frame, frameEnabled: false })).toBeNull();
+  });
+
+  it("lets a look replace the device", () => {
+    const frame = { ...defaultFrameSettings, device: chooseDevice("phone", null) };
+    const withDevice = looks.filter((look) => look.frame.device != null);
+    expect(withDevice).toHaveLength(1);
+    for (const look of looks) expect(frameForLook(frame, look).device?.id).toBe(look.frame.device?.id);
   });
 });
 

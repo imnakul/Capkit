@@ -6,6 +6,28 @@ User-facing changes only, grouped by date under Added / Improved / Fixed.
 
 ### Added
 
+- Studio: click effects. Clicks can ripple like water, send a shockwave, light a spotlight or draw a double ring, with your colour, reach, strength and duration.
+- Studio: six moving backdrops with colour sets, your own colours, speed and grain.
+- Studio: tilt the video in 3D, pick a Calm, Natural or Snappy zoom, add camera blur, and magnify what's under the pointer.
+- Studio: new pointer shapes and colours. The pointer can press in on clicks, blur as it moves and hide when it's still.
+- Studio: put a screenshot or a video on a device. Choose a phone, tablet, laptop, monitor or browser window, or one of ten real models, with colours, a screen reflection and control over which part stays visible.
+- Studio: use the flowing backdrops behind screenshots too.
+
+### Improved
+
+- Showcase and the video editor are now one Studio, with a switch between Image and Video. Your styles and drafts are kept.
+- Dashboard: one consistent glass look on every page. Buttons, sliders, menus, tabs and cards now match everywhere, including Studio.
+- Dashboard: smoother motion. Buttons respond to a press, menus grow from the pointer, and tabs and choices glide.
+- Dashboard: surfaces turn solid when Windows transparency effects are off or contrast is raised.
+
+### Fixed
+
+- Dialogs, colour pickers and copied ticks now animate instead of jumping into place.
+
+## 0.9.0 — 2026-12-24
+
+### Added
+
 - Capture: a new Context menu layout. Nothing sits around your selection; a menu with every tool and action opens once you draw the area, and right-click brings it back. Choose an icon panel or a list with submenus in Settings, stop the menu from opening automatically, or hide its style options.
 - Capture: your last used tool is ready as soon as you draw the area. Prefer a favourite tool or Select? Choose it under Start with in Settings.
 - Capture: the cursor shows the icon of the tool you're drawing with.

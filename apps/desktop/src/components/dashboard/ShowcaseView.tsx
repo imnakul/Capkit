@@ -20,6 +20,7 @@ import {
   fitRatioBox,
   flipTransform,
   formatFileSize,
+  frameForLook,
   imageFilterValue,
   isAutoBackground,
   mediaTransform,
@@ -38,6 +39,7 @@ import {
   showcasePresetStorageKey,
   showcaseDefaultStyleStorageKey,
   showcaseStylesStorageKey,
+  shownDevice,
   spotlightGradient,
   stageAspectRatio,
   stageRatios,
@@ -56,16 +58,20 @@ import {
   type ShowcaseLibrary,
   type ShowcasePreset,
   type Size,
-  type StageRatioId,
   type TextSettings,
 } from "../../domain/showcase";
+import { coverScreen, deviceArt, placeOnScreen } from "../../domain/devices";
 import { readImagePalette } from "../../lib/imagePalette";
 import { copyImageToClipboard, downloadBlob, renderStageBlob } from "../../lib/showcaseExport";
 import { describeInvokeError, importMediaFiles, listFolderImages, savedCaptureToMedia } from "../../lib/tauri";
 import { useUndoable } from "../../lib/useUndoable";
 import { BackgroundPanel, type DecorTab, type PaddingSide } from "./showcase/BackgroundPanel";
+import { DeviceFrame } from "./showcase/DeviceFrame";
 import { ImagePanel } from "./showcase/ImagePanel";
-import { NumberField } from "./showcase/primitives";
+import { NumberField } from "../ui/fields";
+import { IconSwap } from "../ui/IconSwap";
+import { Select } from "../ui/Select";
+import { StillBackdrop } from "./showcase/StillBackdrop";
 import { CropOverlay, DemoScreenshot, EffectLayers, ShowcaseFrame } from "./showcase/stage";
 
 type PickTarget = "media" | "background";
@@ -83,6 +89,9 @@ type ShowcaseViewProps = {
    * style is applied once and not again when the tab is revisited. */
   applyDefaultStyle?: boolean;
   onDefaultStyleApplied?: () => void;
+  /** False while Studio shows the video side: paste and undo then belong to it. */
+  active?: boolean;
+  onExportingChange?: (exporting: boolean) => void;
 };
 
 const demoNaturalSize: Size = { width: 1280, height: 800 };
@@ -95,14 +104,9 @@ const defaultComposition: Composition = {
   text: defaultTextSettings,
 };
 
-const toolbarButtonClass =
-  "inline-flex items-center gap-1.5 rounded-md border border-content/15 bg-content/4 px-2.5 py-1.5 text-[12px] font-semibold text-content shadow-sm outline-none transition-colors duration-120 motion-reduce:transition-none hover:border-content/25 hover:bg-content/4 focus-visible:ring-2 focus-visible:ring-accent/50 disabled:cursor-not-allowed disabled:opacity-50";
-
-const selectClass =
-  "h-7 rounded-md border border-content/15 bg-content/4 px-1.5 text-[12px] font-semibold text-content outline-none transition-colors duration-120 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-accent/50";
 
 /**
- * The Showcase studio.
+ * The image side of Studio.
  *
  * The left rail owns what happens *to* the image, the right rail owns what
  * happens *around* it, and the canvas owns framing and output. The whole
@@ -112,6 +116,8 @@ export function ShowcaseView({
   initialCapture = null,
   applyDefaultStyle = false,
   onDefaultStyleApplied,
+  active = true,
+  onExportingChange,
 }: ShowcaseViewProps): React.JSX.Element {
   const composition = useUndoable<Composition>(defaultComposition);
   const { image, scene, frame, text } = composition.value;
@@ -179,6 +185,11 @@ export function ShowcaseView({
       for (const url of urls) URL.revokeObjectURL(url);
     };
   }, []);
+
+  useEffect(() => {
+    onExportingChange?.(exporting);
+    return (): void => onExportingChange?.(false);
+  }, [exporting, onExportingChange]);
 
   useEffect(() => {
     if (initialCapture === null) return;
@@ -321,11 +332,21 @@ export function ShowcaseView({
   const ratioBox = ratio === null ? null : fitRatioBox(ratio, area);
   const outer = ratioBox ?? area;
   const bounds: Size = { width: Math.max(40, outer.width - paddingX), height: Math.max(40, outer.height - paddingY) };
-  const scale = containScale(oriented, bounds);
+  // Cropping shows the whole picture, so the device steps aside for it.
+  const device = cropMode ? null : shownDevice(frame);
+  const art = device === null ? null : deviceArt(device, oriented);
+  const framed: Size = art ?? oriented;
+  const fitted = containScale(framed, bounds);
+  const framedSize: Size = { width: framed.width * fitted, height: framed.height * fitted };
+  const deviceScreen = art === null ? null : coverScreen(art, { x: 0, y: 0, ...framedSize });
+  const onScreen = device === null || deviceScreen === null ? null : placeOnScreen(oriented, deviceScreen, device);
+  const scale = onScreen === null ? fitted : onScreen.width / oriented.width;
+  // The picture must meet the edge of a screen exactly; elsewhere whole pixels look sharper.
+  const px = (value: number): string => `${String(onScreen === null ? Math.round(value) : value)}px`;
   // Auto wraps the stage around the media so all four gutters equal the padding.
   const stageBox: Size = ratioBox ?? {
-    width: Math.round(oriented.width * scale) + paddingX,
-    height: Math.round(oriented.height * scale) + paddingY,
+    width: Math.round(framedSize.width) + paddingX,
+    height: Math.round(framedSize.height) + paddingY,
   };
   const displaySize: Size = { width: natural.width * scale, height: natural.height * scale };
   const cropBoxSize: Size = { width: cropped.width * scale, height: cropped.height * scale };
@@ -394,7 +415,7 @@ export function ShowcaseView({
     setImporting(true);
     setStatus(null);
     try {
-      const items = await pickImages(target === "media" ? "Import media into Showcase" : "Choose a background image");
+      const items = await pickImages(target === "media" ? "Import media into Studio" : "Choose a background image");
       if (items.length === 0) return;
       if (target === "media") {
         adoptMedia(items);
@@ -443,6 +464,7 @@ export function ShowcaseView({
 
   // Most screenshots arrive on the clipboard, so paste is bound view-wide.
   useEffect(() => {
+    if (!active) return;
     function onPaste(event: ClipboardEvent): void {
       const files = Array.from(event.clipboardData?.files ?? []).filter((file) => file.type.startsWith("image/"));
       if (files.length === 0) return;
@@ -467,9 +489,10 @@ export function ShowcaseView({
     }
     window.addEventListener("paste", onPaste);
     return (): void => window.removeEventListener("paste", onPaste);
-  }, []);
+  }, [active]);
 
   useEffect(() => {
+    if (!active) return;
     function onKeyDown(event: KeyboardEvent): void {
       if (!event.ctrlKey && !event.metaKey) return;
       const key = event.key.toLowerCase();
@@ -486,7 +509,7 @@ export function ShowcaseView({
     }
     window.addEventListener("keydown", onKeyDown);
     return (): void => window.removeEventListener("keydown", onKeyDown);
-  }, [undo, redo]);
+  }, [active, undo, redo]);
 
   function handleDrop(event: React.DragEvent<HTMLElement>): void {
     const files = Array.from(event.dataTransfer.files).filter((file) => file.type.startsWith("image/"));
@@ -522,7 +545,7 @@ export function ShowcaseView({
       ...current,
       image: { ...current.image, ...look.image },
       scene: { ...current.scene, backgroundEnabled: true, ...look.scene },
-      frame: { ...current.frame, ...look.frame },
+      frame: frameForLook(current.frame, look),
     }));
     autoStyledRef.current = "*";
     setStatus(`${look.label} look applied`);
@@ -579,7 +602,7 @@ export function ShowcaseView({
     if (id === null) window.localStorage.removeItem(showcaseDefaultStyleStorageKey);
     else window.localStorage.setItem(showcaseDefaultStyleStorageKey, id);
     const name = styles.find((style) => style.id === id)?.name;
-    setStatus(name === undefined ? "No default style" : `${name} will style captures sent to Showcase`);
+    setStatus(name === undefined ? "No default style" : `${name} will style captures sent to Studio`);
   }
 
   function applyStyle(style: SavedStyle): void {
@@ -643,8 +666,57 @@ export function ShowcaseView({
     if (dragRef.current?.pointerId === event.pointerId) dragRef.current = null;
   }
 
+  const picture = (
+    <div
+      className={onScreen === null ? "relative overflow-hidden" : "absolute overflow-hidden"}
+      style={{
+        width: px(mediaBoxSize.width),
+        height: px(mediaBoxSize.height),
+        ...(onScreen === null || deviceScreen === null
+          ? {
+              borderRadius: `${String(Math.max(0, scene.cornerRadius - (frame.frameEnabled ? 4 : 0)))}px`,
+              boxShadow: frame.borderWidth > 0 ? `inset 0 0 0 ${String(frame.borderWidth)}px ${frame.borderColor}` : undefined,
+            }
+          : { left: px(onScreen.x - deviceScreen.x), top: px(onScreen.y - deviceScreen.y) }),
+        transform: flipTransform(image),
+      }}
+    >
+      <div
+        className="absolute left-1/2 top-1/2 overflow-hidden"
+        style={{
+          width: px(cropBoxSize.width),
+          height: px(cropBoxSize.height),
+          marginLeft: px(-cropBoxSize.width / 2),
+          marginTop: px(-cropBoxSize.height / 2),
+          transform: `rotate(${String(image.quarterTurns * 90)}deg)`,
+        }}
+      >
+        <div
+          className="absolute"
+          style={{
+            width: px(displaySize.width),
+            height: px(displaySize.height),
+            left: px(-displaySize.width * safeCrop.left),
+            top: px(-displaySize.height * safeCrop.top),
+            filter: imageFilterValue(image),
+          }}
+        >
+          {activeMedia === null ? (
+            <DemoScreenshot />
+          ) : (
+            <img alt={`Preview of ${activeMedia.fileName}`} className="block size-full object-fill" src={activeMedia.url} onLoad={handleMediaLoad} />
+          )}
+        </div>
+        {onScreen === null ? <EffectLayers effects={image.effects} /> : null}
+      </div>
+      {/* Outside the rotated, clipped crop box so the frame and grid are
+          never cut off by it. */}
+      {cropMode ? <CropOverlay displaySize={displaySize} image={image} onChange={updateCropInsets} /> : null}
+    </div>
+  );
+
   const artwork = (
-    <div className="relative z-10 flex max-w-full flex-col items-center gap-4" style={{ perspective: "1100px" }}>
+    <div className={`relative z-10 flex flex-col items-center gap-4 ${art === null ? "max-w-full" : "shrink-0"}`} style={{ perspective: "1100px" }}>
       <div className="relative">
         <div
           className={cropMode ? "touch-none" : "cursor-grab touch-none active:cursor-grabbing"}
@@ -654,50 +726,16 @@ export function ShowcaseView({
           onPointerMove={moveMediaDrag}
           onPointerUp={endMediaDrag}
         >
-          <ShowcaseFrame frame={frame} radius={scene.cornerRadius} tiltX={image.tiltX} tiltY={image.tiltY}>
-            <div
-              className="relative overflow-hidden"
-              style={{
-                width: `${String(Math.round(mediaBoxSize.width))}px`,
-                height: `${String(Math.round(mediaBoxSize.height))}px`,
-                borderRadius: `${String(Math.max(0, scene.cornerRadius - (frame.frameEnabled ? 4 : 0)))}px`,
-                boxShadow: frame.borderWidth > 0 ? `inset 0 0 0 ${String(frame.borderWidth)}px ${frame.borderColor}` : undefined,
-                transform: flipTransform(image),
-              }}
-            >
-              <div
-                className="absolute left-1/2 top-1/2 overflow-hidden"
-                style={{
-                  width: `${String(Math.round(cropBoxSize.width))}px`,
-                  height: `${String(Math.round(cropBoxSize.height))}px`,
-                  marginLeft: `${String(Math.round(-cropBoxSize.width / 2))}px`,
-                  marginTop: `${String(Math.round(-cropBoxSize.height / 2))}px`,
-                  transform: `rotate(${String(image.quarterTurns * 90)}deg)`,
-                }}
-              >
-                <div
-                  className="absolute"
-                  style={{
-                    width: `${String(Math.round(displaySize.width))}px`,
-                    height: `${String(Math.round(displaySize.height))}px`,
-                    left: `${String(Math.round(-displaySize.width * safeCrop.left))}px`,
-                    top: `${String(Math.round(-displaySize.height * safeCrop.top))}px`,
-                    filter: imageFilterValue(image),
-                  }}
-                >
-                  {activeMedia === null ? (
-                    <DemoScreenshot />
-                  ) : (
-                    <img alt={`Showcase preview of ${activeMedia.fileName}`} className="block size-full object-fill" src={activeMedia.url} onLoad={handleMediaLoad} />
-                  )}
-                </div>
-                <EffectLayers effects={image.effects} />
-              </div>
-              {/* Outside the rotated, clipped crop box so the frame and grid are
-                  never cut off by it. */}
-              {cropMode ? <CropOverlay displaySize={displaySize} image={image} onChange={updateCropInsets} /> : null}
-            </div>
-          </ShowcaseFrame>
+          {device === null || art === null || deviceScreen === null ? (
+            <ShowcaseFrame frame={frame} radius={scene.cornerRadius} tiltX={image.tiltX} tiltY={image.tiltY}>
+              {picture}
+            </ShowcaseFrame>
+          ) : (
+            <DeviceFrame art={art} device={device} frame={frame} screen={deviceScreen} size={framedSize} tiltX={image.tiltX} tiltY={image.tiltY}>
+              {picture}
+              <EffectLayers effects={image.effects} />
+            </DeviceFrame>
+          )}
         </div>
         {text.showNote ? (
           <div className="absolute -right-5 -top-5 z-30 rotate-[-4deg] rounded-sm border border-stone-900/10 bg-[#d9ff43] px-2.5 py-1.5 text-[11px] font-semibold text-content shadow-lg">
@@ -727,7 +765,7 @@ export function ShowcaseView({
         onChange={(event) => resolveBrowserPick(event.currentTarget.files)}
       />
       <h1 className="sr-only" id="showcase-title">
-        Showcase studio
+        Image studio
       </h1>
 
       <div className="grid min-h-0 flex-1 grid-cols-[196px_minmax(0,1fr)_244px] gap-2 xl:grid-cols-[228px_minmax(0,1fr)_284px] xl:gap-2.5 2xl:grid-cols-[248px_minmax(0,1fr)_312px] 2xl:gap-3">
@@ -742,39 +780,30 @@ export function ShowcaseView({
         />
 
         <main
-          aria-label="Showcase preview"
-          className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-content/10 bg-content/6"
+          aria-label="Image preview"
+          className="flex min-h-0 min-w-0 flex-col overflow-hidden surface-panel rounded-panel"
           onDragOver={(event) => event.preventDefault()}
           onDrop={handleDrop}
         >
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-content/10 px-2.5 py-2">
-            <button aria-label="Import media from this computer" className={toolbarButtonClass} disabled={importing} type="button" onClick={() => void runImport("media")}>
+            <Button aria-label="Import media from this computer" disabled={importing} onClick={() => void runImport("media")}>
               <Upload aria-hidden="true" size={13} />
               Import media
-            </button>
+            </Button>
 
-            <label className="flex items-center gap-1.5">
-              <span className="hidden text-[12px] font-semibold text-content/80 2xl:inline">Ratio</span>
-              <select
-                aria-label="Stage aspect ratio"
-                className={`${selectClass} max-w-[132px] truncate`}
-                value={scene.aspectRatio}
-                onChange={(event) => {
-                  const id = event.currentTarget.value as StageRatioId;
-                  const entry = stageRatios.find((item) => item.id === id);
-                  patchScene({ aspectRatio: id });
-                  // Platform shapes carry their own output settings.
-                  if (entry?.scale !== undefined) setExportScale(entry.scale);
-                  if (entry?.format !== undefined) setExportFormat(entry.format);
-                }}
-              >
-                {stageRatios.map((entry) => (
-                  <option key={entry.id} value={entry.id}>
-                    {`${entry.label} — ${entry.hint}`}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <Select
+              className="max-w-40"
+              label="Stage aspect ratio"
+              options={stageRatios.map((entry) => ({ value: entry.id, label: `${entry.label}, ${entry.hint}` }))}
+              value={scene.aspectRatio}
+              onChange={(id) => {
+                const entry = stageRatios.find((item) => item.id === id);
+                patchScene({ aspectRatio: id });
+                // Platform shapes carry their own output settings.
+                if (entry?.scale !== undefined) setExportScale(entry.scale);
+                if (entry?.format !== undefined) setExportFormat(entry.format);
+              }}
+            />
             {scene.aspectRatio === "custom" ? (
               <div className="flex w-28 items-end gap-1">
                 <NumberField ariaLabel="Custom aspect width" label="W" max={64} min={1} value={scene.customAspectWidth} onChange={(value) => patchScene({ customAspectWidth: value })} />
@@ -782,33 +811,29 @@ export function ShowcaseView({
               </div>
             ) : null}
 
-            <p aria-live="polite" className="min-w-0 flex-1 truncate text-[12px] text-content/60">
+            <p aria-live="polite" className="min-w-0 flex-1 truncate text-label text-content/60">
               {status ?? activeMedia?.fileName ?? "Drop, paste, or import an image"}
             </p>
 
-            <span className="hidden font-mono text-[12px] text-content/60 xl:inline" title="Exported pixel size">
+            <span className="hidden font-mono text-label text-content/60 xl:inline" title="Exported pixel size">
               {`${String(output.width)} × ${String(output.height)}`}
             </span>
-            <select aria-label="Export scale" className={selectClass} value={String(exportScale)} onChange={(event) => setExportScale(Number(event.currentTarget.value) as ExportScale)}>
-              {exportScales.map((entry) => (
-                <option key={entry} value={String(entry)}>
-                  {`${String(entry)}×`}
-                </option>
-              ))}
-            </select>
-            <select aria-label="Export format" className={selectClass} value={exportFormat} onChange={(event) => setExportFormat(event.currentTarget.value as ExportFormat)}>
-              {exportFormats.map((entry) => (
-                <option key={entry} value={entry}>
-                  {entry.toUpperCase()}
-                </option>
-              ))}
-            </select>
-            <button aria-label="Copy the showcase to the clipboard" className={toolbarButtonClass} disabled={exporting} type="button" onClick={() => void runExport("clipboard")}>
-              {copied ? <Tick aria-hidden="true" size={13} /> : <Copy aria-hidden="true" size={13} />}
+            <Select
+              label="Export scale"
+              options={exportScales.map((entry) => ({ value: String(entry), label: `${String(entry)}×` }))}
+              value={String(exportScale)}
+              onChange={(value) => {
+                const next = exportScales.find((entry) => String(entry) === value);
+                if (next !== undefined) setExportScale(next);
+              }}
+            />
+            <Select label="Export format" options={exportFormats.map((entry) => ({ value: entry, label: entry.toUpperCase() }))} value={exportFormat} onChange={setExportFormat} />
+            <Button aria-label="Copy the image to the clipboard" disabled={exporting} onClick={() => void runExport("clipboard")}>
+              <IconSwap active={copied} done={<Tick size={13} />} idle={<Copy size={13} />} />
               {copied ? "Copied" : "Copy"}
-            </button>
+            </Button>
             <Button
-              aria-label="Export the showcase as an image"
+              aria-label="Export the image"
               variant="primary"
               disabled={exporting}
               onClick={() => void runExport("download")}
@@ -825,7 +850,7 @@ export function ShowcaseView({
                   <button
                     aria-label={`Show ${item.fileName} in the preview`}
                     aria-pressed={item.path === activePath}
-                    className="block size-12 overflow-hidden rounded-md border border-content/10 bg-content/4 outline-none transition-colors duration-120 motion-reduce:transition-none hover:border-content/15 focus-visible:ring-2 focus-visible:ring-accent/50 aria-pressed:border-content/25 aria-pressed:ring-1 aria-pressed:ring-accent"
+                    className="block size-12 overflow-hidden rounded-control border border-content/10 bg-content/4 transition-control hover:border-content/45 focus-ring active:scale-[0.97] aria-pressed:border-accent aria-pressed:ring-1 aria-pressed:ring-content/60 motion-reduce:active:scale-100"
                     title={`${item.fileName}, ${formatFileSize(item.sizeBytes)}`}
                     type="button"
                     onClick={() => setActivePath(item.path)}
@@ -834,7 +859,7 @@ export function ShowcaseView({
                   </button>
                   <button
                     aria-label={`Remove ${item.fileName} from the studio`}
-                    className="absolute -right-1 -top-1 hidden size-4 place-items-center rounded-full border border-content/15 bg-background-base text-content shadow-sm outline-none transition-colors duration-120 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-accent/50 group-focus-within:grid group-hover:grid"
+                    className="absolute -right-1 -top-1 hidden size-4 place-items-center rounded-full border border-content/15 bg-background-base text-content transition-control focus-ring group-focus-within:grid group-hover:grid"
                     type="button"
                     onClick={() => removeMedia(item.path)}
                   >
@@ -854,7 +879,7 @@ export function ShowcaseView({
               {scene.backgroundEnabled ? (
                 <div
                   ref={stageNodeRef}
-                  className="relative flex shrink-0 items-center justify-center overflow-hidden rounded-md border border-content/10 shadow-inner"
+                  className="relative flex shrink-0 items-center justify-center overflow-hidden rounded-control border border-content/10"
                   style={{ width: `${String(stageBox.width)}px`, height: `${String(stageBox.height)}px` }}
                 >
                   <div
@@ -865,7 +890,9 @@ export function ShowcaseView({
                       filter: scene.backgroundBlur > 0 ? `blur(${String(scene.backgroundBlur)}px)` : undefined,
                       transform: scene.backgroundBlur > 0 ? `scale(${String(1 + scene.backgroundBlur / 120)})` : undefined,
                     }}
-                  />
+                  >
+                    {scene.background.kind === "animated" ? <StillBackdrop background={scene.background} size={stageBox} /> : null}
+                  </div>
                   <EffectLayers effects={scene.effects} />
                   {overlay === null ? null : <div aria-hidden="true" className="absolute inset-0" style={{ background: overlay }} />}
                   <div
@@ -897,6 +924,7 @@ export function ShowcaseView({
           folders={folders}
           frame={frame}
           image={image}
+          mediaSize={oriented}
           libraryImages={libraryImages}
           scene={scene}
           search={search}
@@ -963,7 +991,8 @@ function useElementSize(): [React.RefCallback<HTMLDivElement>, Size] {
   useEffect(() => {
     if (node === null) return;
     function measure(): void {
-      if (node === null) return;
+      // Hidden behind the video side: keep the last size, so nothing is redrawn.
+      if (node === null || node.clientWidth === 0) return;
       setSize({ width: node.clientWidth, height: node.clientHeight });
     }
     measure();

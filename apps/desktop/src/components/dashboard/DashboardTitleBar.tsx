@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Cancel, Copy, Minus, SquareShape } from "../icons";
 
 const buttonClass =
-  "grid h-full w-[46px] place-items-center text-content/70 outline-none transition-colors duration-120 hover:bg-content/8 hover:text-content focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/50 motion-reduce:transition-none";
+  "grid h-full w-[46px] place-items-center text-content/60 transition-control hover:bg-content/8 hover:text-content focus-ring-inset";
 
 /**
  * Window chrome drawn by the page, so the title bar shares the glass and theme
@@ -56,7 +56,7 @@ export function DashboardTitleBar(): React.JSX.Element | null {
       </button>
       <button
         aria-label="Close"
-        className={`${buttonClass} hover:bg-danger hover:text-white`}
+        className={`${buttonClass} hover:bg-danger-solid hover:text-white`}
         type="button"
         onClick={() => void appWindow.close().catch(report)}
       >

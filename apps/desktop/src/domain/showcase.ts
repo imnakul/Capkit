@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { defaultDeviceSettings, deviceSettingsSchema, type DeviceSettings } from "./deviceSettings";
+import { animatedBackgroundSchema, animatedFallbackCss } from "./animatedBackgrounds";
 
 /**
  * Domain model for the Showcase studio.
@@ -96,6 +98,7 @@ export const backgroundSelectionSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("color"), value: z.string().min(1) }),
   z.object({ kind: z.literal("image"), path: z.string().min(1), url: z.string().min(1) }),
   z.object({ kind: z.literal("gradient"), value: z.string().min(1) }),
+  animatedBackgroundSchema,
 ]);
 
 export type BackgroundSelection = z.infer<typeof backgroundSelectionSchema>;
@@ -107,6 +110,7 @@ export type BackgroundSelection = z.infer<typeof backgroundSelectionSchema>;
 export function backgroundValue(selection: BackgroundSelection): string {
   if (selection.kind === "color") return selection.value;
   if (selection.kind === "gradient") return selection.value;
+  if (selection.kind === "animated") return animatedFallbackCss(selection.colors);
   if (selection.kind === "image") return `url("${selection.url}") center / cover no-repeat`;
   const preset = backgroundPresets.find((item) => item.id === selection.id);
   return preset?.background ?? backgroundPresets.at(0)?.background ?? "#171815";
@@ -468,6 +472,8 @@ export const frameSettingsSchema = z.object({
   shadow: z.number(),
   shadowColor: z.string().min(1),
   shadowSpread: z.number(),
+  /** A drawn device around the picture. Designs from before it existed have none. */
+  device: deviceSettingsSchema.nullable().default(null).catch(null),
 });
 
 export type FrameSettings = z.infer<typeof frameSettingsSchema>;
@@ -480,7 +486,18 @@ export const defaultFrameSettings: FrameSettings = {
   shadow: 48,
   shadowColor: "#000000",
   shadowSpread: 40,
+  device: null,
 };
+
+/** The device to draw, or `null` when the frame is off or has none. */
+export function shownDevice(frame: FrameSettings): DeviceSettings | null {
+  return frame.frameEnabled ? frame.device : null;
+}
+
+/** A look decides on its own frame, so a device chosen earlier does not stay behind. */
+export function frameForLook(frame: FrameSettings, look: Look): FrameSettings {
+  return { ...frame, device: null, ...look.frame };
+}
 
 export const textSettingsSchema = z.object({
   showTitle: z.boolean(),
@@ -648,7 +665,7 @@ export const looks: readonly Look[] = [
       paddingLinked: true,
       cornerRadius: 12,
     },
-    frame: { frameEnabled: true, frameId: "laptop", borderWidth: 0, shadow: 60, shadowSpread: 52 },
+    frame: { frameEnabled: true, frameId: "clean", device: { ...defaultDeviceSettings, id: "laptop", finish: "black" }, borderWidth: 0, shadow: 60, shadowSpread: 52 },
     image: { effects: defaultEffectSettings },
   },
   {

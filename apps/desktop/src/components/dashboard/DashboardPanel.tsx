@@ -1,6 +1,6 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useSnaphubSettings } from "../../domain/settings";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CapKitLogo } from "./CapKitLogo";
@@ -10,10 +10,13 @@ import { NotesView } from "./NotesView";
 import { SettingsView } from "./SettingsView";
 import { UpdateNotice } from "./UpdateNotice";
 import { useUpdateStatus } from "./useUpdateStatus";
+import { IconButton } from "../ui/IconButton";
+import { useIndicator, type IndicatorBox } from "../ui/useIndicator";
 import { SavedCapturesView } from "./SavedCapturesView";
-import { ShowcaseView } from "./ShowcaseView";
+import { StudioPage, type StudioMode } from "./StudioPage";
 import { RecordView } from "./RecordView";
 import { findSavedCapture, type SavedCapture } from "../../domain/capture";
+import type { RecordingArtifacts } from "../../domain/recording";
 import {
   Image,
   Moon,
@@ -24,10 +27,10 @@ import {
   Sun,
 } from "../icons";
 
-type DashboardTab = "screenshots" | "notes" | "showcase" | "record" | "settings";
+type DashboardTab = "screenshots" | "notes" | "studio" | "record" | "settings";
 
 type NavigationItem = { id: DashboardTab; label: string; icon: typeof Settings };
-type NavigationGroup = { heading?: string; hasDivider?: boolean; items: readonly NavigationItem[] };
+type NavigationGroup = { hasDivider?: boolean; items: readonly NavigationItem[] };
 
 /** Capture things first, then the studio that edits them, then settings apart at the end. */
 const navigationGroups: readonly NavigationGroup[] = [
@@ -38,27 +41,33 @@ const navigationGroups: readonly NavigationGroup[] = [
       { id: "notes", label: "Page notes", icon: StickyNote },
     ],
   },
-  { heading: "Studio", items: [{ id: "showcase", label: "Showcase", icon: Presentation }] },
+  { items: [{ id: "studio", label: "Studio", icon: Presentation }] },
   { hasDivider: true, items: [{ id: "settings", label: "Settings", icon: Settings }] },
 ];
 
-function navPillStyle(position: { top: number; height: number } | undefined): React.CSSProperties {
-  return position === undefined
-    ? { height: 0 }
-    : { height: `${String(position.height)}px`, transform: `translateY(${String(position.top)}px)` };
+function navPillStyle(box: IndicatorBox): React.CSSProperties {
+  return { height: `${String(box.height)}px`, transform: `translateY(${String(box.top)}px)` };
 }
 
 export function DashboardPanel(): React.JSX.Element {
   const [activeTab, setActiveTab] = useState<DashboardTab>("screenshots");
   const [hoveredTab, setHoveredTab] = useState<DashboardTab | null>(null);
-  const [navPositions, setNavPositions] = useState<Partial<Record<DashboardTab, { top: number; height: number }>>>({});
-  const navButtons = useRef(new Map<DashboardTab, HTMLButtonElement>());
+  const active = useIndicator<DashboardTab>(activeTab);
+  const hover = useIndicator<DashboardTab>(hoveredTab ?? activeTab);
   const [showcaseCapture, setShowcaseCapture] = useState<SavedCapture | null>(null);
   const [isShowcaseStylePending, setIsShowcaseStylePending] = useState(false);
+  const [studioMode, setStudioMode] = useState<StudioMode>("image");
+  const [studioRecording, setStudioRecording] = useState<RecordingArtifacts | null>(null);
   const [version, setVersion] = useState<string | null>(null);
   const [developerTools, setDeveloperTools] = useState(false);
   const { settings, updateSettings } = useSnaphubSettings();
   const updates = useUpdateStatus(settings.updates.autoCheck);
+  const openCapture = useCallback((capture: SavedCapture | null): void => {
+    setShowcaseCapture(capture);
+    setIsShowcaseStylePending(true);
+    setStudioMode("image");
+    setActiveTab("studio");
+  }, []);
   const clearShowcaseStylePending = useCallback((): void => {
     setIsShowcaseStylePending(false);
   }, []);
@@ -119,9 +128,7 @@ export function DashboardPanel(): React.JSX.Element {
       const path = await takePendingShowcase();
       if (path === null) return;
       const captures = await listSavedCaptures();
-      setShowcaseCapture(findSavedCapture(captures, path));
-      setIsShowcaseStylePending(true);
-      setActiveTab("showcase");
+      openCapture(findSavedCapture(captures, path));
     };
     const report = (error: unknown): void => {
       console.error("SH-SHOWCASE-PENDING-001", error);
@@ -135,7 +142,7 @@ export function DashboardPanel(): React.JSX.Element {
         stop();
       });
     };
-  }, []);
+  }, [openCapture]);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -186,12 +193,6 @@ export function DashboardPanel(): React.JSX.Element {
   const visibleGroups = navigationGroups
     .map((group) => ({ ...group, items: group.items.filter((item) => item.id !== "notes" || developerTools) }))
     .filter((group) => group.items.length > 0);
-  useLayoutEffect(() => {
-    const next: Partial<Record<DashboardTab, { top: number; height: number }>> = {};
-    for (const [id, button] of navButtons.current) next[id] = { top: button.offsetTop, height: button.offsetHeight };
-    setNavPositions(next);
-  }, [developerTools]);
-
   const nextAppearance = settings.appearance === "dark" ? "light" : "dark";
   const ThemeIcon = settings.appearance === "dark" ? Sun : Moon;
 
@@ -203,39 +204,36 @@ export function DashboardPanel(): React.JSX.Element {
         <div className="px-1 pb-5 pt-1">
           <div className="flex items-center gap-2.5">
             <CapKitLogo size={28} />
-            <p className="text-[14px] font-semibold text-content">CapKit</p>
+            <p className="text-title font-semibold tracking-tight text-content">CapKit</p>
           </div>
-          <p className="mt-2.5 text-balance text-[12px] leading-snug text-content/60">
+          <p className="mt-2.5 text-balance text-label leading-snug text-content/60">
             The lightweight desktop toolkit to capture, record, and showcase.
           </p>
         </div>
 
-        <nav aria-label="Capkit sections" className="relative flex flex-col" onMouseLeave={() => setHoveredTab(null)}>
+        <nav aria-label="Capkit sections" className="relative flex flex-col" ref={active.containerRef} onMouseLeave={() => setHoveredTab(null)}>
           {/* Hover pill glides between items like the settings tabs; the active pill sits above it. */}
-          {hoveredTab === null && navPositions[activeTab] === undefined ? null : (
-            <>
-              <span
-                aria-hidden="true"
-                className={`pointer-events-none absolute inset-x-0 top-0 rounded-md bg-content/6 transition-[transform,opacity,height] duration-200 ease-track motion-reduce:transition-none ${hoveredTab === null ? "opacity-0" : "opacity-100"}`}
-                style={navPillStyle(navPositions[hoveredTab ?? activeTab])}
-              />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 top-0 rounded-md bg-content/8 transition-[transform,height] duration-200 ease-track motion-reduce:transition-none"
-                style={navPillStyle(navPositions[activeTab])}
-              />
-            </>
+          {hover.box === null ? null : (
+            <span
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-x-0 top-0 rounded-control bg-content/6 transition-[transform,opacity] duration-settle ease-track ${hoveredTab === null ? "opacity-0" : "opacity-100"}`}
+              style={navPillStyle(hover.box)}
+            />
+          )}
+          {active.box === null ? null : (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 rounded-control bg-content/8 shadow-[inset_0_1px_0_var(--panel-light)] transition-transform duration-settle ease-track"
+              style={navPillStyle(active.box)}
+            >
+              <span className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-accent" />
+            </span>
           )}
           {visibleGroups.map((group, groupIndex) => (
             <div
               className={`flex flex-col gap-1 ${groupIndex === 0 ? "" : group.hasDivider ? "mt-3 border-t border-content/10 pt-3" : "mt-4"}`}
-              key={group.heading ?? group.items[0]?.id}
-              role="group"
-              aria-label={group.heading}
+              key={group.items[0]?.id}
             >
-              {group.heading === undefined ? null : (
-                <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-content/45">{group.heading}</p>
-              )}
               {group.items.map((item) => {
                 const Icon = item.icon;
                 const isActive = item.id === activeTab;
@@ -243,11 +241,11 @@ export function DashboardPanel(): React.JSX.Element {
                   <button
                     aria-label={`Open ${item.label}`}
                     aria-current={isActive ? "page" : undefined}
-                    className="relative flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] outline-none transition-colors duration-120 hover:text-content focus-visible:ring-2 focus-visible:ring-accent/50 aria-[current=page]:font-medium aria-[current=page]:text-content motion-reduce:transition-none"
+                    className="focus-ring-inset transition-control relative flex h-8 w-full items-center gap-2.5 rounded-control px-2.5 text-left text-body hover:text-content aria-[current=page]:font-medium aria-[current=page]:text-content"
                     key={item.id}
                     ref={(node: HTMLButtonElement | null): void => {
-                      if (node === null) navButtons.current.delete(item.id);
-                      else navButtons.current.set(item.id, node);
+                      active.register(item.id)(node);
+                      hover.register(item.id)(node);
                     }}
                     type="button"
                     onBlur={() => setHoveredTab(null)}
@@ -255,7 +253,7 @@ export function DashboardPanel(): React.JSX.Element {
                     onFocus={() => setHoveredTab(item.id)}
                     onMouseEnter={() => setHoveredTab(item.id)}
                   >
-                    <Icon aria-hidden="true" className={isActive ? "text-accent" : "text-content/45"} size={14} strokeWidth={1.75} />
+                    <Icon aria-hidden="true" className={`transition-control ${isActive ? "text-content" : "text-content/45"}`} size={14} strokeWidth={1.75} />
                     {item.label}
                   </button>
                 );
@@ -268,46 +266,47 @@ export function DashboardPanel(): React.JSX.Element {
         <div className="mt-auto space-y-3 px-1">
           <UpdateNotice controller={updates} />
           <div className="flex items-center justify-between px-1">
-            <span className="text-[11px] tabular-nums text-content/45" title={__CAPKIT_COMMIT__}>
+            <span className="text-caption tabular-nums text-content/45" title={__CAPKIT_COMMIT__}>
               v{version ?? "—"}
             </span>
-            <button
-              aria-label={`Switch to ${nextAppearance} mode`}
-              className="grid size-7 place-items-center rounded-md text-content/60 outline-none transition-colors duration-120 hover:bg-content/6 hover:text-content focus-visible:ring-2 focus-visible:ring-accent/50 motion-reduce:transition-none"
-              type="button"
-              onClick={() => changeAppearance(nextAppearance)}
-            >
+            <IconButton label={`Switch to ${nextAppearance} mode`} onClick={() => changeAppearance(nextAppearance)}>
               <ThemeIcon aria-hidden="true" size={14} strokeWidth={1.75} />
-            </button>
+            </IconButton>
           </div>
         </div>
       </aside>
 
-      <main className={`min-w-0 flex-1 ${activeTab === "settings" ? "overflow-hidden" : "overflow-y-scroll"}`}>
+      <main className={`min-w-0 flex-1 ${activeTab === "settings" || activeTab === "studio" ? "overflow-hidden" : "overflow-y-scroll"}`}>
         <div
-          className={`transition-[opacity,transform] duration-[180ms] ease-arrive starting:translate-y-1.5 starting:opacity-0 motion-reduce:transition-none ${activeTab === "settings" || activeTab === "record" ? "h-full" : ""}`}
+          className={`transition-movement duration-settle starting:translate-y-1.5 starting:opacity-0 ${activeTab === "settings" || activeTab === "record" || activeTab === "studio" ? "h-full" : ""}`}
           key={activeTab}
         >
           {activeTab === "screenshots" ? (
             <SavedCapturesView
-              onShowcase={(capture) => {
-                setShowcaseCapture(capture ?? null);
-                setIsShowcaseStylePending(true);
-                setActiveTab("showcase");
-              }}
+              onShowcase={(capture) => openCapture(capture ?? null)}
             />
           ) : activeTab === "notes" ? (
             <NotesView />
-          ) : activeTab === "showcase" ? (
-            <ShowcaseView
+          ) : activeTab === "studio" ? (
+            <StudioPage
               applyDefaultStyle={isShowcaseStylePending}
-              initialCapture={showcaseCapture}
+              capture={showcaseCapture}
+              mode={studioMode}
+              recording={studioRecording}
               onDefaultStyleApplied={clearShowcaseStylePending}
+              onModeChange={setStudioMode}
+              onOpenRecordings={() => setActiveTab("record")}
             />
           ) : activeTab === "settings" ? (
             <SettingsView />
           ) : (
-            <RecordView />
+            <RecordView
+              onEdit={(recording) => {
+                setStudioRecording(recording);
+                setStudioMode("video");
+                setActiveTab("studio");
+              }}
+            />
           )}
         </div>
       </main>

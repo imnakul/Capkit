@@ -1,56 +1,13 @@
 @import "tailwindcss";
+@import "./styles/tokens.css";
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --theme-hue: 60;
-  --theme-saturation: 4%;
-  --background-lightness: 97%;
-  --content-lightness: 13%;
-  /* 0 = nearly solid, 1 = most glass; set from the Glass strength setting. */
-  --glass-strength: 0.5;
-  --glass-tint: 10%;
-  --glass-base: calc(98% - 48% * var(--glass-strength));
-  --snaphub-accent: #d9ff43;
-  --capture-overlay: rgb(7 8 7 / 64%);
-  --color-lime-300: var(--snaphub-accent);
-  --font-mono: "Geist Mono Variable", "Cascadia Mono", monospace;
-  /* Shortcut badges use the same mono as every other technical value. */
-  --font-keycap: var(--font-mono);
-  --font-sans: "Geist Variable", "Segoe UI Variable", system-ui, sans-serif;
   color: #f3f4ef;
   background: #111310;
   font-family: var(--font-sans);
   font-synthesis: none;
   text-rendering: geometricPrecision;
-}
-
-.dark {
-  --background-lightness: 10%;
-  --content-lightness: 93%;
-  --glass-tint: 12%;
-  --glass-base: calc(92% - 68% * var(--glass-strength));
-}
-
-@theme {
-  --color-background-base: hsl(var(--theme-hue) var(--theme-saturation) var(--background-lightness));
-  --color-content: hsl(var(--theme-hue) var(--theme-saturation) var(--content-lightness));
-  --color-accent: var(--snaphub-accent);
-  --color-accent-ink: #12130f;
-  --color-danger: #dc2626;
-  --color-warning: #b45309;
-  --color-success: #15803d;
-
-  /* A surface arriving: page, dialog, popover. */
-  --ease-arrive: cubic-bezier(0.16, 1, 0.3, 1);
-  /* Collapse, toast, icon swap. */
-  --ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
-  /* Follows the pointer: indicators, switch thumb. */
-  --ease-track: cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-html.dark {
-  --color-warning: #fbbf24;
-  --color-success: #4ade80;
 }
 
 /* Dashboard page: Mica shows through, carrying a breath of the accent. */

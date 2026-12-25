@@ -58,7 +58,7 @@ describe("ShowcaseView", () => {
   it("shows the image panel on the left and the background panel on the right", () => {
     render(<ShowcaseView />);
 
-    expect(screen.getByRole("heading", { name: "Showcase studio" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Image studio" })).toBeInTheDocument();
     expect(screen.getByRole("complementary", { name: "Image panel" })).toBeVisible();
     expect(screen.getByRole("complementary", { name: "Background panel" })).toBeVisible();
 
@@ -77,7 +77,7 @@ describe("ShowcaseView", () => {
     render(<ShowcaseView initialCapture={capture} />);
 
     expect(screen.getByRole("button", { name: "Show capture.png in the preview" })).toBeVisible();
-    expect(screen.getByRole("img", { name: "Showcase preview of capture.png" })).toBeVisible();
+    expect(screen.getByRole("img", { name: "Preview of capture.png" })).toBeVisible();
   });
 
   it("imports media from anywhere on the computer", async () => {
@@ -87,7 +87,7 @@ describe("ShowcaseView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Import media from this computer" }));
 
     expect(await screen.findByRole("button", { name: "Show dunes.jpg in the preview" })).toBeVisible();
-    expect(screen.getByRole("img", { name: "Showcase preview of dunes.jpg" })).toBeVisible();
+    expect(screen.getByRole("img", { name: "Preview of dunes.jpg" })).toBeVisible();
   });
 
   it("adds a background folder as a collapsible section", async () => {
@@ -131,8 +131,8 @@ describe("ShowcaseView", () => {
     expect(screen.getByRole("combobox", { name: "Export scale" })).toHaveValue("2");
     fireEvent.change(screen.getByRole("combobox", { name: "Export format" }), { target: { value: "webp" } });
     expect(screen.getByRole("combobox", { name: "Export format" })).toHaveValue("webp");
-    expect(screen.getByRole("button", { name: "Export the showcase as an image" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Copy the showcase to the clipboard" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Export the image" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Copy the image to the clipboard" })).toBeVisible();
   });
 
   it("applies a look and walks the change back with undo", () => {
@@ -191,7 +191,8 @@ describe("ShowcaseView", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "Show Frame controls" }));
     expect(screen.getByRole("switch", { name: "Show frame" })).toBeChecked();
-    fireEvent.click(screen.getByRole("button", { name: "Use Mobile frame" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use the Phone device" }));
+    expect(screen.queryByRole("button", { name: "Border & shadow" })).toBeNull();
     fireEvent.click(screen.getByRole("switch", { name: "Show frame" }));
     expect(screen.getByRole("switch", { name: "Show frame" })).not.toBeChecked();
   });
@@ -209,7 +210,7 @@ describe("ShowcaseView", () => {
     expect(window.localStorage.getItem("capkit.showcase.styles")).toContain("Launch shots");
     expect(screen.getByRole("button", { name: "Apply the Launch shots style" })).toBeVisible();
 
-    fireEvent.click(screen.getByRole("button", { name: "Reset showcase" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reset the image" }));
     expect(screen.getByRole("switch", { name: "Add title" })).not.toBeChecked();
 
     fireEvent.click(screen.getByRole("button", { name: "Apply the Launch shots style" }));
@@ -219,7 +220,7 @@ describe("ShowcaseView", () => {
     expect(screen.queryByRole("button", { name: "Apply the Launch shots style" })).toBeNull();
   });
 
-  it("applies the starred style to captures sent to Showcase, and only to those", () => {
+  it("applies the starred style to captures sent to Studio, and only to those", () => {
     render(<ShowcaseView />);
     fireEvent.click(screen.getByRole("tab", { name: "Show Text controls" }));
     fireEvent.click(screen.getByRole("switch", { name: "Add title" }));
@@ -227,7 +228,7 @@ describe("ShowcaseView", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Style name" }), { target: { value: "Launch shots" } });
     fireEvent.click(screen.getByRole("button", { name: "Save the current composition as a style" }));
 
-    const star = screen.getByRole("button", { name: "Apply Launch shots to captures sent to Showcase" });
+    const star = screen.getByRole("button", { name: "Apply Launch shots to captures sent to Studio" });
     expect(star).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(star);
     expect(star).toHaveAttribute("aria-pressed", "true");
@@ -260,7 +261,7 @@ describe("ShowcaseView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Saved styles" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Style name" }), { target: { value: "Launch shots" } });
     fireEvent.click(screen.getByRole("button", { name: "Save the current composition as a style" }));
-    fireEvent.click(screen.getByRole("button", { name: "Apply Launch shots to captures sent to Showcase" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply Launch shots to captures sent to Studio" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Delete the Launch shots style" }));
     expect(window.localStorage.getItem("capkit.showcase.defaultStyle")).toBeNull();

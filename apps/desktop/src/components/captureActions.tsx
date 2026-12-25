@@ -35,7 +35,7 @@ export const completionActionCatalog: readonly CompletionActionDefinition[] = [
   { id: "copy-and-save", label: "Copy & Save", icon: CopyAndSaveIcon, needsTextRecognition: false },
   { id: "save", label: "Save", icon: Download, needsTextRecognition: false },
   { id: "pin", label: "Pin", icon: Pin, needsTextRecognition: false },
-  { id: "showcase", label: "Save & Showcase", icon: Presentation, needsTextRecognition: false },
+  { id: "showcase", label: "Save & open in Studio", icon: Presentation, needsTextRecognition: false },
   { id: "copy-text", label: "Copy text", icon: TextSelection, needsTextRecognition: true },
   { id: "find-sensitive", label: "Find sensitive text", icon: SecurityCheck, needsTextRecognition: true },
 ];

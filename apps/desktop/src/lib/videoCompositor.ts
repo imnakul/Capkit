@@ -1,13 +1,52 @@
 import { backgroundPaint, fillBackground, paintEffects } from "../domain/scene";
-import { containScale, overlayValue, shadowOffset, type Size } from "../domain/showcase";
-import { cameraRect, type VideoScene, type VideoSources } from "../domain/videoScene";
+import type { DeviceSettings } from "../domain/deviceSettings";
+import {
+  coverScreen,
+  deviceArt,
+  glareShape,
+  outline,
+  placeOnScreen,
+  type DeviceArt,
+  type DeviceBox,
+  type DevicePoint,
+} from "../domain/devices";
+import { containScale, overlayValue, shadowOffset, shownDevice, type Size } from "../domain/showcase";
+import { bendsPicture } from "../domain/clickEffects";
+import { cameraBlurSamples, pointOnSheet, projectSheet, tiltAmount } from "../domain/studioCamera";
+import { cameraRect, type PointerShape, type VideoScene, type VideoSources } from "../domain/videoScene";
 import { zoomAt, type ZoomKeyframe } from "../domain/zoomKeyframes";
+import { clipToScreen, paintDeviceBack, paintDeviceFront, paintDeviceShape } from "./devicePainter";
+import type { FrameEffects } from "./studioGl";
 
 type Canvas2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
-export function videoBounds(scene: VideoScene, mediaSize: Size, stage: Size): {
-  x: number; y: number; width: number; height: number;
-} {
+type Box = DeviceBox;
+type Point = DevicePoint;
+type Zoom = { readonly scale: number; readonly cx: number; readonly cy: number };
+
+/** The window the recording is seen through. */
+export type VideoView = Box & {
+  /** The whole recording before any zoom. Larger than the window when a device cuts it. */
+  readonly media: Box;
+  readonly device: { readonly art: DeviceArt; readonly outer: Box; readonly settings: DeviceSettings } | null;
+};
+
+/** Where the recording lands on the stage, with or without a device around it. */
+export function videoView(scene: VideoScene, mediaSize: Size, stage: Size): VideoView {
+  const settings = shownDevice(scene.frame);
+  const art = settings === null ? null : deviceArt(settings, mediaSize);
+  if (settings === null || art === null) {
+    const box = fittedBox(scene, mediaSize, stage);
+    return { ...box, media: box, device: null };
+  }
+  const fitted = fittedBox(scene, art, stage);
+  // The height follows the width exactly, so the screen and its border line up.
+  const outer = { ...fitted, height: (fitted.width * art.height) / art.width };
+  const box = coverScreen(art, outer);
+  return { ...box, media: placeOnScreen(mediaSize, box, settings), device: { art, outer, settings } };
+}
+
+function fittedBox(scene: VideoScene, mediaSize: Size, stage: Size): Box {
   const padding = scene.scene.backgroundEnabled
     ? {
         top: scene.scene.paddingTop,
@@ -29,6 +68,20 @@ export function videoBounds(scene: VideoScene, mediaSize: Size, stage: Size): {
   return { x, y, width, height };
 }
 
+/** Stage position of a source pixel under the current zoom. */
+function place(point: Point, mediaSize: Size, view: VideoView, zoom: Zoom): Point {
+  const rect = mediaRect(view, zoom);
+  return {
+    x: rect.x + (point.x / mediaSize.width) * rect.width,
+    y: rect.y + (point.y / mediaSize.height) * rect.height,
+  };
+}
+
+/** Effects that follow the frame's height use its short side on a tall device. */
+function viewUnit(view: VideoView): number {
+  return view.device === null ? view.height : Math.min(view.width, view.height);
+}
+
 /**
  * Paints one composed frame.
  *
@@ -36,6 +89,9 @@ export function videoBounds(scene: VideoScene, mediaSize: Size, stage: Size): {
  * rate and the exporter draws through it per encoded frame. Having a second
  * implementation for export is how "the export doesn't match the preview" bugs
  * happen, so there deliberately isn't one.
+ *
+ * `fx` adds the effects that need the graphics card. Without it, or when the
+ * card is not available, each one is drawn in its plain form.
  */
 export function paintFrame(
   context: Canvas2D,
@@ -44,12 +100,16 @@ export function paintFrame(
   stage: Size,
   keyframes: readonly ZoomKeyframe[],
   time: number,
+  fx: FrameEffects | null = null,
 ): void {
   context.save();
   context.clearRect(0, 0, stage.width, stage.height);
 
   if (scene.scene.backgroundEnabled) {
-    fillBackground(context, backgroundPaint(scene.scene.background), stage, sources.background);
+    const selection = scene.scene.background;
+    if (selection.kind !== "animated" || fx?.background(context, selection, stage, sources.backgroundTime ?? time) !== true) {
+      fillBackground(context, backgroundPaint(selection), stage, sources.background);
+    }
     const overlay = overlayValue(scene.scene);
     if (overlay !== null) {
       context.fillStyle = overlay;
@@ -58,37 +118,132 @@ export function paintFrame(
     paintEffects(context, scene.scene.effects, stage);
   }
 
-  const { x, y, width, height } = videoBounds(scene, sources.mediaSize, stage);
+  const view = videoView(scene, sources.mediaSize, stage);
   const radius = Math.max(0, scene.scene.cornerRadius);
+  const zoom = sources.zoom ?? (scene.zoom.enabled ? zoomAt(keyframes, time, scene.zoom.feel) : { scale: 1, cx: 0.5, cy: 0.5 });
 
-  // Shadow is painted as its own rounded rect, because a shadow set while
-  // drawing the video would also be applied to every later layer.
-  if (scene.frame.shadow > 0) {
-    const offset = shadowOffset(scene.frame.shadow, 0, 0);
-    context.save();
-    context.shadowColor = `rgb(0 0 0 / ${String(Math.round(scene.frame.shadow * 0.65))}%)`;
-    context.shadowBlur = 22 + scene.frame.shadow / 2 + scene.frame.shadowSpread * 0.9;
-    context.shadowOffsetX = offset.x;
-    context.shadowOffsetY = offset.y;
-    context.fillStyle = "#000000";
-    roundedRect(context, x, y, width, height, radius);
-    context.fill();
-    context.restore();
+  const tilt = tiltAmount(scene.tilt, zoom.scale);
+  if (tilt <= 0.001 || !paintTilted(context, scene, sources, stage, view, radius, zoom, tilt, fx)) {
+    const { device } = view;
+    paintShadow(context, scene, () => {
+      if (device === null) roundedRect(context, view.x, view.y, view.width, view.height, radius);
+      else tracePieces(context, silhouetteOnStage(device.art, device.outer));
+    });
+    paintFramed(context, scene, sources, view, radius, zoom, fx);
   }
 
-  context.save();
-  roundedRect(context, x, y, width, height, radius);
-  context.clip();
+  if (scene.camera.show && sources.camera !== null) {
+    paintCamera(context, scene, sources.camera, stage);
+  }
 
-  const zoom = sources.zoom ?? (scene.zoom.enabled ? zoomAt(keyframes, time) : { scale: 1, cx: 0.5, cy: 0.5 });
+  if (scene.keystrokes.show && sources.keystrokes.length > 0) {
+    paintKeystrokes(context, scene.keystrokes, sources.keystrokes, view, viewUnit(view));
+  }
+
+  context.restore();
+}
+
+/**
+ * The shadow is painted as its own shape, because a shadow set while drawing
+ * the video would also be applied to every later layer.
+ */
+function paintShadow(context: Canvas2D, scene: VideoScene, trace: () => void): void {
+  if (scene.frame.shadow <= 0) return;
+  const offset = shadowOffset(scene.frame.shadow, 0, 0);
+  context.save();
+  context.shadowColor = `rgb(0 0 0 / ${String(Math.round(scene.frame.shadow * 0.65))}%)`;
+  context.shadowBlur = 22 + scene.frame.shadow / 2 + scene.frame.shadowSpread * 0.9;
+  context.shadowOffsetX = offset.x;
+  context.shadowOffsetY = offset.y;
+  context.fillStyle = "#000000";
+  trace();
+  context.fill();
+  context.restore();
+}
+
+/** The framed picture turned in 3D. Returns false when it has to be drawn flat. */
+function paintTilted(
+  context: Canvas2D,
+  scene: VideoScene,
+  sources: VideoSources,
+  stage: Size,
+  view: VideoView,
+  radius: number,
+  zoom: Zoom,
+  amount: number,
+  fx: FrameEffects | null,
+): boolean {
+  if (fx === null) return false;
+  const box = view.device?.outer ?? view;
+  // Clear pixels around the picture give the tilted edge something to blend with.
+  const margin = Math.ceil(view.device === null ? scene.frame.borderWidth / 2 : 0) + 2;
+  const outer = { x: box.x - margin, y: box.y - margin, width: box.width + margin * 2, height: box.height + margin * 2 };
+  const layer = fx.layer("sheet", outer);
+  if (layer === null) return false;
+  layer.context.save();
+  layer.context.translate(-outer.x, -outer.y);
+  paintFramed(layer.context, scene, sources, view, radius, zoom, fx);
+  layer.context.restore();
+
+  const corners = projectSheet(outer, scene.tilt.preset, amount);
+  const pieces = view.device === null
+    ? [outline(box, [radius, radius, radius, radius])]
+    : silhouetteOnStage(view.device.art, view.device.outer);
+  paintShadow(context, scene, () => {
+    tracePieces(context, pieces.map((piece) =>
+      piece.map((point) => pointOnSheet(corners, (point.x - outer.x) / outer.width, (point.y - outer.y) / outer.height))));
+  });
+  if (fx.sheet(context, layer.canvas, corners, stage)) return true;
+  // The card was lost in this very frame. The shadow already drawn is covered
+  // by the flat picture, which is larger than the tilted one.
+  return false;
+}
+
+function silhouetteOnStage(art: DeviceArt, outer: Box): readonly (readonly Point[])[] {
+  const scale = outer.width / art.width;
+  return art.silhouette.map((piece) => piece.map((point) => ({ x: outer.x + point.x * scale, y: outer.y + point.y * scale })));
+}
+
+/** One path for all pieces, so their shadows do not add up where they meet. */
+function tracePieces(context: Canvas2D, pieces: readonly (readonly Point[])[]): void {
+  context.beginPath();
+  for (const piece of pieces) {
+    piece.forEach((point, index) => {
+      if (index === 0) context.moveTo(point.x, point.y);
+      else context.lineTo(point.x, point.y);
+    });
+    context.closePath();
+  }
+}
+
+/** The recording inside its rounded frame, with every effect that belongs to it. */
+function paintFramed(
+  context: Canvas2D,
+  scene: VideoScene,
+  sources: VideoSources,
+  view: VideoView,
+  radius: number,
+  zoom: Zoom,
+  fx: FrameEffects | null,
+): void {
+  const { x, y, width, height, device } = view;
+  if (device !== null) paintDeviceBack(context, device.art, device.outer);
+  context.save();
+  if (device === null || !clipToScreen(context, device.art, device.outer)) {
+    roundedRect(context, x, y, width, height, device === null ? radius : 0);
+    context.clip();
+  }
+  if (device?.settings.fit === "fit") {
+    context.fillStyle = "#000000";
+    context.fillRect(x, y, width, height);
+  }
+
   if (sources.media !== null) {
-    // Zooming means drawing a larger image and letting the clip crop it, with
-    // the focal point held under the same place on screen.
-    const drawWidth = width * zoom.scale;
-    const drawHeight = height * zoom.scale;
-    const drawX = x + width / 2 - drawWidth * zoom.cx;
-    const drawY = y + height / 2 - drawHeight * zoom.cy;
-    context.drawImage(sources.media, drawX, drawY, drawWidth, drawHeight);
+    const media = sources.media;
+    const clicks = scene.cursor.clickHighlight ? sources.clicks : [];
+    const bends = bendsPicture(scene.click.effect);
+    const bent = bends && clicks.length > 0 && paintWaves(context, scene, sources, media, view, zoom, clicks, fx);
+    if (!bent) paintMedia(context, media, view, zoom, sources.zoomBefore ?? null);
 
     if (scene.effects.noise > 0 || scene.effects.vignette > 0 || scene.effects.texture > 0 || scene.effects.spotlight > 0) {
       context.save();
@@ -97,16 +252,28 @@ export function paintFrame(
       context.restore();
     }
 
-    if (scene.cursor.show && sources.cursor !== null) {
-      paintCursor(context, scene, sources, { x, y, width, height }, zoom);
+    if (scene.click.effect === "spotlight") paintSpotlight(context, scene, sources, view, zoom, clicks);
+    if (scene.magnifier.show && sources.lens !== undefined && sources.lens !== null) {
+      paintMagnifier(context, scene, media, place(sources.lens, sources.mediaSize, view, zoom), view, zoom, sources.cursorOpacity ?? 1);
     }
+    if (!bent && scene.click.effect !== "spotlight") paintRings(context, scene, sources, view, zoom, clicks);
+    if (scene.cursor.show && sources.cursor !== null) paintCursor(context, scene, sources, view, zoom, fx);
   } else {
     context.fillStyle = "#101210";
     context.fillRect(x, y, width, height);
   }
+  const glare = device === null ? null : glareShape({ width, height }, device.settings.glare);
+  if (glare !== null) {
+    context.save();
+    context.translate(x, y);
+    paintDeviceShape(context, glare);
+    context.restore();
+  }
   context.restore();
 
-  if (scene.frame.borderWidth > 0) {
+  if (device !== null) {
+    paintDeviceFront(context, device.art, device.outer);
+  } else if (scene.frame.borderWidth > 0) {
     context.save();
     context.strokeStyle = scene.frame.borderColor;
     context.lineWidth = scene.frame.borderWidth;
@@ -114,15 +281,204 @@ export function paintFrame(
     context.stroke();
     context.restore();
   }
+}
 
-  if (scene.camera.show && sources.camera !== null) {
-    paintCamera(context, scene, sources.camera, stage);
+/** Zooming means drawing a larger image and letting the clip crop it. */
+function mediaRect(view: VideoView, zoom: Zoom): Box {
+  const { media } = view;
+  const width = media.width * zoom.scale;
+  const height = media.height * zoom.scale;
+  const x = view.x + view.width / 2 - width * zoom.cx;
+  const y = view.y + view.height / 2 - height * zoom.cy;
+  if (view.device === null) return { x, y, width, height };
+  // On a device the recording can rest off centre, showing the part the user
+  // kept. The camera leaves from there and never uncovers the screen.
+  const toFocus = Math.min(1, Math.max(0, (zoom.scale - 1) / 0.25));
+  return {
+    x: alongScreen(view.x, view.width, media.x, width, x, zoom.scale, toFocus),
+    y: alongScreen(view.y, view.height, media.y, height, y, zoom.scale, toFocus),
+    width,
+    height,
+  };
+}
+
+function alongScreen(start: number, length: number, rest: number, size: number, focus: number, scale: number, toFocus: number): number {
+  if (size <= length) return start + (length - size) / 2;
+  const middle = start + length / 2;
+  const resting = middle + (rest - middle) * scale;
+  return Math.min(start, Math.max(start + length - size, resting + (focus - resting) * toFocus));
+}
+
+/** The part of the recording still visible at a zoom, as a box over the unzoomed one. */
+export function visibleArea(view: VideoView, zoom: Zoom): Box {
+  const rect = mediaRect(view, zoom);
+  const { media } = view;
+  const left = Math.max(0, (view.x - rect.x) / rect.width);
+  const top = Math.max(0, (view.y - rect.y) / rect.height);
+  const right = Math.min(1, (view.x + view.width - rect.x) / rect.width);
+  const bottom = Math.min(1, (view.y + view.height - rect.y) / rect.height);
+  return { x: media.x + left * media.width, y: media.y + top * media.height, width: (right - left) * media.width, height: (bottom - top) * media.height };
+}
+
+/** The recording at its zoom, averaged over the camera's path while it moves fast. */
+function paintMedia(context: Canvas2D, media: CanvasImageSource, view: VideoView, zoom: Zoom, before: Zoom | null): void {
+  const samples = before === null ? 1 : cameraBlurSamples(before, zoom, view.media);
+  for (let index = 0; index < samples; index += 1) {
+    const at = samples === 1 || before === null ? 1 : index / (samples - 1);
+    const camera = before === null || at === 1 ? zoom : {
+      scale: before.scale + (zoom.scale - before.scale) * at,
+      cx: before.cx + (zoom.cx - before.cx) * at,
+      cy: before.cy + (zoom.cy - before.cy) * at,
+    };
+    const rect = mediaRect(view, camera);
+    // Each copy covers the ones below by 1/n, which leaves an even average.
+    if (samples > 1) context.globalAlpha = 1 / (index + 1);
+    context.drawImage(media, rect.x, rect.y, rect.width, rect.height);
   }
+  if (samples > 1) context.globalAlpha = 1;
+}
 
-  if (scene.keystrokes.show && sources.keystrokes.length > 0) {
-    paintKeystrokes(context, scene.keystrokes, sources.keystrokes, { x, y, width, height });
+/** Bends the recording around each click. Returns false when it could not. */
+function paintWaves(
+  context: Canvas2D,
+  scene: VideoScene,
+  sources: VideoSources,
+  media: CanvasImageSource,
+  box: VideoView,
+  zoom: Zoom,
+  clicks: VideoSources["clicks"],
+  fx: FrameEffects | null,
+): boolean {
+  const layer = fx?.layer("media", box) ?? null;
+  if (fx === null || layer === null) return false;
+  const local: VideoView = {
+    ...box,
+    x: 0,
+    y: 0,
+    media: { ...box.media, x: box.media.x - box.x, y: box.media.y - box.y },
+  };
+  paintMedia(layer.context, media, local, zoom, sources.zoomBefore ?? null);
+  return fx.waves(
+    context,
+    layer.canvas,
+    box,
+    clicks.map((click) => ({ ...place(click, sources.mediaSize, local, zoom), progress: click.progress })),
+    {
+      shockwave: scene.click.effect === "shockwave",
+      reach: Math.min(box.width, box.height) * 0.42 * (scene.click.size / 100),
+      strength: scene.click.strength / 100,
+      color: scene.click.color,
+    },
+  );
+}
+
+/** Dims everything except a circle around the latest click. */
+function paintSpotlight(
+  context: Canvas2D,
+  scene: VideoScene,
+  sources: VideoSources,
+  box: VideoView,
+  zoom: Zoom,
+  clicks: VideoSources["clicks"],
+): void {
+  const click = clicks.at(-1);
+  if (click === undefined) return;
+  const { x, y } = place(click, sources.mediaSize, box, zoom);
+  const shown = Math.min(1, click.progress / 0.18) * Math.min(1, (1 - click.progress) / 0.4);
+  const radius = Math.min(box.width, box.height) * 0.2 * (scene.click.size / 100);
+  const dark = Math.min(0.9, 0.55 * (scene.click.strength / 100)) * shown;
+  const gradient = context.createRadialGradient(x, y, radius * 0.85, x, y, radius * 1.25);
+  gradient.addColorStop(0, "rgb(0 0 0 / 0%)");
+  gradient.addColorStop(1, `rgb(0 0 0 / ${(dark * 100).toFixed(1)}%)`);
+  context.save();
+  context.fillStyle = gradient;
+  context.fillRect(box.x, box.y, box.width, box.height);
+  context.restore();
+}
+
+/** Rings that grow out of the pointer, also the stand-in when bending is not possible. */
+function paintRings(
+  context: Canvas2D,
+  scene: VideoScene,
+  sources: VideoSources,
+  box: VideoView,
+  zoom: Zoom,
+  clicks: VideoSources["clicks"],
+): void {
+  const pointer = scene.cursor.show ? sources.cursor : null;
+  if (pointer === null && !scene.click.withoutCursor) return;
+  const size = pointerSize(scene, zoom) * (scene.click.size / 100);
+  // A plain ring stays with the pointer; only the latest click shows one.
+  const latest = clicks.at(-1);
+  if (latest === undefined) return;
+  const rings = scene.click.effect === "double" ? [0, 0.22] : [0];
+  for (const delay of rings) {
+    const progress = (latest.progress - delay) / (1 - delay);
+    if (progress < 0) continue;
+    const pulse = 1 - progress;
+    const center = place(scene.click.effect === "ring" && pointer !== null ? pointer : latest, sources.mediaSize, box, zoom);
+    context.save();
+    context.globalAlpha = Math.min(1, pulse * 0.5 * (scene.click.strength / 100));
+    context.strokeStyle = scene.click.color;
+    context.lineWidth = 2.5;
+    context.beginPath();
+    context.arc(center.x, center.y, size * (1.2 + progress * 2.2), 0, Math.PI * 2);
+    context.stroke();
+    context.restore();
   }
+}
 
+/** A glass lens around the pointer, showing the recording larger. */
+function paintMagnifier(
+  context: Canvas2D,
+  scene: VideoScene,
+  media: CanvasImageSource,
+  at: Point,
+  box: VideoView,
+  zoom: Zoom,
+  opacity: number,
+): void {
+  if (opacity <= 0) return;
+  const radius = (viewUnit(box) * scene.magnifier.size) / 200;
+  const rect = mediaRect(box, zoom);
+  const factor = scene.magnifier.zoom;
+  const circle = (r: number): void => {
+    context.beginPath();
+    context.arc(at.x, at.y, r, 0, Math.PI * 2);
+  };
+  context.save();
+  context.globalAlpha = opacity;
+
+  context.save();
+  context.shadowColor = "rgb(0 0 0 / 42%)";
+  context.shadowBlur = radius * 0.28;
+  context.shadowOffsetY = radius * 0.09;
+  context.fillStyle = "#000000";
+  circle(radius);
+  context.fill();
+  context.restore();
+
+  context.save();
+  circle(radius);
+  context.clip();
+  context.drawImage(media, at.x + (rect.x - at.x) * factor, at.y + (rect.y - at.y) * factor, rect.width * factor, rect.height * factor);
+  // Glass darkens and brightens near its edge.
+  const edge = context.createRadialGradient(at.x, at.y, radius * 0.74, at.x, at.y, radius);
+  edge.addColorStop(0, "rgb(255 255 255 / 0%)");
+  edge.addColorStop(0.7, "rgb(255 255 255 / 7%)");
+  edge.addColorStop(1, "rgb(12 16 24 / 26%)");
+  context.fillStyle = edge;
+  context.fillRect(at.x - radius, at.y - radius, radius * 2, radius * 2);
+  context.restore();
+
+  const rim = context.createLinearGradient(at.x - radius, at.y - radius, at.x + radius, at.y + radius);
+  rim.addColorStop(0, "rgb(255 255 255 / 95%)");
+  rim.addColorStop(0.5, "rgb(255 255 255 / 30%)");
+  rim.addColorStop(1, "rgb(255 255 255 / 75%)");
+  context.strokeStyle = rim;
+  context.lineWidth = Math.max(1.5, radius * 0.028);
+  circle(radius - context.lineWidth / 2);
+  context.stroke();
   context.restore();
 }
 
@@ -140,8 +496,9 @@ function paintKeystrokes(
   settings: VideoScene["keystrokes"],
   chips: VideoSources["keystrokes"],
   media: { x: number; y: number; width: number; height: number },
+  unit: number,
 ): void {
-  const fontSize = Math.min(96, Math.max(10, media.height * 0.036 * (settings.size / 100)));
+  const fontSize = Math.min(96, Math.max(10, unit * 0.036 * (settings.size / 100)));
   const pillHeight = fontSize * 1.9;
   const paddingX = fontSize * 0.85;
   const gap = fontSize * 0.45;
@@ -177,38 +534,101 @@ function paintKeystrokes(
   context.restore();
 }
 
+function pointerSize(scene: VideoScene, zoom: Zoom): number {
+  return (scene.cursor.size / 100) * 22 * Math.max(1, zoom.scale * 0.6);
+}
+
+/** A jump this long between two moments is a cut, not a fast hand. */
+const longestTrail = 400;
+
 /** Draws the smoothed pointer, in stage coordinates, following the zoom. */
 function paintCursor(
   context: Canvas2D,
   scene: VideoScene,
   sources: VideoSources,
-  media: { x: number; y: number; width: number; height: number },
-  zoom: { scale: number; cx: number; cy: number },
+  box: VideoView,
+  zoom: Zoom,
+  fx: FrameEffects | null,
 ): void {
-  const cursor = sources.cursor;
-  if (cursor === null || sources.mediaSize.width <= 0 || sources.mediaSize.height <= 0) return;
+  const { cursor, cursorBefore, mediaSize } = sources;
+  const opacity = sources.cursorOpacity ?? 1;
+  if (cursor === null || opacity <= 0 || mediaSize.width <= 0 || mediaSize.height <= 0) return;
+  const at = place(cursor, mediaSize, box, zoom);
+  const size = pointerSize(scene, zoom) * (1 - 0.16 * (scene.cursor.press ? sources.press ?? 0 : 0));
+  const { shape, tint } = scene.cursor;
 
-  const fx = cursor.x / sources.mediaSize.width;
-  const fy = cursor.y / sources.mediaSize.height;
-  const drawWidth = media.width * zoom.scale;
-  const drawHeight = media.height * zoom.scale;
-  const px = media.x + media.width / 2 - drawWidth * zoom.cx + fx * drawWidth;
-  const py = media.y + media.height / 2 - drawHeight * zoom.cy + fy * drawHeight;
-
-  const size = (scene.cursor.size / 100) * 22 * Math.max(1, zoom.scale * 0.6);
-
-  if (scene.cursor.clickHighlight && sources.clickPulse > 0) {
-    context.save();
-    context.globalAlpha = sources.clickPulse * 0.5;
-    context.strokeStyle = scene.cursor.tint;
-    context.lineWidth = 2.5;
-    context.beginPath();
-    context.arc(px, py, size * (1.2 + (1 - sources.clickPulse) * 2.2), 0, Math.PI * 2);
-    context.stroke();
-    context.restore();
+  context.save();
+  if (opacity < 1) context.globalAlpha = opacity;
+  const moved = cursorBefore !== undefined && cursorBefore !== null
+    && Math.hypot(cursorBefore.x - cursor.x, cursorBefore.y - cursor.y) < longestTrail;
+  const from = moved ? place(cursorBefore, mediaSize, box, zoom) : at;
+  const trail = Math.hypot(at.x - from.x, at.y - from.y);
+  const margin = size * 1.5 + 8;
+  const left = Math.floor(Math.min(at.x, from.x) - margin);
+  const top = Math.floor(Math.min(at.y, from.y) - margin);
+  const layer = trail < 3 || fx === null ? null : fx.layer("pointer", {
+    width: Math.abs(at.x - from.x) + margin * 2,
+    height: Math.abs(at.y - from.y) + margin * 2,
+  });
+  if (layer === null) {
+    drawPointer(context, shape, at.x, at.y, size, tint);
+  } else {
+    // Adding equal shares of each position is what a camera shutter does.
+    const copies = Math.min(12, Math.max(3, Math.ceil(trail / 4)));
+    layer.context.save();
+    layer.context.globalCompositeOperation = "lighter";
+    layer.context.globalAlpha = 1 / copies;
+    for (let index = 0; index < copies; index += 1) {
+      const along = index / (copies - 1);
+      drawPointer(layer.context, shape, from.x + (at.x - from.x) * along - left, from.y + (at.y - from.y) * along - top, size, tint);
+    }
+    layer.context.restore();
+    context.drawImage(layer.canvas, left, top);
   }
+  context.restore();
+}
 
-  drawPointerGlyph(context, px, py, size, scene.cursor.tint);
+function drawPointer(context: Canvas2D, shape: PointerShape, x: number, y: number, size: number, tint: string): void {
+  if (shape === "arrow") {
+    drawPointerGlyph(context, x, y, size, tint);
+    return;
+  }
+  context.save();
+  context.translate(x, y);
+  context.scale(size / 22, size / 22);
+  context.shadowColor = "rgb(0 0 0 / 38%)";
+  context.shadowBlur = 7;
+  context.fillStyle = tint;
+  if (shape === "dot") {
+    context.beginPath();
+    context.arc(0, 0, 11, 0, Math.PI * 2);
+    context.save();
+    context.globalAlpha *= 0.62;
+    context.fill();
+    context.restore();
+    context.shadowBlur = 0;
+    context.strokeStyle = tint;
+    context.lineWidth = 1.6;
+    context.stroke();
+  } else {
+    // Drawn with a thick round-joined outline, which rounds every corner.
+    context.beginPath();
+    context.moveTo(1.6, 1.6);
+    context.lineTo(17.4, 8.2);
+    context.lineTo(10.2, 10.9);
+    context.lineTo(7.4, 18);
+    context.closePath();
+    context.lineJoin = "round";
+    context.strokeStyle = "rgb(0 0 0 / 62%)";
+    context.lineWidth = 6;
+    context.stroke();
+    context.shadowBlur = 0;
+    context.strokeStyle = tint;
+    context.lineWidth = 3.2;
+    context.stroke();
+    context.fill();
+  }
+  context.restore();
 }
 
 /**
@@ -330,17 +750,4 @@ function roundedRect(
   context.lineTo(x, y + limit);
   context.quadraticCurveTo(x, y, x + limit, y);
   context.closePath();
-}
-
-/** Strength of the click ring at `time`, fading over 450 ms. */
-export function clickPulseAt(events: readonly { time: number; kind: string }[], time: number): number {
-  const window = 0.45;
-  let pulse = 0;
-  for (const event of events) {
-    if (event.kind !== "down") continue;
-    const age = time - event.time;
-    if (age < 0 || age > window) continue;
-    pulse = Math.max(pulse, 1 - age / window);
-  }
-  return pulse;
 }

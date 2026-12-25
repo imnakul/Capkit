@@ -5,7 +5,8 @@
  * `capkit-desktop.exe` for Windows x64 (normal dependencies only; build
  * scripts, proc macros, and dev dependencies never ship), and the production
  * npm packages bundled into the frontend, including the OFL-1.1 fonts.
- * License files are copied verbatim from each package; identical texts are
+ * Code and data adapted into CapKit's own source come from
+ * THIRD-PARTY-NOTICES.md. License files are copied verbatim from each package; identical texts are
  * printed once with the packages that use them.
  *
  * Usage (Node 24+, from the repository root, after `pnpm.cmd install`):
@@ -165,7 +166,7 @@ function npmComponents(): Component[] {
   return components;
 }
 
-function render(components: readonly Component[], appVersion: string): string {
+function render(components: readonly Component[], appVersion: string, adapted: string): string {
   const sorted = [...components].sort(
     (left, right) =>
       left.ecosystem.localeCompare(right.ecosystem)
@@ -210,6 +211,7 @@ function render(components: readonly Component[], appVersion: string): string {
       "",
     );
   }
+  lines.push("== Adapted code and data ==", "", ...adapted.trim().split(/\r?\n/), "");
   lines.push("== License texts ==", "");
   for (const [licenseText, labels] of users) {
     lines.push("-".repeat(78), `Used by: ${labels.join(", ")}`, "-".repeat(78), "", licenseText, "");
@@ -231,5 +233,5 @@ const appVersion = text(
   "app version",
 );
 const components = [...rustComponents(), ...npmComponents()];
-writeFileSync(out, render(components, appVersion), "utf8");
+writeFileSync(out, render(components, appVersion, readFileSync(join(ROOT, "THIRD-PARTY-NOTICES.md"), "utf8")), "utf8");
 process.stdout.write(`Wrote ${components.length} components to ${out}\n`);

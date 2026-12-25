@@ -1,5 +1,19 @@
 # Decision Log
 
+## 2026-12-25 - Device mockups, Motion and AI control
+
+- **Confirmed:** Studio puts images and video on devices CapKit draws itself: six unbranded ones and ten real models without logos. A note says the makers did not approve them.
+- **Confirmed:** next for mockups are importing your own mockup, and optional downloads of packs and 3D models, only with licences that allow it.
+- **Confirmed:** Motion becomes its own sidebar section after Studio, with editable templates and a full timeline. It ships once its first templates work.
+- **Confirmed:** AI control runs only while CapKit is open and only on this computer. It is off until turned on, asks before each screenshot or recording, and never changes, overwrites or deletes the user's files.
+- **Think Later:** captions, editing by transcript, and removing the camera background.
+
+## 2026-12-25 - Showcase and the video editor become one Studio
+
+- **Confirmed:** Studio is one section with an Image / Video switch and shared style settings. Only video has a timeline. The sidebar is Screenshots, Screen record, Studio, Settings.
+- **Confirmed:** the capture action is called Save & open in Studio. It still runs only on request, so the direct capture workflow is unchanged.
+- **Superseded:** the 2026-07 navigation decision that kept Showcase image-only and Studio separate, and the later layout with Studio inside Record.
+
 ## 2026-12-24 - Context menu capture layout, and Spotlight dims its surroundings
 
 - **Confirmed:** the capture toolbar gains a third layout, Context menu. It opens on right-click only, so left-click keeps moving, drawing and placing text. Nothing is visible around the selection while it is closed, except a hint until its first use.

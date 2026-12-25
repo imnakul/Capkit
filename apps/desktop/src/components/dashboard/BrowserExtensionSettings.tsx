@@ -12,6 +12,7 @@ import {
 } from "../../lib/tauri";
 import { Copy, Tick as Check } from "../icons";
 import { Button } from "../ui/Button";
+import { IconSwap } from "../ui/IconSwap";
 import { SettingRow } from "../ui/SettingRow";
 import { Switch } from "../ui/Switch";
 
@@ -154,10 +155,10 @@ export function BrowserExtensionSettings(): React.JSX.Element {
       </SettingRow>
 
       {status === null ? null : (
-        <div aria-live="polite" className="mt-3 space-y-1 text-[12px] text-content/60">
+        <div aria-live="polite" className="mt-3 space-y-1 text-label text-content/60">
           {describeState(status).map((line) => (
             <p className="flex items-center gap-2" key={line}>
-              <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${status.connected.length > 0 && enabled ? "bg-success" : status.state === "error" ? "bg-danger" : "bg-content/30"}`} />
+              <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${status.connected.length > 0 && enabled ? "bg-success" : status.state === "error" ? "bg-danger" : "bg-content/45"}`} />
               {line}
             </p>
           ))}
@@ -165,10 +166,10 @@ export function BrowserExtensionSettings(): React.JSX.Element {
       )}
 
       {enabled && status?.state === "listening" ? (
-        <div className="mt-3 rounded-lg border border-content/10 bg-content/4 p-3">
+        <div className="mt-3 surface-panel rounded-panel p-3">
           {pairing === null || codeExpired || locked ? (
             <div className="flex items-center gap-3">
-              <p className="min-w-0 flex-1 text-[12px] leading-4 text-content/60">
+              <p className="min-w-0 flex-1 text-label leading-4 text-content/60">
                 {locked ? "Too many wrong codes. Generate a new code." : codeExpired ? "Code expired" : "Pair a browser by entering a one-time code in the extension."}
               </p>
               <Button variant="primary" onClick={() => void pair()}>
@@ -178,9 +179,9 @@ export function BrowserExtensionSettings(): React.JSX.Element {
           ) : (
             <div className="flex items-center gap-3">
               <div className="min-w-0 flex-1">
-                <p className="text-[12px] text-content/60">Enter this code in the extension popup</p>
-                <p aria-label={`Pairing code ${pairing.code.split("").join(" ")}`} className="mt-1 font-mono text-[20px] font-semibold tabular-nums text-content">{`${pairing.code.slice(0, 3)} ${pairing.code.slice(3)}`}</p>
-                <p className="mt-1 text-[12px] tabular-nums text-content/60">Expires in {formatCountdown(remaining)}</p>
+                <p className="text-label text-content/60">Enter this code in the extension popup</p>
+                <p aria-label={`Pairing code ${pairing.code.split("").join(" ")}`} className="mt-1 font-mono text-display font-semibold tabular-nums text-content">{`${pairing.code.slice(0, 3)} ${pairing.code.slice(3)}`}</p>
+                <p className="mt-1 text-label tabular-nums text-content/60">Expires in {formatCountdown(remaining)}</p>
               </div>
               <Button onClick={() => void cancel()}>Cancel</Button>
             </div>
@@ -189,18 +190,18 @@ export function BrowserExtensionSettings(): React.JSX.Element {
       ) : null}
 
       {status !== null && status.paired.length > 0 ? (
-        <ul aria-label="Paired browsers" className="mt-3 divide-y divide-content/8 rounded-lg border border-content/10 bg-content/4">
+        <ul aria-label="Paired browsers" className="mt-3 divide-y divide-content/8 surface-panel rounded-panel">
           {status.paired.map((entry) => {
             const isConnected = status.connected.some((browser) => browser.name === entry.browser.name);
             return (
               <li className="flex items-center gap-3 px-3 py-2.5" key={entry.origin}>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13px] font-medium text-content">{entry.browser.name} {entry.browser.version}</p>
-                  <p className="truncate text-[12px] text-content/60">{isConnected ? "Connected" : "Not connected"}, {entry.origin}</p>
+                  <p className="truncate text-body font-medium text-content">{entry.browser.name} {entry.browser.version}</p>
+                  <p className="truncate text-label text-content/60">{isConnected ? "Connected" : "Not connected"}, {entry.origin}</p>
                 </div>
                 {confirmingForget === entry.origin ? (
                   <div className="flex shrink-0 items-center gap-2" role="group" aria-label={`Forget ${entry.browser.name}?`}>
-                    <p className="text-[12px] text-content/60">Forget {entry.browser.name}? It will need a new code.</p>
+                    <p className="text-label text-content/60">Forget {entry.browser.name}? It will need a new code.</p>
                     <Button onClick={() => void forget(entry.origin)}>Forget</Button>
                     <Button autoFocus variant="ghost" onClick={() => setConfirmingForget(null)}>Keep</Button>
                   </div>
@@ -213,21 +214,18 @@ export function BrowserExtensionSettings(): React.JSX.Element {
         </ul>
       ) : null}
 
-      <div className="mt-3 flex items-center gap-3 rounded-lg border border-content/10 bg-content/4 p-3">
+      <div className="mt-3 flex items-center gap-3 surface-panel rounded-panel p-3">
         <div className="min-w-0 flex-1">
-          <p className="text-[13px] font-medium text-content">Get the extension</p>
-          <p className="mt-0.5 text-[12px] leading-4 text-content/60">{EXTENSION_STEPS}</p>
+          <p className="text-body font-medium text-content">Get the extension</p>
+          <p className="mt-0.5 text-label leading-4 text-content/60">{EXTENSION_STEPS}</p>
         </div>
         <Button aria-label="Copy steps" onClick={() => void copySteps()}>
-          <span className="relative grid size-3 place-items-center" aria-hidden="true">
-            <Copy className={`absolute transition-[opacity,transform,filter] duration-200 ease-arrive motion-reduce:transition-none ${stepsCopied ? "scale-[0.25] opacity-0 blur-[4px]" : "scale-100 opacity-100 blur-0"}`} size={12} />
-            <Check className={`absolute transition-[opacity,transform,filter] duration-200 ease-arrive motion-reduce:transition-none ${stepsCopied ? "scale-100 opacity-100 blur-0" : "scale-[0.25] opacity-0 blur-[4px]"}`} size={12} />
-          </span>
+          <IconSwap active={stepsCopied} done={<Check size={12} />} idle={<Copy size={12} />} />
           {stepsCopied ? "Copied" : "Copy steps"}
         </Button>
       </div>
 
-      {message === null ? null : <p className="mt-2 text-[12px] text-danger" role="alert">{message}</p>}
+      {message === null ? null : <p className="mt-2 text-label text-danger" role="alert">{message}</p>}
     </div>
   );
 }
