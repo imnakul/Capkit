@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   animatedBackground, animatedFallbackCss, animatedStyles, backgroundPalettes, paletteIdOf,
   type AnimatedBackground, type AnimatedBackgroundId, type Palette,
@@ -7,35 +7,41 @@ import { clickEffects, withClickEffect, type ClickEffectId, type ClickSettings }
 import { projectSheet, tiltPresets, type MagnifierSettings, type TiltPreset, type TiltSettings } from "../../../domain/studioCamera";
 import { StudioGl } from "../../../lib/studioGl";
 import { ColorField, ColorWell, ControlLabel, Toggle } from "../../ui/fields";
+import { Notice } from "../../ui/Notice";
 import { Slider } from "../../ui/Slider";
 import { Tile } from "../../ui/Tile";
+import { stillBackdropTime } from "../showcase/StillBackdrop";
 
 /* -------------------------------------------------------------------------- */
 /* Moving backdrop                                                             */
 /* -------------------------------------------------------------------------- */
 
 const thumbnail = { width: 156, height: 120 };
-/** A moment where every style shows its shape. */
-const thumbnailTime = 4;
-
 type AnimatedBackdropProps = {
+  /** For an image: one frame is used, so pace and GIF settings are left out. */
+  still?: boolean;
   selected: AnimatedBackground | null;
   onSelect: (background: AnimatedBackground) => void;
 };
 
 /** The moving backdrops, and the colours and pace of the chosen one. */
-export function AnimatedBackdrop({ selected, onSelect }: AnimatedBackdropProps): React.JSX.Element {
+export function AnimatedBackdrop({ still = false, selected, onSelect }: AnimatedBackdropProps): React.JSX.Element {
+  const [plain, setPlain] = useState(false);
   const canvases = useRef(new Map<AnimatedBackgroundId, HTMLCanvasElement>());
 
   // Each thumbnail is one real frame. The graphics card is let go right after,
   // and without one the plain colours underneath stay visible.
   useEffect(() => {
-    if (typeof OffscreenCanvas === "undefined") return;
+    if (typeof OffscreenCanvas === "undefined") {
+      setPlain(true);
+      return;
+    }
     const effects = new StudioGl();
     for (const [id, canvas] of canvases.current) {
       const context = canvas.getContext("2d");
-      if (context === null || !effects.background(context, animatedBackground(id), thumbnail, thumbnailTime)) break;
+      if (context === null || !effects.background(context, animatedBackground(id), thumbnail, stillBackdropTime)) break;
     }
+    setPlain(!effects.available);
     effects.close();
   }, []);
 
@@ -46,6 +52,8 @@ export function AnimatedBackdrop({ selected, onSelect }: AnimatedBackdropProps):
 
   return (
     <>
+      {/* The video side already says this once for all of its effects. */}
+      {still && plain ? <Notice tone="warning">Studio can’t use this computer’s graphics card, so these appear as plain colours.</Notice> : null}
       <div className="grid grid-cols-3 gap-2">
         {animatedStyles.map((style) => (
           <Tile
@@ -53,7 +61,7 @@ export function AnimatedBackdrop({ selected, onSelect }: AnimatedBackdropProps):
             caption={style.label}
             className="aspect-[1.3]"
             key={style.id}
-            label={`Use the moving ${style.label} backdrop`}
+            label={`Use the ${still ? "flowing" : "moving"} ${style.label} backdrop`}
             preview={
               <span className="block size-full" style={{ background: animatedFallbackCss(animatedBackground(style.id).colors) }}>
                 <canvas
@@ -72,14 +80,16 @@ export function AnimatedBackdrop({ selected, onSelect }: AnimatedBackdropProps):
           />
         ))}
       </div>
-      {selected === null ? null : <AnimatedOptions selected={selected} onSelect={onSelect} />}
+      {selected === null ? null : <AnimatedOptions selected={selected} still={still} onSelect={onSelect} />}
     </>
   );
 }
 
 const colorRoles = ["Base", "Main", "Accent", "Highlight"] as const;
 
-function AnimatedOptions({ selected, onSelect }: { selected: AnimatedBackground; onSelect: (background: AnimatedBackground) => void }): React.JSX.Element {
+type AnimatedOptionsProps = { selected: AnimatedBackground; still: boolean; onSelect: (background: AnimatedBackground) => void };
+
+function AnimatedOptions({ selected, still, onSelect }: AnimatedOptionsProps): React.JSX.Element {
   const paletteId = paletteIdOf(selected.colors);
 
   function recolor(index: number, value: string): void {
@@ -111,9 +121,9 @@ function AnimatedOptions({ selected, onSelect }: { selected: AnimatedBackground;
           <ColorWell key={role} label={`${role} colour`} value={selected.colors[index] ?? selected.colors[0]} onChange={(value) => recolor(index, value)} />
         ))}
       </div>
-      <Slider label="Speed" max={300} min={0} suffix="%" value={selected.speed} onChange={(speed) => onSelect({ ...selected, speed })} />
+      {still ? null : <Slider label="Speed" max={300} min={0} suffix="%" value={selected.speed} onChange={(speed) => onSelect({ ...selected, speed })} />}
       <Slider label="Grain" max={100} min={0} suffix="%" value={selected.grain} onChange={(grain) => onSelect({ ...selected, grain })} />
-      <Toggle checked={selected.moveInGif} label="Move in GIFs (larger files)" onChange={(moveInGif) => onSelect({ ...selected, moveInGif })} />
+      {still ? null : <Toggle checked={selected.moveInGif} label="Move in GIFs (larger files)" onChange={(moveInGif) => onSelect({ ...selected, moveInGif })} />}
     </>
   );
 }

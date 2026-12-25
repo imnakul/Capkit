@@ -67,6 +67,7 @@ import { ImagePanel } from "./showcase/ImagePanel";
 import { NumberField } from "../ui/fields";
 import { IconSwap } from "../ui/IconSwap";
 import { Select } from "../ui/Select";
+import { StillBackdrop } from "./showcase/StillBackdrop";
 import { CropOverlay, DemoScreenshot, EffectLayers, ShowcaseFrame } from "./showcase/stage";
 
 type PickTarget = "media" | "background";
@@ -84,6 +85,9 @@ type ShowcaseViewProps = {
    * style is applied once and not again when the tab is revisited. */
   applyDefaultStyle?: boolean;
   onDefaultStyleApplied?: () => void;
+  /** False while Studio shows the video side: paste and undo then belong to it. */
+  active?: boolean;
+  onExportingChange?: (exporting: boolean) => void;
 };
 
 const demoNaturalSize: Size = { width: 1280, height: 800 };
@@ -98,7 +102,7 @@ const defaultComposition: Composition = {
 
 
 /**
- * The Showcase studio.
+ * The image side of Studio.
  *
  * The left rail owns what happens *to* the image, the right rail owns what
  * happens *around* it, and the canvas owns framing and output. The whole
@@ -108,6 +112,8 @@ export function ShowcaseView({
   initialCapture = null,
   applyDefaultStyle = false,
   onDefaultStyleApplied,
+  active = true,
+  onExportingChange,
 }: ShowcaseViewProps): React.JSX.Element {
   const composition = useUndoable<Composition>(defaultComposition);
   const { image, scene, frame, text } = composition.value;
@@ -175,6 +181,11 @@ export function ShowcaseView({
       for (const url of urls) URL.revokeObjectURL(url);
     };
   }, []);
+
+  useEffect(() => {
+    onExportingChange?.(exporting);
+    return (): void => onExportingChange?.(false);
+  }, [exporting, onExportingChange]);
 
   useEffect(() => {
     if (initialCapture === null) return;
@@ -390,7 +401,7 @@ export function ShowcaseView({
     setImporting(true);
     setStatus(null);
     try {
-      const items = await pickImages(target === "media" ? "Import media into Showcase" : "Choose a background image");
+      const items = await pickImages(target === "media" ? "Import media into Studio" : "Choose a background image");
       if (items.length === 0) return;
       if (target === "media") {
         adoptMedia(items);
@@ -439,6 +450,7 @@ export function ShowcaseView({
 
   // Most screenshots arrive on the clipboard, so paste is bound view-wide.
   useEffect(() => {
+    if (!active) return;
     function onPaste(event: ClipboardEvent): void {
       const files = Array.from(event.clipboardData?.files ?? []).filter((file) => file.type.startsWith("image/"));
       if (files.length === 0) return;
@@ -463,9 +475,10 @@ export function ShowcaseView({
     }
     window.addEventListener("paste", onPaste);
     return (): void => window.removeEventListener("paste", onPaste);
-  }, []);
+  }, [active]);
 
   useEffect(() => {
+    if (!active) return;
     function onKeyDown(event: KeyboardEvent): void {
       if (!event.ctrlKey && !event.metaKey) return;
       const key = event.key.toLowerCase();
@@ -482,7 +495,7 @@ export function ShowcaseView({
     }
     window.addEventListener("keydown", onKeyDown);
     return (): void => window.removeEventListener("keydown", onKeyDown);
-  }, [undo, redo]);
+  }, [active, undo, redo]);
 
   function handleDrop(event: React.DragEvent<HTMLElement>): void {
     const files = Array.from(event.dataTransfer.files).filter((file) => file.type.startsWith("image/"));
@@ -575,7 +588,7 @@ export function ShowcaseView({
     if (id === null) window.localStorage.removeItem(showcaseDefaultStyleStorageKey);
     else window.localStorage.setItem(showcaseDefaultStyleStorageKey, id);
     const name = styles.find((style) => style.id === id)?.name;
-    setStatus(name === undefined ? "No default style" : `${name} will style captures sent to Showcase`);
+    setStatus(name === undefined ? "No default style" : `${name} will style captures sent to Studio`);
   }
 
   function applyStyle(style: SavedStyle): void {
@@ -684,7 +697,7 @@ export function ShowcaseView({
                   {activeMedia === null ? (
                     <DemoScreenshot />
                   ) : (
-                    <img alt={`Showcase preview of ${activeMedia.fileName}`} className="block size-full object-fill" src={activeMedia.url} onLoad={handleMediaLoad} />
+                    <img alt={`Preview of ${activeMedia.fileName}`} className="block size-full object-fill" src={activeMedia.url} onLoad={handleMediaLoad} />
                   )}
                 </div>
                 <EffectLayers effects={image.effects} />
@@ -723,7 +736,7 @@ export function ShowcaseView({
         onChange={(event) => resolveBrowserPick(event.currentTarget.files)}
       />
       <h1 className="sr-only" id="showcase-title">
-        Showcase studio
+        Image studio
       </h1>
 
       <div className="grid min-h-0 flex-1 grid-cols-[196px_minmax(0,1fr)_244px] gap-2 xl:grid-cols-[228px_minmax(0,1fr)_284px] xl:gap-2.5 2xl:grid-cols-[248px_minmax(0,1fr)_312px] 2xl:gap-3">
@@ -738,7 +751,7 @@ export function ShowcaseView({
         />
 
         <main
-          aria-label="Showcase preview"
+          aria-label="Image preview"
           className="flex min-h-0 min-w-0 flex-col overflow-hidden surface-panel rounded-panel"
           onDragOver={(event) => event.preventDefault()}
           onDrop={handleDrop}
@@ -786,12 +799,12 @@ export function ShowcaseView({
               }}
             />
             <Select label="Export format" options={exportFormats.map((entry) => ({ value: entry, label: entry.toUpperCase() }))} value={exportFormat} onChange={setExportFormat} />
-            <Button aria-label="Copy the showcase to the clipboard" disabled={exporting} onClick={() => void runExport("clipboard")}>
+            <Button aria-label="Copy the image to the clipboard" disabled={exporting} onClick={() => void runExport("clipboard")}>
               <IconSwap active={copied} done={<Tick size={13} />} idle={<Copy size={13} />} />
               {copied ? "Copied" : "Copy"}
             </Button>
             <Button
-              aria-label="Export the showcase as an image"
+              aria-label="Export the image"
               variant="primary"
               disabled={exporting}
               onClick={() => void runExport("download")}
@@ -848,7 +861,9 @@ export function ShowcaseView({
                       filter: scene.backgroundBlur > 0 ? `blur(${String(scene.backgroundBlur)}px)` : undefined,
                       transform: scene.backgroundBlur > 0 ? `scale(${String(1 + scene.backgroundBlur / 120)})` : undefined,
                     }}
-                  />
+                  >
+                    {scene.background.kind === "animated" ? <StillBackdrop background={scene.background} size={stageBox} /> : null}
+                  </div>
                   <EffectLayers effects={scene.effects} />
                   {overlay === null ? null : <div aria-hidden="true" className="absolute inset-0" style={{ background: overlay }} />}
                   <div
@@ -946,7 +961,8 @@ function useElementSize(): [React.RefCallback<HTMLDivElement>, Size] {
   useEffect(() => {
     if (node === null) return;
     function measure(): void {
-      if (node === null) return;
+      // Hidden behind the video side: keep the last size, so nothing is redrawn.
+      if (node === null || node.clientWidth === 0) return;
       setSize({ width: node.clientWidth, height: node.clientHeight });
     }
     measure();

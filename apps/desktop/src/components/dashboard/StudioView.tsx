@@ -84,7 +84,13 @@ function loadDraft(source: RecordingArtifacts): StudioProject {
   return newStudioProject(source, scene);
 }
 
-export function StudioView({ initialRecording = null }: { initialRecording?: RecordingArtifacts | null }): React.JSX.Element {
+type StudioViewProps = {
+  initialRecording?: RecordingArtifacts | null;
+  onExportingChange?: (exporting: boolean) => void;
+};
+
+/** The video side of Studio. */
+export function StudioView({ initialRecording = null, onExportingChange }: StudioViewProps): React.JSX.Element {
   const [library, setLibrary] = useState<readonly RecordingArtifacts[]>(readLibrary);
   const [draft, setDraft] = useState<{ id: string; project: StudioProject } | null>(() => {
     const source = initialRecording ?? library.at(0);
@@ -153,6 +159,11 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
     void canEncodeVideo().then(setEncodeReady);
     return (): void => { exportAbort.current?.abort(); pool.close(); };
   }, [pool]);
+
+  useEffect(() => {
+    onExportingChange?.(exporting);
+    return (): void => onExportingChange?.(false);
+  }, [exporting, onExportingChange]);
 
   const hasProject = project !== null;
   useEffect(() => {
@@ -524,7 +535,7 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
           Studio
         </h1>
         <EmptyState action={<Button onClick={() => void importClip()}>Import MP4</Button>} className="flex-1" icon={Film} title="Nothing to edit yet">
-          Make a recording from the Record section and it will appear here, ready to trim, style, and export.
+          Make a recording under Screen record and it will appear here, ready to trim, style and export.
         </EmptyState>
         {status === null ? null : (
           <p className="mt-2 text-center text-label text-warning" role="status">

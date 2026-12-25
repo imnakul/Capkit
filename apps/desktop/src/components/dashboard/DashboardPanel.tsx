@@ -13,9 +13,10 @@ import { useUpdateStatus } from "./useUpdateStatus";
 import { IconButton } from "../ui/IconButton";
 import { useIndicator, type IndicatorBox } from "../ui/useIndicator";
 import { SavedCapturesView } from "./SavedCapturesView";
-import { ShowcaseView } from "./ShowcaseView";
+import { StudioPage, type StudioMode } from "./StudioPage";
 import { RecordView } from "./RecordView";
 import { findSavedCapture, type SavedCapture } from "../../domain/capture";
+import type { RecordingArtifacts } from "../../domain/recording";
 import {
   Image,
   Moon,
@@ -26,10 +27,10 @@ import {
   Sun,
 } from "../icons";
 
-type DashboardTab = "screenshots" | "notes" | "showcase" | "record" | "settings";
+type DashboardTab = "screenshots" | "notes" | "studio" | "record" | "settings";
 
 type NavigationItem = { id: DashboardTab; label: string; icon: typeof Settings };
-type NavigationGroup = { heading?: string; hasDivider?: boolean; items: readonly NavigationItem[] };
+type NavigationGroup = { hasDivider?: boolean; items: readonly NavigationItem[] };
 
 /** Capture things first, then the studio that edits them, then settings apart at the end. */
 const navigationGroups: readonly NavigationGroup[] = [
@@ -40,7 +41,7 @@ const navigationGroups: readonly NavigationGroup[] = [
       { id: "notes", label: "Page notes", icon: StickyNote },
     ],
   },
-  { heading: "Studio", items: [{ id: "showcase", label: "Showcase", icon: Presentation }] },
+  { items: [{ id: "studio", label: "Studio", icon: Presentation }] },
   { hasDivider: true, items: [{ id: "settings", label: "Settings", icon: Settings }] },
 ];
 
@@ -55,10 +56,18 @@ export function DashboardPanel(): React.JSX.Element {
   const hover = useIndicator<DashboardTab>(hoveredTab ?? activeTab);
   const [showcaseCapture, setShowcaseCapture] = useState<SavedCapture | null>(null);
   const [isShowcaseStylePending, setIsShowcaseStylePending] = useState(false);
+  const [studioMode, setStudioMode] = useState<StudioMode>("image");
+  const [studioRecording, setStudioRecording] = useState<RecordingArtifacts | null>(null);
   const [version, setVersion] = useState<string | null>(null);
   const [developerTools, setDeveloperTools] = useState(false);
   const { settings, updateSettings } = useSnaphubSettings();
   const updates = useUpdateStatus(settings.updates.autoCheck);
+  const openCapture = useCallback((capture: SavedCapture | null): void => {
+    setShowcaseCapture(capture);
+    setIsShowcaseStylePending(true);
+    setStudioMode("image");
+    setActiveTab("studio");
+  }, []);
   const clearShowcaseStylePending = useCallback((): void => {
     setIsShowcaseStylePending(false);
   }, []);
@@ -119,9 +128,7 @@ export function DashboardPanel(): React.JSX.Element {
       const path = await takePendingShowcase();
       if (path === null) return;
       const captures = await listSavedCaptures();
-      setShowcaseCapture(findSavedCapture(captures, path));
-      setIsShowcaseStylePending(true);
-      setActiveTab("showcase");
+      openCapture(findSavedCapture(captures, path));
     };
     const report = (error: unknown): void => {
       console.error("SH-SHOWCASE-PENDING-001", error);
@@ -135,7 +142,7 @@ export function DashboardPanel(): React.JSX.Element {
         stop();
       });
     };
-  }, []);
+  }, [openCapture]);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -225,13 +232,8 @@ export function DashboardPanel(): React.JSX.Element {
           {visibleGroups.map((group, groupIndex) => (
             <div
               className={`flex flex-col gap-1 ${groupIndex === 0 ? "" : group.hasDivider ? "mt-3 border-t border-content/10 pt-3" : "mt-4"}`}
-              key={group.heading ?? group.items[0]?.id}
-              role="group"
-              aria-label={group.heading}
+              key={group.items[0]?.id}
             >
-              {group.heading === undefined ? null : (
-                <p className="px-2.5 pb-1 text-caption font-medium text-content/45">{group.heading}</p>
-              )}
               {group.items.map((item) => {
                 const Icon = item.icon;
                 const isActive = item.id === activeTab;
@@ -274,31 +276,37 @@ export function DashboardPanel(): React.JSX.Element {
         </div>
       </aside>
 
-      <main className={`min-w-0 flex-1 ${activeTab === "settings" ? "overflow-hidden" : "overflow-y-scroll"}`}>
+      <main className={`min-w-0 flex-1 ${activeTab === "settings" || activeTab === "studio" ? "overflow-hidden" : "overflow-y-scroll"}`}>
         <div
-          className={`transition-movement duration-settle starting:translate-y-1.5 starting:opacity-0 ${activeTab === "settings" || activeTab === "record" ? "h-full" : ""}`}
+          className={`transition-movement duration-settle starting:translate-y-1.5 starting:opacity-0 ${activeTab === "settings" || activeTab === "record" || activeTab === "studio" ? "h-full" : ""}`}
           key={activeTab}
         >
           {activeTab === "screenshots" ? (
             <SavedCapturesView
-              onShowcase={(capture) => {
-                setShowcaseCapture(capture ?? null);
-                setIsShowcaseStylePending(true);
-                setActiveTab("showcase");
-              }}
+              onShowcase={(capture) => openCapture(capture ?? null)}
             />
           ) : activeTab === "notes" ? (
             <NotesView />
-          ) : activeTab === "showcase" ? (
-            <ShowcaseView
+          ) : activeTab === "studio" ? (
+            <StudioPage
               applyDefaultStyle={isShowcaseStylePending}
-              initialCapture={showcaseCapture}
+              capture={showcaseCapture}
+              mode={studioMode}
+              recording={studioRecording}
               onDefaultStyleApplied={clearShowcaseStylePending}
+              onModeChange={setStudioMode}
+              onOpenRecordings={() => setActiveTab("record")}
             />
           ) : activeTab === "settings" ? (
             <SettingsView />
           ) : (
-            <RecordView />
+            <RecordView
+              onEdit={(recording) => {
+                setStudioRecording(recording);
+                setStudioMode("video");
+                setActiveTab("studio");
+              }}
+            />
           )}
         </div>
       </main>

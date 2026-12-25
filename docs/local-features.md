@@ -59,7 +59,7 @@ The editor is in-place: the selected pixels remain the immutable source while an
 - **Implemented:** CapKit filename generation for normal, scrolling, pinned, and direct-save workflows.
 - **Implemented:** Always-on-top pinned capture windows with drag handle movement, resize, rotate, opacity, lock, copy, save, Escape/button close, taskbar close routing, and temporary-file cleanup.
 - **Partial:** Pin duplication and packaged-build pin lifecycle still require physical validation.
-- **Implemented:** Dashboard local workspace indexes explicitly saved images, shows the save path and file count, caches thumbnails, opens the folder, opens images with the Windows default handler/Open With, and supports View, Showcase, disabled Cloud upload, and confirmed Delete context actions.
+- **Implemented:** Dashboard local workspace indexes explicitly saved images, shows the save path and file count, caches thumbnails, opens the folder, opens images with the Windows default handler/Open With, and supports View, Open in Studio, disabled Cloud upload, and confirmed Delete context actions.
 - **Implemented:** Clipboard-only captures are not indexed.
 
 ## Scrolling capture
@@ -82,18 +82,18 @@ The editor is in-place: the selected pixels remain the immutable source while an
 - **Implemented:** Settings for drawing color, stroke size, spotlight size, cursor preset, unique number-key shortcuts, live/frozen behavior, and drawing persistence.
 - **Partial:** Physical latency, accessibility, and broad application compatibility remain validation work.
 
-## Showcase and visual asset studio
+## Studio: images
 
-- **Implemented:** Full-width Showcase workspace with saved-capture selection.
+- **Implemented:** Full-width image side of Studio with saved-capture selection and still frames of the moving backdrops.
 - **Implemented:** Background enable/disable, solid colors, gradients, wallpapers, custom colors, independent top/right/bottom/left padding, linked padding, roundedness, frames, glass/browser/device treatments, shadows, image effects, title/note layers, local preset save/reset, and export composition.
 - **Implemented:** Image dragging, zoom, four-direction positioning, tilt, and perspective/depth controls.
 - **Partial:** The full Studio roadmap and broad export fidelity still need manual validation.
 
-## Recording and Studio
+## Recording and Studio: video
 
 - **Implemented:** Display, window, and region recording sources.
 - **Implemented:** Countdown, single-row draggable floating dock exclusion from the recording, H.264 Media Foundation capture, 24/30/60 fps plus a Native rate following the display refresh rate, system-audio and microphone AAC sidecars, cursor/click track, pause/resume, and recording status.
-- **Implemented:** Studio trim, shared Showcase treatment, cursor smoothing, automatic zoom-on-click keyframes, webcam recorded as its own circle/square/rounded track with free placement, MP4 WebCodecs export, and GIF export.
+- **Implemented:** Studio trim, image styling shared with the image side, cursor smoothing, automatic zoom-on-click keyframes, webcam recorded as its own circle/square/rounded track with free placement, MP4 WebCodecs export, and GIF export.
 - **Implemented:** Recordings save under `Videos\CapKit` by default, configurable with choose/open/reset in Settings.
 - **Partial:** Packaged WebView2 `VideoEncoder` availability and real export playback/audio-sync acceptance remain manual checks.
 
@@ -127,8 +127,8 @@ The editor is in-place: the selected pixels remain the immutable source while an
 3. Capture a region, draw each annotation, select/move/delete an annotation, then test Copy, Copy & Save, Save, Pin, and Escape.
 4. Test Automatic, Manual, and Always ask scrolling capture on a long browser page.
 5. Toggle Screen Draw, hold the presentation laser, place text, use Spotlight, Clear, Undo, and Redo.
-6. Open Dashboard and Showcase, verify saved-capture indexing, folder opening, context actions, frames, backgrounds, padding, transforms, and export.
-7. Record a short clip, open Studio, trim, apply a Showcase treatment, and validate MP4/GIF playback.
+6. Open Dashboard and Studio, verify saved-capture indexing, folder opening, context actions, frames, backgrounds, padding, transforms, and export.
+7. Record a short clip, press Edit, trim, apply a style in Studio, and validate MP4/GIF playback.
 
 ## Source of truth
 

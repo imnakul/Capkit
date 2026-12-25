@@ -1,5 +1,11 @@
 # Decision Log
 
+## 2026-12-25 - Showcase and the video editor become one Studio
+
+- **Confirmed:** Studio is one section with an Image / Video switch and shared style settings. Only video has a timeline. The sidebar is Screenshots, Screen record, Studio, Settings.
+- **Confirmed:** the capture action is called Save & open in Studio. It still runs only on request, so the direct capture workflow is unchanged.
+- **Superseded:** the 2026-07 navigation decision that kept Showcase image-only and Studio separate, and the later layout with Studio inside Record.
+
 ## 2026-12-24 - Context menu capture layout, and Spotlight dims its surroundings
 
 - **Confirmed:** the capture toolbar gains a third layout, Context menu. It opens on right-click only, so left-click keeps moving, drawing and placing text. Nothing is visible around the selection while it is closed, except a hint until its first use.

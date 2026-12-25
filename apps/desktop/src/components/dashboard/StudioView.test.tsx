@@ -271,7 +271,7 @@ describe("StudioView", () => {
     expect(await screen.findByText("That image could not be used as a background")).toBeVisible();
   });
 
-  it("lists the background images shared with Showcase", async () => {
+  it("lists the background images shared with the image side", async () => {
     backgrounds.loadBackgroundLibrary.mockResolvedValueOnce([dunes]);
     render(<StudioView />);
     const thumbnail = await screen.findByRole("button", { name: "Use dunes.jpg as the background" });

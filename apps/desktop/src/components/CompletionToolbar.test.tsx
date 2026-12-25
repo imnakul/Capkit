@@ -14,7 +14,7 @@ const actions: readonly { action: CompletionActionId; label: string }[] = [
   { action: "copy-and-save", label: "Copy & Save" },
   { action: "save", label: "Save" },
   { action: "pin", label: "Pin" },
-  { action: "showcase", label: "Save & Showcase" },
+  { action: "showcase", label: "Save & open in Studio" },
 ];
 
 function handlers(onAction: (id: CompletionActionId) => void, canReadText = false): CompletionHandlers {

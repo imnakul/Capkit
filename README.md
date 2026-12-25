@@ -43,11 +43,11 @@ https://github.com/user-attachments/assets/a02efd10-bfd8-4d67-8276-d3a0c0d8bc7f
 
 <table>
   <tr>
-    <td width="50%"><img src=".github/assets/screenshots/showcase.png" alt="Showcase: a capture framed with a background, padding and shadow"></td>
+    <td width="50%"><img src=".github/assets/screenshots/showcase.png" alt="Studio: a capture framed with a background, padding and shadow"></td>
     <td width="50%"><img src=".github/assets/screenshots/record.png" alt="Record: the recordings list with Start recording"></td>
   </tr>
   <tr>
-    <td align="center"><b>Showcase</b>: frame a capture for sharing</td>
+    <td align="center"><b>Studio</b>: frame a capture for sharing</td>
     <td align="center"><b>Record</b>: record and edit your screen</td>
   </tr>
   <tr>
@@ -95,9 +95,9 @@ The selected area becomes the editor. Tools appear right beside it.
 - Native frame rate up to your monitor's refresh rate.
 - The cursor is recorded as its own track, so the editor can smooth it and zoom in automatically on clicks.
 - Record your webcam as its own track, then move and shape it in the editor.
-- Trim, apply a Showcase look, and export to MP4 or GIF.
+- Trim, apply a look in Studio, and export to MP4 or GIF.
 
-### Showcase
+### Studio
 
 - Turn a plain screenshot into something worth posting: backgrounds, gradients and wallpapers; padding, rounded corners and shadows; browser and device frames; tilt and perspective; titles and notes.
 - Save your favourite looks as presets.

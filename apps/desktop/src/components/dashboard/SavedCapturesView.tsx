@@ -201,7 +201,7 @@ export function SavedCapturesView({ onShowcase }: SavedCapturesViewProps): React
         <Menu at={menu} label={`Actions for ${captureDisplayName(menu.capture.fileName)}`} onClose={() => setMenu(null)}>
           <MenuItem icon={Eye} label="View" onClick={() => void viewCapture(menu.capture)} />
           <MenuItem icon={Copy} label="Copy" onClick={() => void copyCapture(menu.capture)} />
-          <MenuItem icon={Images} label="Showcase" onClick={() => { setMenu(null); onShowcase(menu.capture); }} />
+          <MenuItem icon={Images} label="Open in Studio" onClick={() => { setMenu(null); onShowcase(menu.capture); }} />
           <MenuDivider />
           <MenuItem destructive icon={Trash2} label="Delete" onClick={() => void deleteCapture(menu.capture)} />
         </Menu>

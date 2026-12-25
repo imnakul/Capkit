@@ -21,6 +21,7 @@ import { ColorField, ControlLabel, Hint, PanelHeading, TextField, Toggle } from 
 import { IconButton } from "../../ui/IconButton";
 import { PanelTabs } from "../../ui/PanelTabs";
 import { Slider } from "../../ui/Slider";
+import { AnimatedBackdrop } from "../studio/EffectControls";
 import { ImageGrid, LookGrid, PresetGrid } from "../studio/pickers";
 import { EffectSliders } from "./ImagePanel";
 
@@ -53,7 +54,7 @@ export type BackgroundPanelProps = {
   libraryImages: readonly MediaItem[];
   folders: readonly MediaFolder[];
   styles: readonly SavedStyle[];
-  /** The style applied to captures sent to Showcase, or null. */
+  /** The style applied to captures sent to Studio, or null. */
   defaultStyleId: string | null;
   styleName: string;
   search: string;
@@ -109,7 +110,7 @@ export function BackgroundPanel(props: BackgroundPanelProps): React.JSX.Element 
             Styles
             {styles.length === 0 ? null : <span className="font-mono text-caption text-content/45">{styles.length}</span>}
           </Button>
-          <IconButton label="Reset showcase" size="medium" variant="outlined" onClick={props.onResetAll}>
+          <IconButton label="Reset the image" size="medium" variant="outlined" onClick={props.onResetAll}>
             <RotateCounterClockwise aria-hidden="true" size={14} />
           </IconButton>
         </div>
@@ -144,7 +145,7 @@ export function BackgroundPanel(props: BackgroundPanelProps): React.JSX.Element 
                     <IconButton
                       aria-pressed={style.id === props.defaultStyleId}
                       className="aria-pressed:text-warning"
-                      label={`Apply ${style.name} to captures sent to Showcase`}
+                      label={`Apply ${style.name} to captures sent to Studio`}
                       title={style.id === props.defaultStyleId ? "Default for new captures" : "Make default for new captures"}
                       onClick={() => props.onDefaultStyleChange(style.id === props.defaultStyleId ? null : style.id)}
                     >
@@ -203,8 +204,16 @@ function BackgroundControls(props: BackgroundPanelProps): React.JSX.Element {
       )}
 
       <div className={scene.backgroundEnabled ? "space-y-2.5" : "pointer-events-none space-y-2.5 opacity-40"}>
+        <CollapsibleSection defaultOpen icon={Sparkles} title="Flowing backdrop">
+          <AnimatedBackdrop
+            still
+            selected={scene.background.kind === "animated" ? scene.background : null}
+            onSelect={(background) => props.onPatchScene({ background }, "flowingBackdrop")}
+          />
+        </CollapsibleSection>
+
         <CollapsibleSection
-          defaultOpen
+          defaultOpen={scene.background.kind !== "animated"}
           icon={Palette}
           resetLabel="Reset the backdrop"
           title="Backdrop"

@@ -10,10 +10,12 @@ User-facing changes only, grouped by date under Added / Improved / Fixed.
 - Studio: six moving backdrops with colour sets, your own colours, speed and grain.
 - Studio: tilt the video in 3D, pick a Calm, Natural or Snappy zoom, add camera blur, and magnify what's under the pointer.
 - Studio: new pointer shapes and colours. The pointer can press in on clicks, blur as it moves and hide when it's still.
+- Studio: use the flowing backdrops behind screenshots too.
 
 ### Improved
 
-- Dashboard: one consistent glass look on every page. Buttons, sliders, menus, tabs and cards now match everywhere, including Showcase and Studio.
+- Showcase and the video editor are now one Studio, with a switch between Image and Video. Your styles and drafts are kept.
+- Dashboard: one consistent glass look on every page. Buttons, sliders, menus, tabs and cards now match everywhere, including Studio.
 - Dashboard: smoother motion. Buttons respond to a press, menus grow from the pointer, and tabs and choices glide.
 - Dashboard: surfaces turn solid when Windows transparency effects are off or contrast is raised.
 

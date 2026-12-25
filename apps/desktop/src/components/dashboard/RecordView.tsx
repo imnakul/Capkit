@@ -8,7 +8,7 @@ import {
 } from "../../domain/recording";
 import { copyRecording, openRecorder, openRecording, pickStudioVideo, recordingSupported, revealRecording } from "../../lib/recordingTauri";
 import { describeInvokeError } from "../../lib/tauri";
-import { ChevronDown, Delete, Film, FolderOpen, Record } from "../icons";
+import { Delete, Film, FolderOpen, Record } from "../icons";
 import { Button } from "../ui/Button";
 import { cardClass, cardGridClass } from "../ui/CardGrid";
 import { EmptyState } from "../ui/EmptyState";
@@ -18,7 +18,6 @@ import { CopyButton } from "../ui/CopyButton";
 import { IconSwapButton } from "../ui/IconSwapButton";
 import { PageHeader } from "../ui/PageHeader";
 import { RecordingPreview } from "./RecordingPreview";
-import { StudioView } from "./StudioView";
 
 /** Reads the recordings the user has made but not yet discarded. */
 function readLibrary(): readonly RecordingArtifacts[] {
@@ -29,18 +28,16 @@ function readLibrary(): readonly RecordingArtifacts[] {
 }
 
 /**
- * The Record section, which also owns editing.
+ * The Screen record section: start a recording, and find the ones you made.
  *
  * Starting a recording hands off to a separate always-on-top window, because
  * the dock has to sit over the screen being recorded while staying out of the
- * video itself. Editing stays inline here, so a recording and its editor are
- * one step apart instead of two sections.
+ * video itself. Editing opens in Studio.
  */
-export function RecordView(): React.JSX.Element {
+export function RecordView({ onEdit }: { onEdit: (recording: RecordingArtifacts) => void }): React.JSX.Element {
   const [library, setLibrary] = useState<readonly RecordingArtifacts[]>([]);
   const [supported, setSupported] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState<RecordingArtifacts | null>(null);
 
   useEffect(() => {
     setLibrary(readLibrary());
@@ -68,7 +65,7 @@ export function RecordView(): React.JSX.Element {
       const entries = [source, ...readLibrary()];
       window.localStorage.setItem(recordingLibraryStorageKey, JSON.stringify(entries));
       setLibrary(entries);
-      setEditing(source);
+      onEdit(source);
     } catch (cause: unknown) {
       setError(describeInvokeError(cause, "That MP4 could not be imported"));
     }
@@ -127,24 +124,6 @@ export function RecordView(): React.JSX.Element {
     window.localStorage.setItem(recordingLibraryStorageKey, JSON.stringify(next));
   }
 
-  if (editing !== null) {
-    return (
-      <section aria-label="Edit recording" className="flex h-full min-h-full flex-col px-7 pb-8 pt-4">
-        <div className="flex shrink-0 items-center gap-3 border-b border-content/10 pb-3">
-          <Button aria-label="Back to recordings" variant="ghost" onClick={() => setEditing(null)}>
-            <ChevronDown aria-hidden="true" className="-rotate-90" size={14} />
-            Recordings
-          </Button>
-          <p className="text-label tabular-nums text-content/60">{formatDuration(editing.durationSeconds)}</p>
-        </div>
-
-        <div className="flex min-h-0 flex-1 flex-col pt-3">
-          <StudioView initialRecording={editing} />
-        </div>
-      </section>
-    );
-  }
-
   return (
     <section aria-label="Screen record" className="flex min-h-full flex-col px-7 pb-8 pt-4">
       <PageHeader
@@ -179,7 +158,7 @@ export function RecordView(): React.JSX.Element {
                 item={item}
                 key={item.id}
                 onCopy={copy}
-                onEdit={setEditing}
+                onEdit={onEdit}
                 onOpen={(value) => void play(value)}
                 onRemove={remove}
                 onReveal={(value) => void reveal(value)}

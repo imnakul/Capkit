@@ -56,10 +56,10 @@ describe("SavedCapturesView", () => {
     fireEvent.contextMenu(capture, { clientX: 140, clientY: 120 });
     expect(screen.getByRole("menuitem", { name: "View" })).toBeEnabled();
     expect(screen.queryByRole("menuitem", { name: "Upload to Cloud" })).toBeNull();
-    expect(screen.getByRole("menuitem", { name: "Showcase" })).toBeEnabled();
+    expect(screen.getByRole("menuitem", { name: "Open in Studio" })).toBeEnabled();
     expect(screen.getByRole("menuitem", { name: "Delete" })).toBeEnabled();
 
-    fireEvent.click(screen.getByRole("menuitem", { name: "Showcase" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open in Studio" }));
     expect(onShowcase).toHaveBeenCalledOnce();
   });
 
@@ -139,7 +139,7 @@ describe("SavedCapturesView", () => {
     const capture = await screen.findByRole("button", { name: "View capture" });
     fireEvent.contextMenu(capture, { clientX: 140, clientY: 120 });
     const items = screen.getAllByRole("menuitem").map((item) => item.textContent);
-    expect(items).toEqual(["View", "Copy", "Showcase", "Delete"]);
+    expect(items).toEqual(["View", "Copy", "Open in Studio", "Delete"]);
 
     fireEvent.click(screen.getByRole("menuitem", { name: "Copy" }));
     await waitFor(() => expect(mocks.copyCapture).toHaveBeenCalledOnce());
