@@ -1,5 +1,5 @@
 import type { FocusArea, Keyframe, MotionAngle, MotionEase, MotionEntrance, MotionFeel, MotionLayout, MotionProject, PlacedShot, Pose, Shot, ShotTitle } from "./motionProject";
-import { zoomRange } from "./motionProject";
+import { shortestMove, zoomRange } from "./motionProject";
 import type { Size } from "./showcase";
 
 /*
@@ -22,17 +22,30 @@ export const angleSettings: Readonly<Record<MotionAngle, Angles & { readonly lab
   isometric: { label: "Isometric", yaw: -20, pitch: 42, roll: 24 },
 };
 
-/** Seconds the camera takes to arrive. */
+/** Seconds the camera takes to arrive in a shot with the fixed pace. */
 const travelSeconds: Readonly<Record<MotionFeel, number>> = { calm: 1.7, natural: 1.15, snappy: 0.65 };
+
+function settling(p: number, lead: number): number {
+  const q = 1 - Math.pow(1 - p, lead);
+  return q * q * (3 - 2 * q);
+}
 
 const eases: Readonly<Record<MotionEase, (p: number) => number>> = {
   steady: (p) => p,
   glide: (p) => 0.5 - Math.cos(Math.PI * p) / 2,
+  // The same slow start, with a longer and longer time to settle.
+  soft: (p) => settling(p, 1.6),
+  swift: (p) => settling(p, 2.2),
   calm: (p) => p * p * p * (p * (p * 6 - 15) + 10),
   natural: (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2),
   // Starts fast and settles, with a short lead-in so it does not jerk.
   snappy: (p) => { const q = 1 - Math.pow(1 - p, 4); return q * Math.min(1, p * 8) + p * (1 - Math.min(1, p * 8)); },
 };
+
+/** How fast an ease sets off and arrives, where that isn't from and to a standstill. */
+const easeEnds: Partial<Record<MotionEase, readonly [number, number]>> = { steady: [1, 1], snappy: [1, 0] };
+
+const smoothEases: Readonly<Record<MotionFeel, MotionEase>> = { calm: "glide", natural: "soft", snappy: "swift" };
 
 export function motionEase(ease: MotionEase, progress: number): number {
   return eases[ease](Math.min(1, Math.max(0, progress)));
@@ -184,6 +197,38 @@ function besideTitle(title: ShotTitle | null, box: Size, aspect: number): { read
   return { zoom, y: title.place === "top" ? -y : y };
 }
 
+/** The camera waits, moves and settles in this shot. The other moves last the whole shot. */
+export function hasTimedMove(shot: Shot): boolean {
+  return shot.keys === null && (shot.focus !== null || shot.move === "rise");
+}
+
+/** When the main move of a shot begins and how long it takes, in shares of the shot. */
+function moveShares(shot: Shot): { readonly start: number; readonly travel: number } {
+  const [focused, back] = [shot.focus !== null, shot.focus !== null && shot.move === "pull"];
+  if (shot.pace === "fixed") return { start: back ? 0.3 : focused ? 0.16 : 0, travel: Math.min(0.6, travelSeconds[shot.feel] / shot.seconds) };
+  const start = Math.min(shot.moveStart ?? shot.seconds * (back ? 0.2 : focused ? 0.1 : 0), shot.seconds - shortestMove);
+  const left = shot.seconds - start;
+  return { start: start / shot.seconds, travel: Math.min(left, Math.max(shortestMove, shot.moveSeconds ?? left * 0.87)) / shot.seconds };
+}
+
+/** The same in seconds, after the limits of the shot. */
+export function moveTiming(shot: Shot): { readonly moveStart: number; readonly moveSeconds: number } {
+  const { start, travel } = moveShares(shot);
+  return { moveStart: start * shot.seconds, moveSeconds: travel * shot.seconds };
+}
+
+/** A change to the timing of the move. A shot with the fixed pace keeps the half that isn't changed. */
+export function retimeMove(shot: Shot, patch: Partial<Pick<Shot, "moveStart" | "moveSeconds">>): Partial<Shot> {
+  if (shot.pace === "smooth") return patch;
+  const { moveStart, moveSeconds } = moveTiming(shot);
+  return { pace: "smooth", moveStart, moveSeconds: Math.max(shortestMove, moveSeconds), ...patch };
+}
+
+/** The smooth pace would change how this film moves. */
+export function hasFixedPace(shots: readonly Shot[]): boolean {
+  return shots.some((shot, index) => shot.pace === "fixed" && (hasTimedMove(shot) || (index > 0 && shot.join === "glide")));
+}
+
 /** The keyframes behind the simple controls of a shot. */
 export function compileShot(shot: Shot, subject: Subject, aspect: number, size: number): readonly Keyframe[] {
   if (shot.keys !== null) return shot.keys;
@@ -194,21 +239,38 @@ export function compileShot(shot: Shot, subject: Subject, aspect: number, size: 
   const roll = subject.stands === true ? angle.roll * 0.4 : angle.roll;
   const base: Pose = { ...facing, yaw, pitch, roll };
   const room = besideTitle(shot.title, box, aspect);
-  const keyframe = (at: number, pose: Pose, ease: MotionEase): Keyframe => ({ id: `${shot.id}-${String(at)}`, at, pose, ease });
+  const keyframe = (at: number, pose: Pose, ease: MotionEase): Keyframe => ({ id: `${shot.id}-${String(at)}`, at, pose, ease, through: false });
   const key = (at: number, patch: Partial<Pose>, ease: MotionEase = "glide"): Keyframe => {
     const pose = { ...base, ...patch };
     return keyframe(at, { ...pose, zoom: limitZoom(pose.zoom * room.zoom), y: pose.y + room.y }, ease);
   };
-  const travel = Math.min(0.6, travelSeconds[shot.feel] / shot.seconds);
+  const { start, travel } = moveShares(shot);
+  /** Waits, moves and settles without a stop in between. */
+  const flow = (opening: Pose, ready: Pose, arrived: Pose, last: Pose): readonly Keyframe[] => {
+    const ease = smoothEases[shot.feel];
+    const end = start + travel;
+    const settles = end < 0.995;
+    return [
+      keyframe(0, opening, "glide"),
+      ...(start > 0.005 ? [{ ...keyframe(start, ready, "glide"), through: true }] : []),
+      ...(settles ? [{ ...keyframe(end, arrived, ease), through: true }] : []),
+      keyframe(1, last, settles ? "glide" : ease),
+    ];
+  };
   const low: Partial<Pose> = { pitch: lean(Math.min(80, angle.pitch + 34)), y: 0.36, zoom: 0.9 };
   const [slot] = layoutSlots(shot.layout, shot.media.length, box, aspect);
 
   if (shot.focus !== null && slot !== undefined) {
     const close = focusPose(shot.focus, base, subject, slot, box, aspect);
     const closer = { ...close, zoom: limitZoom(close.zoom * 1.05) };
-    if (shot.move === "pull") return [keyframe(0, closer, "glide"), keyframe(0.3, close, "glide"), key(0.3 + travel, {}, shot.feel), key(1, { zoom: 0.98 })];
+    if (shot.pace === "smooth") {
+      if (shot.move === "pull") return flow(closer, close, key(0, {}).pose, key(0, { zoom: 0.98 }).pose);
+      const [from, ready] = shot.move === "rise" ? [low, { ...low, zoom: 0.94 }] : [{}, { zoom: 1.02 }];
+      return flow(key(0, from).pose, key(0, ready).pose, close, closer);
+    }
+    if (shot.move === "pull") return [keyframe(0, closer, "glide"), keyframe(start, close, "glide"), key(start + travel, {}, shot.feel), key(1, { zoom: 0.98 })];
     const opening = shot.move === "rise" ? low : {};
-    return [key(0, opening), key(0.16, shot.move === "rise" ? { ...low, zoom: 0.94 } : { zoom: 1.02 }), keyframe(0.16 + travel, close, shot.feel), keyframe(1, closer, "glide")];
+    return [key(0, opening), key(start, shot.move === "rise" ? { ...low, zoom: 0.94 } : { zoom: 1.02 }), keyframe(start + travel, close, shot.feel), keyframe(1, closer, "glide")];
   }
   switch (shot.move) {
     case "still": return [key(0, {})];
@@ -217,7 +279,9 @@ export function compileShot(shot: Shot, subject: Subject, aspect: number, size: 
     case "orbit": return [key(0, { yaw: yaw - 16 }), key(1, { yaw: yaw + 16 })];
     case "sway": return [key(0, { yaw: yaw - 12 }), key(0.5, { yaw: yaw + 12 }), key(1, { yaw: yaw - 12 })];
     case "drift": return [key(0, { yaw: yaw - 5, x: 0.46, zoom: 1.04 }), key(1, { yaw: yaw + 5, x: 0.54, zoom: 1.1 })];
-    case "rise": return [key(0, low), key(travel, {}, shot.feel), key(1, { zoom: 1.05 })];
+    case "rise":
+      if (shot.pace === "smooth") return flow(key(0, low).pose, key(0, { ...low, zoom: 0.92 }).pose, key(0, {}).pose, key(0, { zoom: 1.05 }).pose);
+      return [key(0, low), key(travel, {}, shot.feel), key(1, { zoom: 1.05 })];
   }
 }
 
@@ -244,6 +308,28 @@ export function sortKeys(keys: readonly Keyframe[]): readonly Keyframe[] {
   return [...keys].sort((a, b) => a.at - b.at);
 }
 
+/** The speed at which two stretches of a path meet: never more than twice the slower one, and none where it turns around. */
+function meetingSpeed(before: number, after: number): number {
+  return before * after <= 0 ? 0 : (2 * before * after) / (before + after);
+}
+
+/** The pose as numbers that change evenly: the zoom as its logarithm. */
+function channels({ yaw, pitch, roll, zoom, x, y }: Pose): readonly number[] {
+  return [yaw, pitch, roll, Math.log(zoom), x, y];
+}
+
+/** How fast each channel changes on the straight way between two keyframes, per share of the shot. */
+function speeds(a: Keyframe | undefined, b: Keyframe | undefined): readonly number[] | null {
+  if (a === undefined || b === undefined || b.at <= a.at) return null;
+  const from = channels(a.pose);
+  return channels(b.pose).map((value, index) => (value - (from[index] ?? 0)) / (b.at - a.at));
+}
+
+/** The speed with which the camera passes a keyframe. */
+function passing(key: Keyframe, before: readonly number[] | null, after: readonly number[] | null): readonly number[] | null {
+  return !key.through || before === null || after === null ? null : before.map((value, index) => meetingSpeed(value, after[index] ?? 0));
+}
+
 /** `keys` must be sorted. Before the first and after the last the camera holds. */
 export function poseAt(keys: readonly Keyframe[], progress: number): Pose {
   const next = keys.findIndex((key) => key.at > progress);
@@ -251,7 +337,29 @@ export function poseAt(keys: readonly Keyframe[], progress: number): Pose {
   const before = next < 0 ? keys.at(-1) : keys[next - 1];
   if (before === undefined) return after?.pose ?? facing;
   if (after === undefined) return before.pose;
-  return mixPose(before.pose, after.pose, motionEase(after.ease, (progress - before.at) / (after.at - before.at)));
+  const length = after.at - before.at;
+  const p = (progress - before.at) / length;
+  const pose = mixPose(before.pose, after.pose, motionEase(after.ease, p));
+  const direct = speeds(before, after);
+  const leaving = passing(before, speeds(keys[next - 2], before), direct);
+  const arriving = passing(after, direct, speeds(after, keys[next + 1]));
+  if (direct === null || (leaving === null && arriving === null)) return pose;
+  // The ease stands still at both ends. These add speed there without moving the ends.
+  const [setsOff, lands] = easeEnds[after.ease] ?? [0, 0];
+  const extra = (index: number): number => {
+    const even = direct[index] ?? 0;
+    const first = leaving === null ? 0 : (leaving[index] ?? 0) - setsOff * even;
+    const last = arriving === null ? 0 : (arriving[index] ?? 0) - lands * even;
+    return length * (first * p * Math.pow(1 - p, 3) - last * Math.pow(p, 3) * (1 - p));
+  };
+  return {
+    yaw: pose.yaw + extra(0),
+    pitch: pose.pitch + extra(1),
+    roll: pose.roll + extra(2),
+    zoom: pose.zoom * Math.exp(extra(3)),
+    x: pose.x + extra(4),
+    y: pose.y + extra(5),
+  };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -275,7 +383,13 @@ export function floating(pose: Pose, amount: number, time: number, total: number
 
 export function joinSeconds(shot: Shot, previous: Shot | undefined): number {
   if (previous === undefined || shot.join === "cut") return 0;
-  return Math.min(shot.join === "glide" ? 1.1 : 0.6, shot.seconds / 2, previous.seconds / 2);
+  const usual = shot.join === "dissolve" ? 0.6 : shot.pace === "smooth" ? 1.8 : 1.1;
+  return Math.min(shot.joinLength ?? usual, longestJoin(shot, previous));
+}
+
+/** A join never takes more than half of either shot. */
+export function longestJoin(shot: Shot, previous: Shot): number {
+  return Math.min(shot.seconds, previous.seconds) / 2;
 }
 
 /** Two shots that show the same things can share one picture while the camera travels. */
@@ -312,7 +426,7 @@ export function layersAt(
   const before = placed[index - 1];
   const join = joinSeconds(shot, before?.shot);
   if (before === undefined || local >= join) return [{ index, shot, local, pose: float(pose), opacity: 1 }];
-  const amount = motionEase("natural", local / join);
+  const amount = motionEase(shot.pace === "smooth" ? "glide" : "natural", local / join);
   const leaving = poseAt(keysOf(before.shot), 1);
   const shared = shot.join === "glide" ? mixPose(leaving, pose, amount) : null;
   const arriving: Layer = { index, shot, local, pose: float(shared ?? pose), opacity: amount };

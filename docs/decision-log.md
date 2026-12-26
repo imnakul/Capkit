@@ -1,5 +1,11 @@
 # Decision Log
 
+## 2026-12-26 - Motion camera timing
+
+- **Confirmed:** the camera move in a shot follows the length of the shot and can be set in seconds, as can the glide between shots. Implemented; a check in the running app is pending.
+- **Confirmed:** films saved before this keep their timing exactly. "Use smoother timing" changes a whole film at once and can be undone.
+- **Provisional:** by default the move starts after 10% of the shot and fills 87% of what is left; a glide takes 1.8 seconds.
+
 ## 2026-12-25 - Device mockups, Motion and AI control
 
 - **Confirmed:** Studio puts images and video on devices CapKit draws itself: six unbranded ones and ten real models without logos. A note says the makers did not approve them.

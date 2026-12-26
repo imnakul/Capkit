@@ -10,7 +10,7 @@ const shots = [newShot(["a"], { seconds: 2 }), newShot(["a"], { seconds: 3 })] a
 const first = { shot: shots[0], start: 0, end: 2 };
 const second = { shot: shots[1], start: 2, end: 5 };
 const placed = [first, second];
-const keys: readonly Keyframe[] = [{ id: "k1", at: 0, pose, ease: "natural" }, { id: "k2", at: 0.5, pose, ease: "natural" }];
+const keys: readonly Keyframe[] = [{ id: "k1", at: 0, pose, ease: "natural", through: false }, { id: "k2", at: 0.5, pose, ease: "natural", through: false }];
 
 const calls = { onSeek: vi.fn(), onSelect: vi.fn(), onResize: vi.fn(), onSelectKey: vi.fn(), onMoveKey: vi.fn() };
 

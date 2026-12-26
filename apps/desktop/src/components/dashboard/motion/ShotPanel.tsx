@@ -1,8 +1,8 @@
 import {
-  defaultTitle, layoutRoom, mediaForLayout, motionAngles, motionEntrances, motionFeels, motionJoins, motionLayouts, motionMoves, shotLength, titleMotions, titlePlaces,
+  defaultTitle, layoutRoom, mediaForLayout, motionAngles, motionEntrances, motionFeels, motionJoins, motionLayouts, motionMoves, shortestMove, shotLength, titleMotions, titlePlaces,
   mediaSize, type MotionMedia, type MotionProject, type Shot, type ShotTitle,
 } from "../../../domain/motionProject";
-import { angleSettings } from "../../../domain/motionCamera";
+import { angleSettings, hasTimedMove, joinSeconds, longestJoin, moveTiming, retimeMove } from "../../../domain/motionCamera";
 import { recordingSrc } from "../../../lib/recordingTauri";
 import { Focus, Keyframe, Layers, Motion, Text, Video } from "../../icons";
 import { Button } from "../../ui/Button";
@@ -32,14 +32,17 @@ type ShotPanelProps = {
   /** `preview` plays the shot once, to show what changed. */
   onChange: (patch: Partial<Shot>, options?: { readonly control?: string; readonly preview?: boolean }) => void;
   onEditByHand: () => void;
+  /** Gives the whole film the smooth pace. Null when it has it. */
+  onSmoother: (() => void) | null;
 };
 
 /** Everything about one shot. */
-export function ShotPanel({ project, shot, index, soft, revision, byHand, paintMedia, onChange, onEditByHand }: ShotPanelProps): React.JSX.Element {
+export function ShotPanel({ project, shot, index, soft, revision, byHand, paintMedia, onChange, onEditByHand, onSmoother }: ShotPanelProps): React.JSX.Element {
   const lead = project.media.find((media) => media.id === shot.media[0]);
   const video = project.media.find((media) => media.kind === "video" && shot.media.includes(media.id));
   const { most } = layoutRoom[shot.layout];
   const simple = shot.keys === null;
+  const previous = project.shots[index - 1];
 
   function choose(id: string): void {
     if (most === 1) { onChange({ media: [id] }); return; }
@@ -74,6 +77,13 @@ export function ShotPanel({ project, shot, index, soft, revision, byHand, paintM
               ))}
             </div>
             <Segmented label="Feel" options={options(feelLabels, motionFeels)} value={shot.feel} onChange={(feel) => onChange({ feel }, { preview: true })} />
+            {hasTimedMove(shot) ? <MoveTiming shot={shot} onChange={onChange} /> : null}
+            {onSmoother === null ? null : (
+              <>
+                <Hint>This film has the earlier, faster camera timing.</Hint>
+                <Button className="w-full" onClick={onSmoother}>Use smoother timing</Button>
+              </>
+            )}
             <Button className="w-full" onClick={onEditByHand}>
               <Keyframe aria-hidden="true" size={13} />
               Edit the camera by hand
@@ -118,6 +128,15 @@ export function ShotPanel({ project, shot, index, soft, revision, byHand, paintM
           <>
             <ControlLabel label="From the shot before" />
             <Segmented label="From the shot before" options={options(joinLabels, motionJoins)} value={shot.join} onChange={(join) => onChange({ join }, { preview: true })} />
+            {previous === undefined || shot.join === "cut" ? null : (
+              <SecondsSlider
+                label={shot.join === "glide" ? "Glide length" : "Dissolve length"}
+                max={longestJoin(shot, previous)}
+                min={shortestMove}
+                value={joinSeconds(shot, previous)}
+                onChange={(joinLength) => onChange({ joinLength }, { control: "joinLength" })}
+              />
+            )}
           </>
         )}
         <ControlLabel label="Entrance" />
@@ -176,6 +195,40 @@ export function ShotPanel({ project, shot, index, soft, revision, byHand, paintM
         <TitleControls title={shot.title} onChange={(title, control, preview) => onChange({ title }, { control, preview })} />
       </CollapsibleSection>
     </div>
+  );
+}
+
+/** A length of time in tenths of a second. */
+function SecondsSlider({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (value: number) => void }): React.JSX.Element {
+  // Whole steps keep the handle and the value beside it together.
+  const last = Math.max(min + 0.1, Math.floor(max * 10 + 0.001) / 10);
+  const shown = Math.min(last, Math.max(min, Math.round(value * 10) / 10));
+  return <Slider display={`${shown.toFixed(1)} s`} label={label} max={last} min={min} step={0.1} suffix=" s" value={shown} onChange={onChange} />;
+}
+
+/** When the camera sets off, and how long it takes to arrive. */
+function MoveTiming({ shot, onChange }: Pick<ShotPanelProps, "shot" | "onChange">): React.JSX.Element {
+  const { moveStart, moveSeconds } = moveTiming(shot);
+  return (
+    <>
+      <SecondsSlider
+        label="Starts after"
+        max={shot.seconds - shortestMove}
+        min={0}
+        value={moveStart}
+        onChange={(value) => onChange(retimeMove(shot, { moveStart: value }), { control: "moveStart" })}
+      />
+      <SecondsSlider
+        label="Move lasts"
+        max={shot.seconds - moveStart}
+        min={shortestMove}
+        value={moveSeconds}
+        onChange={(value) => onChange(retimeMove(shot, { moveSeconds: value }), { control: "moveSeconds" })}
+      />
+      {shot.moveStart === null && shot.moveSeconds === null ? null : (
+        <Button className="w-full" variant="ghost" onClick={() => onChange({ moveStart: null, moveSeconds: null }, { preview: true })}>Match the length of the shot</Button>
+      )}
+    </>
   );
 }
 

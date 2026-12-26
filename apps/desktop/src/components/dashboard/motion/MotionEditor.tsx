@@ -1,7 +1,7 @@
 import { save as chooseDestination } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { joinSeconds, layoutSlots, poseAt, sharpnessOf, softBelow } from "../../../domain/motionCamera";
+import { hasFixedPace, joinSeconds, layoutSlots, poseAt, sharpnessOf, softBelow } from "../../../domain/motionCamera";
 import {
   insertShot, mediaSize, motionModels, moveShot, newId, newShot, outputSize, patchShot, placeShots, projectSeconds, removeMedia, removeShot,
   replaceMedia, saveMotionProject, shotIndexAt, shotLimit, zoomRange,
@@ -246,7 +246,7 @@ export function MotionEditor({ initial, onHome }: MotionEditorProps): React.JSX.
     const at = within((time - selected.start) / selected.shot.seconds, 0, 1);
     const near = keys.find((key) => Math.abs(key.at - at) < 0.01);
     if (near !== undefined) { selectKey(near.id); return; }
-    const key: Keyframe = { id: newId(), at, pose: limitPose(poseAt(keys, at)), ease: "natural" };
+    const key: Keyframe = { id: newId(), at, pose: limitPose(poseAt(keys, at)), ease: "glide", through: true };
     changeKeys([...keys, key]);
     setSelectedKey(key.id);
   }
@@ -255,6 +255,10 @@ export function MotionEditor({ initial, onHome }: MotionEditorProps): React.JSX.
     const [first] = keys;
     changeKeys(keys);
     if (first !== undefined) { setSelectedKey(first.id); placeAt(first.at); }
+  }
+
+  function smoothen(): void {
+    update({ ...project, shots: project.shots.map((entry) => ({ ...entry, pace: "smooth" as const })) });
   }
 
   function addShot(copy: boolean): void {
@@ -601,6 +605,7 @@ export function MotionEditor({ initial, onHome }: MotionEditorProps): React.JSX.
                   soft={soft}
                   onChange={changeShot}
                   onEditByHand={editByHand}
+                  onSmoother={hasFixedPace(project.shots) ? smoothen : null}
                 />
               ) : null}
               {tab === "media" ? (

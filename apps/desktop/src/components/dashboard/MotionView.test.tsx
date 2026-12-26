@@ -180,6 +180,38 @@ describe("Motion editor", () => {
     expect(screen.getByRole("button", { name: "Edit the camera by hand" })).toBeVisible();
   });
 
+  it("sets when the camera moves and for how long, inside the shot", async () => {
+    const focus = { x: 0, y: 0, width: 0.5, height: 0.5 };
+    await open({ shots: [newShot(["a"], { seconds: 5, focus }), newShot(["a"], { seconds: 4, join: "glide" })] });
+    const slider = (name: string): HTMLElement => screen.getByRole("slider", { name });
+    expect(screen.queryByRole("button", { name: "Use smoother timing" })).toBeNull();
+    fireEvent.change(slider("Starts after"), { target: { value: "2" } });
+    expect(slider("Move lasts")).toHaveAttribute("max", "3");
+    fireEvent.change(slider("Move lasts"), { target: { value: "1.5" } });
+    expect(slider("Move lasts")).toHaveValue("1.5");
+    click("Match the length of the shot");
+    expect(slider("Starts after")).toHaveValue("0.5");
+
+    click("Select shot 2");
+    expect(screen.queryByRole("slider", { name: "Starts after" })).toBeNull();
+    expect(slider("Glide length")).toHaveAttribute("max", "2");
+    fireEvent.change(slider("Glide length"), { target: { value: "1" } });
+    expect(slider("Glide length")).toHaveValue("1");
+  });
+
+  it("gives an older film the smoother timing only when asked, and undoes it", async () => {
+    const focus = { x: 0, y: 0, width: 0.5, height: 0.5 };
+    await open({ shots: [newShot(["a"], { seconds: 5, focus, pace: "fixed" })] });
+    const lasts = (): string => screen.getByRole<HTMLInputElement>("slider", { name: "Move lasts" }).value;
+    const before = lasts();
+    click("Use smoother timing");
+    expect(lasts()).not.toBe(before);
+    expect(screen.queryByRole("button", { name: "Use smoother timing" })).toBeNull();
+    fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+    expect(lasts()).toBe(before);
+    expect(screen.getByRole("button", { name: "Use smoother timing" })).toBeVisible();
+  });
+
   it("asks for a file that was moved and holds the export until it is back", async () => {
     mocks.gone.add("a");
     storeFilm("Launch");

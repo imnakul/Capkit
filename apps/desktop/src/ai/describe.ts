@@ -46,7 +46,9 @@ function describeTopic(topic: Topic): string {
     case "motion_shots": return [
       "A shot in motion_edit_shots, in `shot`. Send only what differs.",
       "media: ids of the project's media; the first one leads. focus: the part of the first item the camera moves in on, as shares of it (0 to 1); null for none.",
-      "keys: exact camera positions in place of angle, move and feel; null to let those decide.",
+      "moveStart and moveSeconds: when the camera sets off to the focus area (or stands up, with rise) and how long it takes. null follows the length of the shot, so a longer shot moves slower. joinLength: seconds a glide or dissolve takes; null for the usual.",
+      "pace: smooth is the usual one. fixed is the short, quick move of older films; it ignores moveStart and moveSeconds.",
+      "keys: exact camera positions in place of angle, move and feel; null to let those decide. through: the camera passes that position without stopping.",
       "Leave id out. A new title needs only its text; null takes it away.", "", outline(shotSchema),
     ].join("\n");
     case "choices": return choices();

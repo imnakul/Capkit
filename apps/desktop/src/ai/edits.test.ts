@@ -110,6 +110,13 @@ describe("editShots", () => {
     expect(film.shots.map(({ id }) => id)).toEqual(["one", "two"]);
   });
 
+  it("times the camera, also in a film with the earlier timing", () => {
+    const old = { ...film, shots: film.shots.map((shot) => ({ ...shot, pace: "fixed" as const, focus: { x: 0, y: 0, width: 0.5, height: 0.5 } })) };
+    const [first, second] = editShots(old, [{ op: "update", id: "one", shot: { moveSeconds: 3 } }, { op: "update", id: "two", shot: { joinLength: 2 } }]).shots;
+    expect(first).toMatchObject({ pace: "smooth", moveSeconds: 3, moveStart: expect.closeTo((first?.seconds ?? 0) * 0.16) as number });
+    expect(second).toMatchObject({ pace: "fixed", joinLength: 2, moveSeconds: null });
+  });
+
   it("refuses unknown shots, wrong settings and an empty film", () => {
     expect(() => editShots(film, [{ op: "remove", id: "three" }])).toThrow("There is no shot “three”");
     expect(() => editShots(film, [{ op: "update", id: "one", shot: { seconds: 400 } }])).toThrow(/seconds/);

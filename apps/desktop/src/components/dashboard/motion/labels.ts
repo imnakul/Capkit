@@ -12,7 +12,7 @@ export const moveLabels: Record<MotionMove, { readonly label: string; readonly h
 
 export const feelLabels: Record<MotionFeel, string> = { calm: "Calm", natural: "Natural", snappy: "Snappy" };
 
-export const easeLabels: Record<MotionEase, string> = { steady: "Steady", glide: "Glide", calm: "Calm", natural: "Natural", snappy: "Snappy" };
+export const easeLabels: Record<MotionEase, string> = { steady: "Steady", glide: "Glide", soft: "Soft", swift: "Swift", calm: "Calm", natural: "Natural", snappy: "Snappy" };
 
 export const joinLabels: Record<MotionJoin, string> = { cut: "Cut", dissolve: "Dissolve", glide: "Glide" };
 

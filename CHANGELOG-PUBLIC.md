@@ -15,6 +15,7 @@ User-facing changes only, grouped by date under Added / Improved / Fixed.
 - Studio: put your screenshot or video on a photo of a real device. Seven photo mockups download the first time you use them, with the screen already placed.
 - Studio: use the flowing backdrops behind screenshots too.
 - Motion: a new section that turns screenshots and recordings into short films. Pick one of ten templates, then change the camera angles, zoom, focus, titles and timing of every shot.
+- Motion: the camera glides through the whole shot instead of rushing in and stopping. Set when it starts, how long the move lasts and how long a glide between shots takes. Films you already saved stay as they are until you choose "Use smoother timing".
 - Motion: a full timeline with keyframes when you want to control every move.
 - Motion: show your picture on a 3D phone, tablet, laptop or monitor. Each one downloads the first time you use it.
 - Motion: export to MP4 or GIF, without sound. "Animate in Motion" starts a film from a screenshot, a recording or your Studio design.
