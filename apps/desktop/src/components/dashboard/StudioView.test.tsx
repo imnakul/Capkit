@@ -6,7 +6,8 @@ import type { MediaItem } from "../../domain/showcase";
 import { newMockup } from "../../domain/mockups";
 import { newStudioProject, readStudioProject, saveStudioProject } from "../../domain/studioProject";
 import { defaultVideoScene } from "../../domain/videoScene";
-import { spaceTogglesPlayback, StudioView } from "./StudioView";
+import { spaceTogglesPlayback } from "../../lib/playbackKeys";
+import { StudioView } from "./StudioView";
 
 const dunes: MediaItem = { path: "D:/Wallpapers/dunes.jpg", fileName: "dunes.jpg", sizeBytes: 2048, modifiedAt: "2026-12-01T00:00:00.000Z", url: "asset://dunes.jpg" };
 const backgrounds = vi.hoisted(() => ({

@@ -49,7 +49,7 @@ describe("RecordView", () => {
   });
 
   it("opens the recorder from Start recording", async () => {
-    render(<RecordView onEdit={vi.fn()} />);
+    render(<RecordView onAnimate={vi.fn()} onEdit={vi.fn()} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Start recording" }));
 
@@ -63,7 +63,7 @@ describe("RecordView", () => {
         resolveOpen = resolve;
       }),
     );
-    render(<RecordView onEdit={vi.fn()} />);
+    render(<RecordView onAnimate={vi.fn()} onEdit={vi.fn()} />);
 
     const button = screen.getByRole("button", { name: "Start recording" });
     fireEvent.click(button);
@@ -77,7 +77,7 @@ describe("RecordView", () => {
   });
 
   it("opens a recording in the video player from its thumbnail", async () => {
-    render(<RecordView onEdit={vi.fn()} />);
+    render(<RecordView onAnimate={vi.fn()} onEdit={vi.fn()} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Play recording 0:10 in your video player" }));
 
@@ -86,7 +86,7 @@ describe("RecordView", () => {
 
   it("explains when the video player cannot open the recording", async () => {
     openRecording.mockRejectedValueOnce(new Error("missing"));
-    render(<RecordView onEdit={vi.fn()} />);
+    render(<RecordView onAnimate={vi.fn()} onEdit={vi.fn()} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Play recording 0:10 in your video player" }));
 
@@ -94,7 +94,7 @@ describe("RecordView", () => {
   });
 
   it("copies the recording file and shows the tick", async () => {
-    render(<RecordView onEdit={vi.fn()} />);
+    render(<RecordView onAnimate={vi.fn()} onEdit={vi.fn()} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Copy this recording" }));
 
@@ -104,7 +104,7 @@ describe("RecordView", () => {
 
   it("takes the tick back and explains when the copy fails", async () => {
     copyRecording.mockRejectedValueOnce(new Error("busy"));
-    render(<RecordView onEdit={vi.fn()} />);
+    render(<RecordView onAnimate={vi.fn()} onEdit={vi.fn()} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Copy this recording" }));
 
@@ -113,7 +113,7 @@ describe("RecordView", () => {
   });
 
   it("shows the recording in its folder", async () => {
-    render(<RecordView onEdit={vi.fn()} />);
+    render(<RecordView onAnimate={vi.fn()} onEdit={vi.fn()} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Show this recording in its folder" }));
 
@@ -122,7 +122,7 @@ describe("RecordView", () => {
 
   it("explains when the folder cannot be shown", async () => {
     revealRecording.mockRejectedValueOnce(new Error("gone"));
-    render(<RecordView onEdit={vi.fn()} />);
+    render(<RecordView onAnimate={vi.fn()} onEdit={vi.fn()} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Show this recording in its folder" }));
 
@@ -130,7 +130,7 @@ describe("RecordView", () => {
   });
 
   it("fills the available width with as many recording columns as fit, like screenshots", () => {
-    render(<RecordView onEdit={vi.fn()} />);
+    render(<RecordView onAnimate={vi.fn()} onEdit={vi.fn()} />);
 
     const list = screen.getByRole("list", { name: "Recordings" });
     expect(list.className).toContain("grid-cols-[repeat(auto-fill,minmax(16rem,1fr))]");
@@ -138,7 +138,7 @@ describe("RecordView", () => {
 
   it("hands a recording to Studio when Edit is pressed", () => {
     const onEdit = vi.fn<(source: RecordingArtifacts) => void>();
-    render(<RecordView onEdit={onEdit} />);
+    render(<RecordView onAnimate={vi.fn()} onEdit={onEdit} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Edit this recording" }));
 

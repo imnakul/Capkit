@@ -1,25 +1,31 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { useSnaphubSettings } from "../../domain/settings";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CapKitLogo } from "./CapKitLogo";
 import { DashboardTitleBar } from "./DashboardTitleBar";
-import { dashboardSupportsGlass, getBrowserLinkStatus, listSavedCaptures, setBrowserLinkAccent, listenForBrowserLinkStatus, listenForShowcaseRequest, takePendingShowcase, updateGlobalShortcuts } from "../../lib/tauri";
+import { dashboardSupportsGlass, getBrowserLinkStatus, listSavedCaptures, setBrowserLinkAccent, listenForBrowserLinkStatus, listenForShowcaseRequest, takePendingShowcase, updateGlobalShortcuts, describeInvokeError } from "../../lib/tauri";
 import { NotesView } from "./NotesView";
 import { SettingsView } from "./SettingsView";
 import { UpdateNotice } from "./UpdateNotice";
 import { useUpdateStatus } from "./useUpdateStatus";
 import { IconButton } from "../ui/IconButton";
+import { NewLabel } from "../ui/NewLabel";
+import { Notice } from "../ui/Notice";
 import { useIndicator, type IndicatorBox } from "../ui/useIndicator";
 import { SavedCapturesView } from "./SavedCapturesView";
 import { StudioPage, type StudioMode } from "./StudioPage";
 import { RecordView } from "./RecordView";
 import { findSavedCapture, type SavedCapture } from "../../domain/capture";
 import type { RecordingArtifacts } from "../../domain/recording";
+import { captureSeed, recordingSeed, type MotionSeed, type ReadDesign } from "../../lib/motionMedia";
+import { isNewFeature, markFeatureSeen, newestFeature } from "../../lib/newFeature";
 import {
+  Cancel,
   Image,
   Moon,
+  Motion,
   Presentation,
   Record,
   Settings,
@@ -27,7 +33,10 @@ import {
   Sun,
 } from "../icons";
 
-type DashboardTab = "screenshots" | "notes" | "studio" | "record" | "settings";
+/** Loaded when its tab is first opened: it brings its own 3D drawing code. */
+const MotionView = lazy(() => import("./MotionView").then((module) => ({ default: module.MotionView })));
+
+type DashboardTab = "screenshots" | "notes" | "studio" | "motion" | "record" | "settings";
 
 type NavigationItem = { id: DashboardTab; label: string; icon: typeof Settings };
 type NavigationGroup = { hasDivider?: boolean; items: readonly NavigationItem[] };
@@ -41,7 +50,12 @@ const navigationGroups: readonly NavigationGroup[] = [
       { id: "notes", label: "Page notes", icon: StickyNote },
     ],
   },
-  { items: [{ id: "studio", label: "Studio", icon: Presentation }] },
+  {
+    items: [
+      { id: "studio", label: "Studio", icon: Presentation },
+      { id: "motion", label: "Motion", icon: Motion },
+    ],
+  },
   { hasDivider: true, items: [{ id: "settings", label: "Settings", icon: Settings }] },
 ];
 
@@ -58,6 +72,10 @@ export function DashboardPanel(): React.JSX.Element {
   const [isShowcaseStylePending, setIsShowcaseStylePending] = useState(false);
   const [studioMode, setStudioMode] = useState<StudioMode>("image");
   const [studioRecording, setStudioRecording] = useState<RecordingArtifacts | null>(null);
+  const [motionId, setMotionId] = useState<string | null>(null);
+  const [motionSeed, setMotionSeed] = useState<MotionSeed | null>(null);
+  const [motionError, setMotionError] = useState<string | null>(null);
+  const [newFeature, setNewFeature] = useState(() => isNewFeature(window.localStorage, newestFeature) ? newestFeature : null);
   const [version, setVersion] = useState<string | null>(null);
   const [developerTools, setDeveloperTools] = useState(false);
   const { settings, updateSettings } = useSnaphubSettings();
@@ -68,6 +86,25 @@ export function DashboardPanel(): React.JSX.Element {
     setStudioMode("image");
     setActiveTab("studio");
   }, []);
+  const openTab = useCallback((tab: DashboardTab): void => {
+    markFeatureSeen(window.localStorage, tab);
+    setNewFeature((current) => current === tab ? null : current);
+    setMotionError(null);
+    setActiveTab(tab);
+  }, []);
+  /** Opens Motion's start page with something from another tab. */
+  const animate = useCallback(async (prepare: ReadDesign): Promise<void> => {
+    setMotionError(null);
+    try {
+      const seed = await prepare();
+      if (seed === null) return;
+      setMotionSeed(seed);
+      setMotionId(null);
+      openTab("motion");
+    } catch (error: unknown) {
+      setMotionError(describeInvokeError(error, "That could not be opened in Motion"));
+    }
+  }, [openTab]);
   const clearShowcaseStylePending = useCallback((): void => {
     setIsShowcaseStylePending(false);
   }, []);
@@ -199,7 +236,7 @@ export function DashboardPanel(): React.JSX.Element {
   return (
     <div className="flex h-screen min-h-[640px] min-w-[900px] flex-col text-content">
       <DashboardTitleBar />
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
       <aside className="flex w-56 shrink-0 flex-col border-r border-content/10 px-2.5 py-3.5 text-content/60">
         <div className="px-1 pb-5 pt-1">
           <div className="flex items-center gap-2.5">
@@ -239,7 +276,7 @@ export function DashboardPanel(): React.JSX.Element {
                 const isActive = item.id === activeTab;
                 return (
                   <button
-                    aria-label={`Open ${item.label}`}
+                    aria-label={`Open ${item.label}${newFeature === item.id ? ", new" : ""}`}
                     aria-current={isActive ? "page" : undefined}
                     className="focus-ring-inset transition-control relative flex h-8 w-full items-center gap-2.5 rounded-control px-2.5 text-left text-body hover:text-content aria-[current=page]:font-medium aria-[current=page]:text-content"
                     key={item.id}
@@ -249,12 +286,13 @@ export function DashboardPanel(): React.JSX.Element {
                     }}
                     type="button"
                     onBlur={() => setHoveredTab(null)}
-                    onClick={() => setActiveTab(item.id)}
+                    onClick={() => openTab(item.id)}
                     onFocus={() => setHoveredTab(item.id)}
                     onMouseEnter={() => setHoveredTab(item.id)}
                   >
                     <Icon aria-hidden="true" className={`transition-control ${isActive ? "text-content" : "text-content/45"}`} size={14} strokeWidth={1.75} />
                     {item.label}
+                    {newFeature === item.id ? <NewLabel /> : null}
                   </button>
                 );
               })}
@@ -276,13 +314,14 @@ export function DashboardPanel(): React.JSX.Element {
         </div>
       </aside>
 
-      <main className={`min-w-0 flex-1 ${activeTab === "settings" || activeTab === "studio" ? "overflow-hidden" : "overflow-y-scroll"}`}>
+      <main className={`min-w-0 flex-1 ${activeTab === "settings" || activeTab === "studio" || activeTab === "motion" ? "overflow-hidden" : "overflow-y-scroll"}`}>
         <div
-          className={`transition-movement duration-settle starting:translate-y-1.5 starting:opacity-0 ${activeTab === "settings" || activeTab === "record" || activeTab === "studio" ? "h-full" : ""}`}
+          className={`transition-movement duration-settle starting:translate-y-1.5 starting:opacity-0 ${activeTab === "settings" || activeTab === "record" || activeTab === "studio" || activeTab === "motion" ? "h-full" : ""}`}
           key={activeTab}
         >
           {activeTab === "screenshots" ? (
             <SavedCapturesView
+              onAnimate={(capture) => void animate(() => captureSeed(capture))}
               onShowcase={(capture) => openCapture(capture ?? null)}
             />
           ) : activeTab === "notes" ? (
@@ -293,14 +332,20 @@ export function DashboardPanel(): React.JSX.Element {
               capture={showcaseCapture}
               mode={studioMode}
               recording={studioRecording}
+              onAnimate={animate}
               onDefaultStyleApplied={clearShowcaseStylePending}
               onModeChange={setStudioMode}
               onOpenRecordings={() => setActiveTab("record")}
             />
+          ) : activeTab === "motion" ? (
+            <Suspense fallback={<p className="grid h-full place-items-center text-label text-content/60" role="status">Opening Motion…</p>}>
+              <MotionView openId={motionId} seed={motionSeed} onOpen={setMotionId} onSeedUsed={() => setMotionSeed(null)} />
+            </Suspense>
           ) : activeTab === "settings" ? (
             <SettingsView />
           ) : (
             <RecordView
+              onAnimate={(recording) => void animate(() => recordingSeed(recording))}
               onEdit={(recording) => {
                 setStudioRecording(recording);
                 setStudioMode("video");
@@ -310,6 +355,11 @@ export function DashboardPanel(): React.JSX.Element {
           )}
         </div>
       </main>
+      {motionError === null ? null : (
+        <div className="surface-floating absolute bottom-5 left-60 right-4 z-20 mx-auto w-fit max-w-md rounded-control">
+          <Notice action={<IconButton label="Dismiss" onClick={() => setMotionError(null)}><Cancel aria-hidden="true" size={12} /></IconButton>} tone="danger">{motionError}</Notice>
+        </div>
+      )}
       </div>
     </div>
   );

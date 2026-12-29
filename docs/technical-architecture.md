@@ -64,6 +64,8 @@ The recorder remains a separate Tauri dock excluded from capture. Display and re
 Studio is one dashboard section (`StudioPage`) with an image side (`ShowcaseView`) and a video side (`StudioView`) that share the scene settings. The image side stays mounted while hidden; the video side closes to release its decoders and graphics context. Versioned local drafts refer to source ranges. Preview and export share timeline mapping and the Canvas2D compositor. Each path holds the active clip and the overlapping clip during a crossfade. WebCodecs and the GIF writer send bounded export chunks to a native temporary file, with a disk-backed retry for size targets and a native audio mix before final save. See [the recorder and Studio spec](specs/recording-and-studio.md).
 
 
+Motion (`MotionView`) is a lazy chunk of its own and holds nothing until it is opened. A project is a list of shots plus a style; `domain/motionCamera` turns a time into a camera pose with no drawing involved. Flat pictures, devices and backdrops come from the same Canvas2D compositor as Studio, and `lib/motionRenderer` places them in space with a small WebGL 2 renderer. `domain/glb` reads the downloaded 3D models and rejects malformed files. Preview and export call the same renderer, and export uses the same native session as Studio (`lib/exportSession`).
+
 ## Shared models
 
 Every capture contains physical bounds, logical bounds, scale factor, display identity, rotation, cursor inclusion, pixel format, color space, and immutable raster identity.

@@ -65,6 +65,7 @@ import { coverScreen, deviceArt, placeOnScreen, type DeviceBox } from "../../dom
 import { mockupLayout } from "../../domain/mockups";
 import { readImagePalette } from "../../lib/imagePalette";
 import { openMockup, useMockupFile } from "../../lib/mockupLibrary";
+import { studioImageSeed, type ReadDesign } from "../../lib/motionMedia";
 import { copyImageToClipboard, downloadBlob, renderStageBlob } from "../../lib/showcaseExport";
 import { describeInvokeError, importMediaFiles, listFolderImages, savedCaptureToMedia } from "../../lib/tauri";
 import { useUndoable } from "../../lib/useUndoable";
@@ -96,6 +97,8 @@ type ShowcaseViewProps = {
   /** False while Studio shows the video side: paste and undo then belong to it. */
   active?: boolean;
   onExportingChange?: (exporting: boolean) => void;
+  /** Hands over a way to read the open design, or null while there is none. */
+  onDesignChange?: (read: ReadDesign | null) => void;
 };
 
 const demoNaturalSize: Size = { width: 1280, height: 800 };
@@ -122,6 +125,7 @@ export function ShowcaseView({
   onDefaultStyleApplied,
   active = true,
   onExportingChange,
+  onDesignChange,
 }: ShowcaseViewProps): React.JSX.Element {
   const composition = useUndoable<Composition>(defaultComposition);
   const { image, scene, frame, text } = composition.value;
@@ -298,6 +302,11 @@ export function ShowcaseView({
   }, [libraryImages, folders, update]);
 
   const activeMedia = useMemo(() => media.find((item) => item.path === activePath) ?? null, [media, activePath]);
+
+  useEffect(() => {
+    onDesignChange?.(activeMedia === null ? null : (): ReturnType<ReadDesign> => studioImageSeed(activeMedia, image, { scene, frame }));
+  }, [activeMedia, frame, image, onDesignChange, scene]);
+  useEffect(() => (): void => onDesignChange?.(null), [onDesignChange]);
 
   // Colours are read from the decoded bytes, not the rendered element, so the
   // sample survives the asset protocol and a fresh import styles its own stage.

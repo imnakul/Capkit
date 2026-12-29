@@ -61,7 +61,7 @@ describe("DashboardPanel", () => {
       within(nav)
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label")),
-    ).toEqual(["Open Screenshots", "Open Screen record", "Open Studio", "Open Settings"]);
+    ).toEqual(["Open Screenshots", "Open Screen record", "Open Studio", "Open Motion, new", "Open Settings"]);
   });
 
   it("opens the recorder from Screen record", async () => {
@@ -94,6 +94,29 @@ describe("DashboardPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Back to recordings" }));
     expect(await screen.findByRole("button", { name: "Edit this recording" })).toBeVisible();
+  });
+
+  it("marks Motion as new until it is opened once", async () => {
+    const { unmount } = render(<DashboardPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "Open Motion, new" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Motion" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Open Motion" })).toHaveAttribute("aria-current", "page");
+
+    unmount();
+    render(<DashboardPanel />);
+    expect(screen.getByRole("button", { name: "Open Motion" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Open Motion, new" })).toBeNull();
+  });
+
+  it("sends a recording to Motion's start page", async () => {
+    window.localStorage.setItem("capkit.recordings.v1", JSON.stringify([recording]));
+    render(<DashboardPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "Open Screen record" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Animate this recording in Motion" }));
+
+    const chosen = await screen.findByRole("list", { name: "Chosen pictures and videos" });
+    expect(within(chosen).getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Open Motion" })).toHaveAttribute("aria-current", "page");
   });
 
   it("limits the quick palette to five selected colors", () => {

@@ -43,6 +43,7 @@ The 30.36 MB figure above is the **debug** executable and was being read as the 
 - **Measured (2026-07-27, recorder):** 121 frames encoded with 0 dropped over four seconds at 2560x1440; 1157 cursor samples over five seconds against a 250 Hz target; 82 KB of AAC for five seconds of system audio; a 640x480 crop honoured exactly.
 - **Measured (2026-07-27, size):** The recorder adds 0.23 MB to the release executable, taking it from 10.25 MB to 10.48 MB. Windows Graphics Capture, Media Foundation, and WASAPI are all supplied by the operating system.
 - **Measured (2026-07-27, Studio):** Pause/resume and the camera window add a further 0.03 MB (10.48 -> 10.51 MB). The frontend gains one dependency, `mp4-muxer` (~13 KB); the built frontend bundle is 1.2 MB total. Full recorder + Studio feature set: 0.26 MB against the 60 MB budget.
+- **Measured (2026-12-25, Motion):** its lazy chunk is 102.67 kB (35.34 kB gzip), next to 204.18 kB for the dashboard and 210.72 kB for the entry chunk. No runtime dependency was added. The four 3D models are 3.66 MB together and are downloaded only when chosen, so they do not count towards the installed size.
 - **Unmeasured:** Real `VideoEncoder` throughput and GIF frame timing inside the packaged app's WebView2 (as opposed to the Chromium pane used for the initial spike). The GIF writer's byte-level correctness and the compositor's draw-order logic are covered by automated tests; full encode-a-real-recording verification needs a manual pass, documented in current-status.md.
 
 ## Performance budgets

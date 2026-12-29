@@ -90,7 +90,7 @@ export async function removePack(id: string): Promise<boolean> {
     if (path !== null) recheckMockup(path);
     return true;
   } catch (cause: unknown) {
-    update(id, { error: describeInvokeError(cause, "The photo couldn’t be removed.") });
+    update(id, { error: describeInvokeError(cause, "The download couldn’t be removed.") });
     return false;
   }
 }

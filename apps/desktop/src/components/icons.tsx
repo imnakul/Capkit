@@ -36,6 +36,7 @@ import {
   Image02Icon,
   ImageAdd02Icon,
   KeyboardIcon,
+  LaptopIcon,
   Layers02Icon,
   LayoutThreeRowIcon,
   ListViewIcon,
@@ -57,7 +58,11 @@ import {
   Redo03Icon,
   RefreshIcon,
   RotateClockwiseIcon,
+  Rotate360Icon,
   RotateLeft02Icon,
+  CubeIcon,
+  KeyframeAddIcon,
+  KeyframeIcon,
   SaveIcon,
   ScanIcon,
   ScrollVerticalIcon,
@@ -140,6 +145,7 @@ export const Clipboard = createCapkitIcon(ClipboardIcon);
 export const Clock = createCapkitIcon(Clock03Icon);
 export const Computer = createCapkitIcon(ComputerIcon);
 export const Copy = createCapkitIcon(Copy01Icon);
+export const Cube = createCapkitIcon(CubeIcon);
 export const Crop = createCapkitIcon(CropIcon);
 export const CurvedArrow = createCapkitIcon(CurvyRightDirectionIcon);
 export const Dashboard = createCapkitIcon(DashboardSquare02Icon);
@@ -178,6 +184,9 @@ export const Highlighter = createCapkitIcon(HighlighterIcon);
 export const Image = createCapkitIcon(Image02Icon);
 export const ImageAdd = createCapkitIcon(ImageAdd02Icon);
 export const Keyboard = createCapkitIcon(KeyboardIcon);
+export const Keyframe = createCapkitIcon(KeyframeIcon);
+export const KeyframeAdd = createCapkitIcon(KeyframeAddIcon);
+export const Laptop = createCapkitIcon(LaptopIcon);
 export const Layers = createCapkitIcon(Layers02Icon);
 export const List = createCapkitIcon(ListViewIcon);
 export const Lock = createCapkitIcon(LockIcon);
@@ -192,6 +201,7 @@ export const Pin = createCapkitIcon(PinIcon);
 export const Pixelate = createCapkitIcon(GridIcon);
 export const Presentation = createCapkitIcon(Presentation01Icon);
 export const PresentationPointer = createCapkitIcon(SplinePointerIcon);
+export const Motion = createCapkitIcon(Rotate360Icon);
 export const Mic = createCapkitIcon(Mic01Icon);
 export const Pause = createCapkitIcon(PauseIcon);
 export const Play = createCapkitIcon(PlayIcon);

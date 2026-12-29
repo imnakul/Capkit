@@ -60,6 +60,21 @@ Not part of the installer. Studio downloads each photo from Burst by Shopify whe
 | Café laptop | Patchanu Noree | [Burst](https://www.shopify.com/stock-photos/photos/laptop-computer-on-wooden-table) |
 | Minimal desk | Matthew Henry | [Burst](https://www.shopify.com/stock-photos/photos/front-facing-view-of-minimal-desk-setup) |
 
+## 3D device models
+
+Not part of the installer. Motion downloads each model from GitHub when the user chooses it. The files come from [scenra](https://github.com/nsgo-dev/nsgo-scenra) at commit `4b050bbad7494f00bc17f05b9f2fc56b587744bf`, MIT, Copyright (c) 2026 ONEO.
+
+| In CapKit | Model by | Licence | Source |
+| --- | --- | --- | --- |
+| Phone | thebigskyz | MIT, Copyright (c) 2026 thebigskyz | [mockup3d-studio](https://github.com/thebigskyz/mockup3d-studio) |
+| Tablet | thebigskyz | MIT, Copyright (c) 2026 thebigskyz | [mockup3d-studio](https://github.com/thebigskyz/mockup3d-studio) |
+| Laptop | jackbaeten, "MacBook Pro M3 16 inch 2024" | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [Sketchfab](https://sketchfab.com/3d-models/macbook-pro-m3-16-inch-2024-8e34fc2b303144f78490007d91ff57c4) |
+| Monitor | CG Asura, "Apple Pro Display XDR" | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [Sketchfab](https://sketchfab.com/3d-models/d1df9f232006487c90be4adbf9e61bf4), through [Objaverse](https://objaverse.allenai.org/) (ODC-By 1.0) |
+
+- Changes: scenra reduced and adapted the laptop and monitor. CapKit places the user's picture on the screen and recolours the body when it draws them; the files themselves are not changed.
+- Films made with the laptop or the monitor show work under CC BY 4.0. Credit the maker where the film is published.
+- The MIT text is the same as the one printed under openbezels above, with the copyright lines from this section.
+
 ## Trademarks
 
 Device names belong to their owners and only say which device a drawing resembles. The drawings carry no logos. Apple, Google and Samsung did not make or approve them.

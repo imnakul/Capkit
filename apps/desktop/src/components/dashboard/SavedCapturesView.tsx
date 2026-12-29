@@ -19,6 +19,7 @@ import {
   FolderOpen,
   HardDrive,
   Image as Images,
+  Motion,
   Refresh as RefreshCw,
   Star,
   View as Eye,
@@ -52,9 +53,10 @@ type CaptureMenu = MenuPoint & { capture: SavedCapture };
 
 type SavedCapturesViewProps = {
   onShowcase: (capture?: SavedCapture) => void;
+  onAnimate: (capture: SavedCapture) => void;
 };
 
-export function SavedCapturesView({ onShowcase }: SavedCapturesViewProps): React.JSX.Element {
+export function SavedCapturesView({ onShowcase, onAnimate }: SavedCapturesViewProps): React.JSX.Element {
   const [directory, setDirectory] = useState("Loading save location…");
   const [library, setLibrary] = useState<LibraryState>({ status: "loading", captures: [] });
   const [menu, setMenu] = useState<CaptureMenu | null>(null);
@@ -202,6 +204,7 @@ export function SavedCapturesView({ onShowcase }: SavedCapturesViewProps): React
           <MenuItem icon={Eye} label="View" onClick={() => void viewCapture(menu.capture)} />
           <MenuItem icon={Copy} label="Copy" onClick={() => void copyCapture(menu.capture)} />
           <MenuItem icon={Images} label="Open in Studio" onClick={() => { setMenu(null); onShowcase(menu.capture); }} />
+          <MenuItem icon={Motion} label="Animate in Motion" onClick={() => { setMenu(null); onAnimate(menu.capture); }} />
           <MenuDivider />
           <MenuItem destructive icon={Trash2} label="Delete" onClick={() => void deleteCapture(menu.capture)} />
         </Menu>

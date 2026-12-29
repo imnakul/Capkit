@@ -148,6 +148,27 @@ function viewUnit(view: VideoView): number {
   return onScreen(view) ? Math.min(view.width, view.height) : view.height;
 }
 
+/** Everything behind the picture. An animated background follows `time`. */
+export function paintBackdrop(
+  context: Canvas2D,
+  scene: VideoScene,
+  image: CanvasImageSource | null,
+  stage: Size,
+  time: number,
+  fx: FrameEffects | null,
+): void {
+  const selection = scene.scene.background;
+  if (selection.kind !== "animated" || fx?.background(context, selection, stage, time) !== true) {
+    fillBackground(context, backgroundPaint(selection), stage, image);
+  }
+  const overlay = overlayValue(scene.scene);
+  if (overlay !== null) {
+    context.fillStyle = overlay;
+    context.fillRect(0, 0, stage.width, stage.height);
+  }
+  paintEffects(context, scene.scene.effects, stage);
+}
+
 /**
  * Paints one composed frame.
  *
@@ -171,18 +192,7 @@ export function paintFrame(
   context.save();
   context.clearRect(0, 0, stage.width, stage.height);
 
-  if (scene.scene.backgroundEnabled) {
-    const selection = scene.scene.background;
-    if (selection.kind !== "animated" || fx?.background(context, selection, stage, sources.backgroundTime ?? time) !== true) {
-      fillBackground(context, backgroundPaint(selection), stage, sources.background);
-    }
-    const overlay = overlayValue(scene.scene);
-    if (overlay !== null) {
-      context.fillStyle = overlay;
-      context.fillRect(0, 0, stage.width, stage.height);
-    }
-    paintEffects(context, scene.scene.effects, stage);
-  }
+  if (scene.scene.backgroundEnabled) paintBackdrop(context, scene, sources.background, stage, sources.backgroundTime ?? time, fx);
 
   const view = videoView(scene, sources.mediaSize, stage);
   const radius = Math.max(0, scene.scene.cornerRadius);
@@ -228,12 +238,13 @@ function paintShadow(context: Canvas2D, scene: VideoScene, trace: () => void): v
 }
 
 /** Gives everything drawn until the next restore the frame's shadow. */
-function castShadow(context: Canvas2D, scene: VideoScene, away = 0): void {
+/** `scale` is for a stage of another size than the look was made for. */
+export function castShadow(context: Canvas2D, scene: VideoScene, away = 0, scale = 1): void {
   const offset = shadowOffset(scene.frame.shadow, 0, 0);
   context.shadowColor = `rgb(0 0 0 / ${String(Math.round(scene.frame.shadow * 0.65))}%)`;
-  context.shadowBlur = 22 + scene.frame.shadow / 2 + scene.frame.shadowSpread * 0.9;
-  context.shadowOffsetX = offset.x + away;
-  context.shadowOffsetY = offset.y;
+  context.shadowBlur = (22 + scene.frame.shadow / 2 + scene.frame.shadowSpread * 0.9) * scale;
+  context.shadowOffsetX = offset.x * scale + away;
+  context.shadowOffsetY = offset.y * scale;
 }
 
 /** Follows the outline of the mockup image: it is drawn off the stage and only its shadow falls on it. */
@@ -472,7 +483,7 @@ function screenSheet(view: VideoView, { quad, warp }: MockupPlace): { readonly b
 const meshSteps = 10;
 
 /** Perspective without the graphics card: small triangles, each turned on its own. */
-function paintMesh(context: Canvas2D, source: OffscreenCanvas, corners: SheetCorners): void {
+export function paintMesh(context: Canvas2D, source: OffscreenCanvas, corners: SheetCorners): void {
   const { width, height } = source;
   type Vertex = { readonly u: number; readonly v: number; readonly x: number; readonly y: number };
   const vertex = (column: number, row: number): Vertex => {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  formatDuration, recordingLibrarySchema, recordingLibraryStorageKey, type RecordingArtifacts,
+  formatDuration, type RecordingArtifacts,
 } from "../../domain/recording";
 import { fitRatioBox, frameForLook, mergeMediaItems, shownMockup, stageAspectRatio, type Look, type MediaItem, type Size } from "../../domain/showcase";
 import {
@@ -15,6 +15,9 @@ import {
 import { loadBackgroundLibrary, pickBackgroundImage, rememberBackgroundImage } from "../../lib/backgroundLibrary";
 import { SIZE_TARGETS, exportSummary, targetBytesFor, type SizeTarget } from "../../lib/exportSize";
 import { useMockupFile } from "../../lib/mockupLibrary";
+import { studioVideoSeed, type ReadDesign } from "../../lib/motionMedia";
+import { spaceTogglesPlayback } from "../../lib/playbackKeys";
+import { addToRecordingLibrary, readRecordingLibrary } from "../../lib/recordingLibrary";
 import { pickStudioVideo } from "../../lib/recordingTauri";
 import { exportStudio } from "../../lib/studioExport";
 import { clipMotion, StudioMediaPool } from "../../lib/studioMedia";
@@ -43,34 +46,6 @@ const panelTabs: readonly { id: PanelTab; label: string; ariaLabel: string; icon
   { id: "audio", label: "Audio", ariaLabel: "Show Audio controls", icon: <Speaker aria-hidden="true" size={14} /> },
 ];
 
-/** Elements where Space must keep its native meaning (typing, opening a list, activating a focused control). */
-const NATIVE_SPACE = "input:not([type=range]), textarea, select, [contenteditable=''], [contenteditable=true], [role=textbox], [role=combobox]";
-const ACTIVATES_ON_SPACE = "button, [role=button], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=menuitem], a[href], summary";
-
-export function spaceTogglesPlayback(target: Element): boolean {
-  if (target.closest(NATIVE_SPACE) !== null) return false;
-  const control = target.closest(ACTIVATES_ON_SPACE);
-  if (control === null) return true;
-  try {
-    return !control.matches(":focus-visible");
-  } catch {
-    // An engine without :focus-visible: never steal Space from a focused control.
-    return false;
-  }
-}
-
-function readLibrary(): readonly RecordingArtifacts[] {
-  const raw = window.localStorage.getItem(recordingLibraryStorageKey);
-  if (raw === null) return [];
-  try {
-    const parsed = recordingLibrarySchema.safeParse(JSON.parse(raw) as unknown);
-    return parsed.success ? parsed.data : [];
-  } catch {
-    return [];
-  }
-}
-
-
 function loadDraft(source: RecordingArtifacts): StudioProject {
   const stored = readStudioProject(window.localStorage, source.id);
   if (stored !== null) return stored;
@@ -88,11 +63,13 @@ function loadDraft(source: RecordingArtifacts): StudioProject {
 type StudioViewProps = {
   initialRecording?: RecordingArtifacts | null;
   onExportingChange?: (exporting: boolean) => void;
+  /** Hands over a way to read the open design, or null while there is none. */
+  onDesignChange?: (read: ReadDesign | null) => void;
 };
 
 /** The video side of Studio. */
-export function StudioView({ initialRecording = null, onExportingChange }: StudioViewProps): React.JSX.Element {
-  const [library, setLibrary] = useState<readonly RecordingArtifacts[]>(readLibrary);
+export function StudioView({ initialRecording = null, onExportingChange, onDesignChange }: StudioViewProps): React.JSX.Element {
+  const [library, setLibrary] = useState<readonly RecordingArtifacts[]>(readRecordingLibrary);
   const [draft, setDraft] = useState<{ id: string; project: StudioProject } | null>(() => {
     const source = initialRecording ?? library.at(0);
     return source === undefined ? null : { id: source.id, project: loadDraft(source) };
@@ -173,6 +150,11 @@ export function StudioView({ initialRecording = null, onExportingChange }: Studi
     onExportingChange?.(exporting);
     return (): void => onExportingChange?.(false);
   }, [exporting, onExportingChange]);
+
+  useEffect(() => {
+    onDesignChange?.(draft === null ? null : (): ReturnType<ReadDesign> => studioVideoSeed(draft.id, draft.project));
+  }, [draft, onDesignChange]);
+  useEffect(() => (): void => onDesignChange?.(null), [onDesignChange]);
 
   const hasProject = project !== null;
   useEffect(() => {
@@ -418,9 +400,7 @@ export function StudioView({ initialRecording = null, onExportingChange }: Studi
     try {
       const source = await pickStudioVideo();
       if (source === null) return;
-      const entries = [source, ...readLibrary()];
-      setLibrary(entries);
-      window.localStorage.setItem(recordingLibraryStorageKey, JSON.stringify(entries));
+      setLibrary(addToRecordingLibrary(source));
       if (draftId === null) {
         setDraft((current) => current ?? { id: source.id, project: loadDraft(source) });
         seek(0);
