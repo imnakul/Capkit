@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { defaultDeviceSettings, deviceSettingsSchema, type DeviceSettings } from "./deviceSettings";
+import { mockupSettingsSchema, type MockupSettings } from "./mockupSettings";
 import { animatedBackgroundSchema, animatedFallbackCss } from "./animatedBackgrounds";
 
 /**
@@ -474,6 +475,8 @@ export const frameSettingsSchema = z.object({
   shadowSpread: z.number(),
   /** A drawn device around the picture. Designs from before it existed have none. */
   device: deviceSettingsSchema.nullable().default(null).catch(null),
+  /** The user's own mockup image. Only one of this and `device` is set. */
+  mockup: mockupSettingsSchema.nullable().default(null).catch(null),
 });
 
 export type FrameSettings = z.infer<typeof frameSettingsSchema>;
@@ -487,16 +490,27 @@ export const defaultFrameSettings: FrameSettings = {
   shadowColor: "#000000",
   shadowSpread: 40,
   device: null,
+  mockup: null,
 };
 
 /** The device to draw, or `null` when the frame is off or has none. */
 export function shownDevice(frame: FrameSettings): DeviceSettings | null {
-  return frame.frameEnabled ? frame.device : null;
+  return frame.frameEnabled && frame.mockup === null ? frame.device : null;
+}
+
+/** The user's own mockup to draw, or `null` when the frame is off or has none. */
+export function shownMockup(frame: FrameSettings): MockupSettings | null {
+  return frame.frameEnabled ? frame.mockup : null;
+}
+
+/** Devices and mockups bring their own border and corners. */
+export function hasOwnFrame(frame: FrameSettings): boolean {
+  return shownDevice(frame) !== null || shownMockup(frame) !== null;
 }
 
 /** A look decides on its own frame, so a device chosen earlier does not stay behind. */
 export function frameForLook(frame: FrameSettings, look: Look): FrameSettings {
-  return { ...frame, device: null, ...look.frame };
+  return { ...frame, device: null, mockup: null, ...look.frame };
 }
 
 export const textSettingsSchema = z.object({

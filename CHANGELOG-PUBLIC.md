@@ -11,6 +11,7 @@ User-facing changes only, grouped by date under Added / Improved / Fixed.
 - Studio: tilt the video in 3D, pick a Calm, Natural or Snappy zoom, add camera blur, and magnify what's under the pointer.
 - Studio: new pointer shapes and colours. The pointer can press in on clicks, blur as it moves and hide when it's still.
 - Studio: put a screenshot or a video on a device. Choose a phone, tablet, laptop, monitor or browser window, or one of ten real models, with colours, a screen reflection and control over which part stays visible.
+- Studio: use your own mockup picture. Add any image with a screen in it, and CapKit finds the see-through screen or lets you mark its four corners. Works for screenshots and videos, also on screens seen at an angle.
 - Studio: use the flowing backdrops behind screenshots too.
 
 ### Improved

@@ -195,6 +195,8 @@ export type VideoSources = {
   readonly media: CanvasImageSource | null;
   readonly mediaSize: Size;
   readonly background: CanvasImageSource | null;
+  /** The user's own mockup image. Missing while it is still loading. */
+  readonly mockup?: CanvasImageSource | null;
   readonly camera: CanvasImageSource | null;
   readonly cursor: SourcePoint | null;
   /** What the magnifier follows, also when Studio draws no pointer. */

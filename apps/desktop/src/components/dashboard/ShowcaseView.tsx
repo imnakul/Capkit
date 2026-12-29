@@ -40,6 +40,7 @@ import {
   showcaseDefaultStyleStorageKey,
   showcaseStylesStorageKey,
   shownDevice,
+  shownMockup,
   spotlightGradient,
   stageAspectRatio,
   stageRatios,
@@ -60,13 +61,16 @@ import {
   type Size,
   type TextSettings,
 } from "../../domain/showcase";
-import { coverScreen, deviceArt, placeOnScreen } from "../../domain/devices";
+import { coverScreen, deviceArt, placeOnScreen, type DeviceBox } from "../../domain/devices";
+import { mockupLayout } from "../../domain/mockups";
 import { readImagePalette } from "../../lib/imagePalette";
+import { openMockup, useMockupFile } from "../../lib/mockupLibrary";
 import { copyImageToClipboard, downloadBlob, renderStageBlob } from "../../lib/showcaseExport";
 import { describeInvokeError, importMediaFiles, listFolderImages, savedCaptureToMedia } from "../../lib/tauri";
 import { useUndoable } from "../../lib/useUndoable";
 import { BackgroundPanel, type DecorTab, type PaddingSide } from "./showcase/BackgroundPanel";
 import { DeviceFrame } from "./showcase/DeviceFrame";
+import { MockupFrame } from "./showcase/MockupFrame";
 import { ImagePanel } from "./showcase/ImagePanel";
 import { NumberField } from "../ui/fields";
 import { IconSwap } from "../ui/IconSwap";
@@ -332,14 +336,20 @@ export function ShowcaseView({
   const ratioBox = ratio === null ? null : fitRatioBox(ratio, area);
   const outer = ratioBox ?? area;
   const bounds: Size = { width: Math.max(40, outer.width - paddingX), height: Math.max(40, outer.height - paddingY) };
-  // Cropping shows the whole picture, so the device steps aside for it.
+  // Cropping shows the whole picture, so the device or mockup steps aside for it.
   const device = cropMode ? null : shownDevice(frame);
+  const chosenMockup = shownMockup(frame);
+  const mockupFile = useMockupFile(chosenMockup?.path ?? null);
+  // A file that is gone leaves the plain picture; the design still remembers it.
+  const mockup = cropMode || mockupFile?.status === "missing" ? null : chosenMockup;
   const art = device === null ? null : deviceArt(device, oriented);
-  const framed: Size = art ?? oriented;
+  const framed: Size = art ?? mockup ?? oriented;
   const fitted = containScale(framed, bounds);
   const framedSize: Size = { width: framed.width * fitted, height: framed.height * fitted };
   const deviceScreen = art === null ? null : coverScreen(art, { x: 0, y: 0, ...framedSize });
-  const onScreen = device === null || deviceScreen === null ? null : placeOnScreen(oriented, deviceScreen, device);
+  const mockupPlace = mockup === null ? null : mockupLayout(mockup, oriented, { x: 0, y: 0, ...framedSize });
+  // The picture from the corner of the screen it is on, or `null` without one.
+  const onScreen = mockupPlace?.picture ?? (device === null || deviceScreen === null ? null : fromCorner(placeOnScreen(oriented, deviceScreen, device), deviceScreen));
   const scale = onScreen === null ? fitted : onScreen.width / oriented.width;
   // The picture must meet the edge of a screen exactly; elsewhere whole pixels look sharper.
   const px = (value: number): string => `${String(onScreen === null ? Math.round(value) : value)}px`;
@@ -625,6 +635,8 @@ export function ShowcaseView({
     const wasCropping = cropMode;
     setCropMode(false);
     try {
+      // A missing mockup is already shown as the plain picture.
+      if (chosenMockup !== null) await openMockup(chosenMockup.path).catch(() => undefined);
       // The crop handles are chrome, not artwork — one frame lets React drop them.
       await new Promise((resolve) => window.requestAnimationFrame(resolve));
       const format: ExportFormat = mode === "clipboard" ? "png" : exportFormat;
@@ -672,12 +684,12 @@ export function ShowcaseView({
       style={{
         width: px(mediaBoxSize.width),
         height: px(mediaBoxSize.height),
-        ...(onScreen === null || deviceScreen === null
+        ...(onScreen === null
           ? {
               borderRadius: `${String(Math.max(0, scene.cornerRadius - (frame.frameEnabled ? 4 : 0)))}px`,
               boxShadow: frame.borderWidth > 0 ? `inset 0 0 0 ${String(frame.borderWidth)}px ${frame.borderColor}` : undefined,
             }
-          : { left: px(onScreen.x - deviceScreen.x), top: px(onScreen.y - deviceScreen.y) }),
+          : { left: px(onScreen.x), top: px(onScreen.y) }),
         transform: flipTransform(image),
       }}
     >
@@ -716,7 +728,7 @@ export function ShowcaseView({
   );
 
   const artwork = (
-    <div className={`relative z-10 flex flex-col items-center gap-4 ${art === null ? "max-w-full" : "shrink-0"}`} style={{ perspective: "1100px" }}>
+    <div className={`relative z-10 flex flex-col items-center gap-4 ${onScreen === null ? "max-w-full" : "shrink-0"}`} style={{ perspective: "1100px" }}>
       <div className="relative">
         <div
           className={cropMode ? "touch-none" : "cursor-grab touch-none active:cursor-grabbing"}
@@ -726,7 +738,20 @@ export function ShowcaseView({
           onPointerMove={moveMediaDrag}
           onPointerUp={endMediaDrag}
         >
-          {device === null || art === null || deviceScreen === null ? (
+          {mockup !== null && mockupPlace !== null ? (
+            <MockupFrame
+              frame={frame}
+              layout={mockupPlace}
+              mockup={mockup}
+              size={framedSize}
+              tiltX={image.tiltX}
+              tiltY={image.tiltY}
+              url={mockupFile?.status === "ready" ? mockupFile.url : null}
+            >
+              {picture}
+              <EffectLayers effects={image.effects} />
+            </MockupFrame>
+          ) : device === null || art === null || deviceScreen === null ? (
             <ShowcaseFrame frame={frame} radius={scene.cornerRadius} tiltX={image.tiltX} tiltY={image.tiltY}>
               {picture}
             </ShowcaseFrame>
@@ -812,7 +837,7 @@ export function ShowcaseView({
             ) : null}
 
             <p aria-live="polite" className="min-w-0 flex-1 truncate text-label text-content/60">
-              {status ?? activeMedia?.fileName ?? "Drop, paste, or import an image"}
+              {status ?? (mockupFile?.status === "missing" ? "Mockup image unavailable. Choose it again." : null) ?? activeMedia?.fileName ?? "Drop, paste, or import an image"}
             </p>
 
             <span className="hidden font-mono text-label text-content/60 xl:inline" title="Exported pixel size">
@@ -970,6 +995,11 @@ export function ShowcaseView({
       </div>
     </section>
   );
+}
+
+/** The same box measured from `corner` instead of the stage. */
+function fromCorner(box: DeviceBox, corner: DeviceBox): DeviceBox {
+  return { ...box, x: box.x - corner.x, y: box.y - corner.y };
 }
 
 /**

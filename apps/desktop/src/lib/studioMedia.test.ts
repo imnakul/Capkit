@@ -1,12 +1,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RecordingArtifacts } from "../domain/recording";
 import { animatedBackground } from "../domain/animatedBackgrounds";
+import { newMockup } from "../domain/mockups";
 import { newClip, newStudioProject, positionClips } from "../domain/studioProject";
 import { defaultVideoScene, type VideoScene } from "../domain/videoScene";
 import { backgroundImageUrl, setMediaTime, StudioMediaPool } from "./studioMedia";
 
 const decoder = vi.hoisted(() => ({ decodeBackgroundImage: vi.fn<(url: string) => Promise<ImageBitmap>>() }));
 vi.mock("./backgroundLibrary", () => decoder);
+const mockups = vi.hoisted(() => ({
+  openMockup: vi.fn((path: string): Promise<string> => Promise.resolve(`asset://${path}`)),
+  reportMissingMockup: vi.fn<(path: string) => void>(),
+}));
+vi.mock("./mockupLibrary", () => mockups);
 const compositor = vi.hoisted(() => ({ paintFrame: vi.fn() }));
 vi.mock("./videoCompositor", () => compositor);
 vi.mock("./recordingTauri", () => ({ recordingSrc: (path: string): string => `asset://${path}`, loadCursorTrack: vi.fn() }));
@@ -144,6 +150,64 @@ describe("background images", () => {
     pool.resetBackground();
     await expect(pool.loadBackground(scene)).resolves.toBeUndefined();
     expect(decoder.decodeBackgroundImage).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("mockup images", () => {
+  const withMockup = (path: string | null): VideoScene => {
+    const scene = defaultVideoScene(4);
+    const mockup = path === null ? null : newMockup({ path, name: path, width: 1600, height: 900 }, null);
+    return { ...scene, frame: { ...scene.frame, frameEnabled: true, mockup } };
+  };
+
+  it("opens a mockup once, draws with it and lets it go", async () => {
+    const close = vi.fn();
+    const image: ImageBitmap = { width: 1600, height: 900, close };
+    decoder.decodeBackgroundImage.mockReset().mockResolvedValue(image);
+    compositor.paintFrame.mockClear();
+    const onReady = vi.fn();
+    const pool = new StudioMediaPool(onReady, () => undefined);
+    await Promise.all([pool.loadMockup(withMockup("desk.png")), pool.loadMockup(withMockup("desk.png"))]);
+    expect(decoder.decodeBackgroundImage).toHaveBeenCalledExactlyOnceWith("asset://desk.png");
+    expect(onReady).toHaveBeenCalledTimes(1);
+
+    const source: RecordingArtifacts = {
+      id: "one", directory: "recordings", videoPath: "one.mp4", cursorPath: null, microphonePath: null,
+      systemAudioPath: null, cameraPath: null, cursorInVideo: true, width: 1920, height: 1080, fps: 30, durationSeconds: 4,
+      stats: { paused: false, elapsedSeconds: 4, encodedFrames: 120, droppedFrames: 0, bytesWritten: 10 },
+    };
+    const project = newStudioProject(source, withMockup("desk.png"));
+    const context = {} as CanvasRenderingContext2D; // Only handed on to the mocked paintFrame.
+    pool.render(context, project, positionClips(project.clips), 2, { width: 640, height: 360 });
+    expect(compositor.paintFrame.mock.calls[0]?.[2]).toMatchObject({ mockup: image });
+
+    await pool.loadMockup(withMockup(null));
+    expect(close).toHaveBeenCalledTimes(1);
+    pool.close();
+  });
+
+  it("reports a file that is not a readable image", async () => {
+    decoder.decodeBackgroundImage.mockReset().mockRejectedValue(new Error("not an image"));
+    const pool = new StudioMediaPool(() => undefined, () => undefined);
+    await expect(pool.loadMockup(withMockup("desk.png"))).rejects.toThrow("not an image");
+    expect(mockups.reportMissingMockup).toHaveBeenCalledExactlyOnceWith("desk.png");
+    pool.close();
+  });
+
+  it("drops an image that arrives after another one was chosen", async () => {
+    const close = vi.fn();
+    const late: ImageBitmap = { width: 1600, height: 900, close };
+    const arrive: { now: (image: ImageBitmap) => void } = { now: () => undefined };
+    decoder.decodeBackgroundImage.mockReset()
+      .mockImplementationOnce(() => new Promise((resolve) => { arrive.now = resolve; }))
+      .mockResolvedValue(bitmap());
+    const pool = new StudioMediaPool(() => undefined, () => undefined);
+    const first = pool.loadMockup(withMockup("desk.png"));
+    await pool.loadMockup(withMockup("phone.png"));
+    arrive.now(late);
+    await first;
+    expect(close).toHaveBeenCalledTimes(1);
+    pool.close();
   });
 });
 
