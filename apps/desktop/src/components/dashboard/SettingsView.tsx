@@ -14,6 +14,7 @@ import {
   RotateCounterClockwise as RotateCcw,
   SearchArea as ScanSearch,
   Sliders as SlidersHorizontal,
+  Sparkles,
   Tick as Check,
 } from "../icons";
 import { useEffect, useId, useRef, useState } from "react";
@@ -62,6 +63,7 @@ import {
   type StartupState,
 } from "../../lib/startup";
 import { FillPreview } from "../FillStyleControl";
+import { AiControlSettings, AiControlSummary } from "./AiControlSettings";
 import { BrowserExtensionSettings } from "./BrowserExtensionSettings";
 import { SettingsTabs, type SettingsTabId } from "./SettingsTabs";
 import { ToolbarConfiguration } from "./ToolbarConfiguration";
@@ -115,14 +117,15 @@ type SettingsSectionId =
   | "scrolling"
   | "on-screen-toolbar"
   | "shortcuts"
-  | "browser-extension";
+  | "browser-extension"
+  | "ai-control";
 
 const settingsSections: Record<SettingsTabId, readonly SettingsSectionId[]> = {
   general: ["updates", "save-location", "save-recordings", "theme-accent"],
   screenshots: ["capture-toolbar", "colors", "detection", "capture-cursor", "scrolling"],
   "screen-draw": ["on-screen-toolbar"],
   shortcuts: ["shortcuts"],
-  developer: ["browser-extension"],
+  developer: ["browser-extension", "ai-control"],
 };
 
 /** Sections whose body holds a shortcut row that can be mid-recording. */
@@ -146,6 +149,7 @@ function defaultOpenSections(): Record<SettingsSectionId, boolean> {
     "on-screen-toolbar": false,
     shortcuts: false,
     "browser-extension": false,
+    "ai-control": false,
   };
   for (const sections of Object.values(settingsSections)) {
     const first = sections[0];
@@ -779,9 +783,14 @@ export function SettingsView(): React.JSX.Element {
               </SettingsCard>
             </>
           ) : activeTab === "developer" ? (
-            <SettingsCard id="browser-extension" onToggle={toggleSection} open={openSections["browser-extension"]} icon={ScanSearch} title="Browser extension" summary={<BrowserLinkSummary />} hint="Inspect page elements and redact text exactly.">
-              <BrowserExtensionSettings />
-            </SettingsCard>
+            <>
+              <SettingsCard id="browser-extension" onToggle={toggleSection} open={openSections["browser-extension"]} icon={ScanSearch} title="Browser extension" summary={<BrowserLinkSummary />} hint="Inspect page elements and redact text exactly.">
+                <BrowserExtensionSettings />
+              </SettingsCard>
+              <SettingsCard id="ai-control" onToggle={toggleSection} open={openSections["ai-control"]} icon={Sparkles} title="AI control" summary={<AiControlSummary />} hint="Let an AI app on this computer work in CapKit.">
+                <AiControlSettings />
+              </SettingsCard>
+            </>
           ) : activeTab === "screen-draw" ? (
             <SettingsCard
               id="on-screen-toolbar"

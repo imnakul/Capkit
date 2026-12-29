@@ -74,6 +74,12 @@ export async function downloadPack(id: string): Promise<string | null> {
   }
 }
 
+/** A download that AI control finished, which the user agreed to. */
+export function adoptPack(id: string, path: string): void {
+  update(id, { path, percent: null, error: null });
+  recheckMockup(path);
+}
+
 export function cancelPack(id: string): void {
   if (packState(packs, id).percent === null) return;
   cancelled.add(id);

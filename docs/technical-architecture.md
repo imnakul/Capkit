@@ -66,6 +66,8 @@ Studio is one dashboard section (`StudioPage`) with an image side (`ShowcaseView
 
 Motion (`MotionView`) is a lazy chunk of its own and holds nothing until it is opened. A project is a list of shots plus a style; `domain/motionCamera` turns a time into a camera pose with no drawing involved. Flat pictures, devices and backdrops come from the same Canvas2D compositor as Studio, and `lib/motionRenderer` places them in space with a small WebGL 2 renderer. `domain/glb` reads the downloaded 3D models and rejects malformed files. Preview and export call the same renderer, and export uses the same native session as Studio (`lib/exportSession`).
 
+AI control lets AI apps on the same computer use CapKit through the Model Context Protocol. The AI app starts `capkit-desktop.exe --mcp`, a helper without a window that speaks the protocol on standard input and output and passes calls over a named pipe that only the same Windows user can open. The pipe exists only while the switch is on. `services/ai_control` tracks connections, requests, progress and cancellation; the dashboard page runs the tools (`src/ai`), because Studio and Motion render there. Its code loads only while the switch is on, and it also works while the window is hidden. Open editors register themselves in `lib/liveEditors`, so an AI edit goes through the same undo history as the user's; every edit carries the version it was based on and is refused if the project changed since. `ai-tools.json` is generated from the page's Zod schemas and is checked by a test.
+
 ## Shared models
 
 Every capture contains physical bounds, logical bounds, scale factor, display identity, rotation, cursor inclusion, pixel format, color space, and immutable raster identity.

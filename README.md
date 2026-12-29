@@ -108,6 +108,11 @@ The selected area becomes the editor. Tools appear right beside it.
 - Use keyframes when you want full control, and place your picture on a 3D phone, tablet, laptop or monitor.
 - Export to MP4 or GIF, without sound.
 
+### AI control (off by default)
+
+- Turn on **Settings → Developer → AI control** and copy the shown command into Claude Code or another AI app. It can then take screenshots, record, and make Studio pictures, videos and Motion films for you, with pictures and videos from anywhere on this computer.
+- It works while CapKit is open and only on this computer. CapKit asks you before every screenshot, recording and download, your originals stay untouched, and results are saved as new files in the `AI exports` folder next to your screenshots.
+
 ### Developer tools (Provisional, off by default)
 
 - Turn on **Settings → Developer → Developer tools** to link the CapKit Inspector browser extension. Hovering a web page then highlights exact page elements, Find sensitive text marks exact rects, and the Note tool pins numbered comments with element details and a Markdown handoff for AI.
@@ -116,7 +121,7 @@ The selected area becomes the editor. Tools appear right beside it.
 
 ### Private by design
 
-- Everything stays on your device. No account, sign-in, telemetry or network access is needed to capture, edit, record or export. Studio's photo mockups and Motion's 3D devices are optional downloads, fetched only when you choose one.
+- Everything stays on your device. No account, sign-in, telemetry or network access is needed to capture, edit, record or export. Studio's photo mockups and Motion's 3D devices are optional downloads, fetched only when you choose one. If you turn on AI control, the AI app you connect sees what it opens or captures, and handles it under its own terms.
 - CapKit idles in the tray and loads its capture, editing and recording tools only when you use them.
 
 ## Install

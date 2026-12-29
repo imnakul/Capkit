@@ -9,6 +9,7 @@ import { dashboardSupportsGlass, getBrowserLinkStatus, listSavedCaptures, setBro
 import { NotesView } from "./NotesView";
 import { SettingsView } from "./SettingsView";
 import { UpdateNotice } from "./UpdateNotice";
+import { useAiControl } from "./useAiControl";
 import { useUpdateStatus } from "./useUpdateStatus";
 import { IconButton } from "../ui/IconButton";
 import { NewLabel } from "../ui/NewLabel";
@@ -20,6 +21,8 @@ import { RecordView } from "./RecordView";
 import { findSavedCapture, type SavedCapture } from "../../domain/capture";
 import type { RecordingArtifacts } from "../../domain/recording";
 import { captureSeed, recordingSeed, type MotionSeed, type ReadDesign } from "../../lib/motionMedia";
+import { registerLive } from "../../lib/liveEditors";
+import { readRecordingLibrary } from "../../lib/recordingLibrary";
 import { isNewFeature, markFeatureSeen, newestFeature } from "../../lib/newFeature";
 import {
   Cancel,
@@ -74,6 +77,10 @@ export function DashboardPanel(): React.JSX.Element {
   const [studioRecording, setStudioRecording] = useState<RecordingArtifacts | null>(null);
   const [motionId, setMotionId] = useState<string | null>(null);
   const [motionSeed, setMotionSeed] = useState<MotionSeed | null>(null);
+  const aiControl = useAiControl();
+  /** An AI app works on a picture, so the image editor stays loaded behind the other tabs. */
+  const [aiStudio, setAiStudio] = useState(false);
+  if (aiStudio && !aiControl) setAiStudio(false);
   const [motionError, setMotionError] = useState<string | null>(null);
   const [newFeature, setNewFeature] = useState(() => isNewFeature(window.localStorage, newestFeature) ? newestFeature : null);
   const [version, setVersion] = useState<string | null>(null);
@@ -108,6 +115,28 @@ export function DashboardPanel(): React.JSX.Element {
   const clearShowcaseStylePending = useCallback((): void => {
     setIsShowcaseStylePending(false);
   }, []);
+
+  useEffect(() => {
+    if (!aiControl) return;
+    return registerLive("dashboard", {
+      needImageEditor: () => setAiStudio(true),
+      show: (target) => {
+        if (target.kind === "motion") {
+          setMotionSeed(null);
+          setMotionId(target.id);
+          openTab("motion");
+          return;
+        }
+        if (target.kind === "video") {
+          const recording = readRecordingLibrary().find(({ id }) => id === target.id);
+          if (recording === undefined) throw new Error(`There is no recording “${target.id}”. list_media shows them.`);
+          setStudioRecording(recording);
+        }
+        setStudioMode(target.kind);
+        openTab("studio");
+      },
+    });
+  }, [aiControl, openTab]);
 
   useEffect(() => {
     let cancelled = false;
@@ -314,9 +343,9 @@ export function DashboardPanel(): React.JSX.Element {
         </div>
       </aside>
 
-      <main className={`min-w-0 flex-1 ${activeTab === "settings" || activeTab === "studio" || activeTab === "motion" ? "overflow-hidden" : "overflow-y-scroll"}`}>
-        <div
-          className={`transition-movement duration-settle starting:translate-y-1.5 starting:opacity-0 ${activeTab === "settings" || activeTab === "record" || activeTab === "studio" || activeTab === "motion" ? "h-full" : ""}`}
+      <main className={`relative min-w-0 flex-1 ${activeTab === "settings" || activeTab === "studio" || activeTab === "motion" ? "overflow-hidden" : "overflow-y-scroll"}`}>
+        {activeTab === "studio" ? null : <div
+          className={`transition-movement duration-settle starting:translate-y-1.5 starting:opacity-0 ${activeTab === "settings" || activeTab === "record" || activeTab === "motion" ? "h-full" : ""}`}
           key={activeTab}
         >
           {activeTab === "screenshots" ? (
@@ -326,17 +355,6 @@ export function DashboardPanel(): React.JSX.Element {
             />
           ) : activeTab === "notes" ? (
             <NotesView />
-          ) : activeTab === "studio" ? (
-            <StudioPage
-              applyDefaultStyle={isShowcaseStylePending}
-              capture={showcaseCapture}
-              mode={studioMode}
-              recording={studioRecording}
-              onAnimate={animate}
-              onDefaultStyleApplied={clearShowcaseStylePending}
-              onModeChange={setStudioMode}
-              onOpenRecordings={() => setActiveTab("record")}
-            />
           ) : activeTab === "motion" ? (
             <Suspense fallback={<p className="grid h-full place-items-center text-label text-content/60" role="status">Opening Motion…</p>}>
               <MotionView openId={motionId} seed={motionSeed} onOpen={setMotionId} onSeedUsed={() => setMotionSeed(null)} />
@@ -353,7 +371,28 @@ export function DashboardPanel(): React.JSX.Element {
               }}
             />
           )}
-        </div>
+        </div>}
+        {activeTab === "studio" || aiStudio ? (
+          <div
+            aria-hidden={activeTab === "studio" ? undefined : true}
+            className={activeTab === "studio" ? "transition-movement h-full duration-settle starting:translate-y-1.5 starting:opacity-0" : "pointer-events-none absolute inset-0 overflow-hidden opacity-0"}
+            inert={activeTab !== "studio"}
+            key="studio"
+          >
+            <StudioPage
+              applyDefaultStyle={isShowcaseStylePending}
+              capture={showcaseCapture}
+              imageNeeded={aiStudio}
+              mode={studioMode}
+              recording={studioRecording}
+              shown={activeTab === "studio"}
+              onAnimate={animate}
+              onDefaultStyleApplied={clearShowcaseStylePending}
+              onModeChange={setStudioMode}
+              onOpenRecordings={() => setActiveTab("record")}
+            />
+          </div>
+        ) : null}
       </main>
       {motionError === null ? null : (
         <div className="surface-floating absolute bottom-5 left-60 right-4 z-20 mx-auto w-fit max-w-md rounded-control">

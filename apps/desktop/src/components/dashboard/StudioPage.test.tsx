@@ -34,7 +34,11 @@ const capture: SavedCapture = {
   modifiedAt: "2026-12-20T09:30:00+05:30",
 };
 
-const exporter = vi.hoisted(() => ({ exportStudio: vi.fn<() => Promise<null>>() }));
+type Exported = { path: string; size: number; dimensions: { width: number; height: number } };
+const exporter = vi.hoisted(() => ({
+  exportStudio: vi.fn<() => Promise<Exported>>(),
+  chooseStudioDestination: (): Promise<string> => Promise.resolve("D:\\clip.mp4"),
+}));
 
 vi.mock("../../lib/recordingTauri", () => ({
   recordingSrc: (path: string): string => path,
@@ -163,7 +167,7 @@ describe("StudioPage", () => {
   });
 
   it("holds the video side during an export and shows an arriving capture afterwards", async () => {
-    let finish: (result: null) => void = () => undefined;
+    let finish: (result: Exported) => void = () => undefined;
     exporter.exportStudio.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
     render(<Harness start="video" />);
     await screen.findByRole("img", { name: "Composed preview" });
@@ -179,7 +183,7 @@ describe("StudioPage", () => {
     expect(screen.getByRole("img", { name: "Composed preview" })).toBeVisible();
 
     await act(async () => {
-      finish(null);
+      finish({ path: "D:\\clip.mp4", size: 1024, dimensions: { width: 1920, height: 1080 } });
       await Promise.resolve();
     });
     expect(await screen.findByRole("img", { name: "Preview of capture.png" })).toBeInTheDocument();

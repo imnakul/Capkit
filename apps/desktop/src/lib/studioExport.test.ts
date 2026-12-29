@@ -38,12 +38,12 @@ function project(moveInGif: boolean): StudioProject {
 }
 
 const run = (moveInGif = false): ReturnType<typeof exportStudio> => exportStudio({
-  project: project(moveInGif), format: "gif", targetBytes: null, signal: new AbortController().signal, onProgress: () => undefined,
+  project: project(moveInGif), destination: "D:\\clip.gif", format: "gif", targetBytes: null, signal: new AbortController().signal, onProgress: () => undefined,
 });
 
 beforeEach(() => {
   Object.assign(state, { mockup: true, supported: true, failsAt: Infinity, frames: 0, held: false, closed: 0 });
-  tauri.invoke.mockReset().mockImplementation((command) => Promise.resolve(command === "finish_studio_export" ? 42 : command === "begin_studio_export" ? "job" : null));
+  tauri.invoke.mockReset().mockImplementation((command) => Promise.resolve(command === "finish_studio_export" ? { path: "D:\\clip.gif", size: 42 } : command === "begin_studio_export" ? "job" : null));
   vi.stubGlobal("OffscreenCanvas", class {
     getContext(): object { return { getImageData: (): object => ({}) }; }
   });
@@ -76,5 +76,16 @@ describe("exporting with effects", () => {
   it("finishes with plain effects when there was no graphics card to begin with", async () => {
     state.supported = false;
     await expect(run()).resolves.toMatchObject({ size: 42 });
+  });
+
+  it("lets the caller begin the file itself and reports where it ended up", async () => {
+    const begin = vi.fn(() => Promise.resolve("own-job"));
+    await expect(exportStudio({
+      project: project(false), destination: begin, format: "gif", targetBytes: null,
+      signal: new AbortController().signal, onProgress: () => undefined,
+    })).resolves.toMatchObject({ path: "D:\\clip.gif" });
+    expect(begin).toHaveBeenCalledOnce();
+    expect(tauri.invoke).not.toHaveBeenCalledWith("begin_studio_export", expect.anything());
+    expect(tauri.invoke).toHaveBeenCalledWith("finish_studio_export", expect.objectContaining({ id: "own-job" }));
   });
 });

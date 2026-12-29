@@ -81,6 +81,7 @@ The Phase 1 dashboard's on-demand view of the configured save folder is a conven
 - Recordings saved under `Videos\CapKit`, configurable in Settings
 - MP4 and GIF export, with Under 25 MB and Under 10 MB MP4 size targets
 - Opt-in keystroke and click labels, and zoom that follows typing
+- AI control: AI apps on this computer use the capture, Studio and Motion tools (implemented 2026-12-25, off by default)
 - Click effects, moving backdrops, 3D tilt, zoom feel, motion blur and a magnifier for videos
 
 ## Think Later

@@ -1,5 +1,7 @@
+mod ai;
 mod domain;
 mod error;
+mod mcp;
 mod platform;
 mod services;
 
@@ -26,6 +28,7 @@ use error::SnaphubError;
 use platform::StartupBackend;
 use platform::plugin_startup::PluginStartup;
 use platform::xcap_backend::{XcapPlatformBackend, display_bounds};
+use services::ai_control::AiControl;
 use services::browser_link::{
     BrowserLinkService, BrowserLinkStatusDto, InspectResultDto, InspectTarget, PairingCodeDto,
     SensitiveMatchDto,
@@ -290,6 +293,10 @@ fn dashboard_supports_glass() -> bool {
 /// Set by the first `show_dashboard` call: someone asked to see the dashboard.
 static DASHBOARD_REQUESTED: AtomicBool = AtomicBool::new(false);
 
+/// Set while the dashboard exists only because an AI app needed its page. Nobody asked to see it,
+/// so it stays hidden and is closed again when the AI app is done.
+static DASHBOARD_FOR_AI: AtomicBool = AtomicBool::new(false);
+
 /// A sign-in launch keeps only its own startup window hidden. Once the dashboard has been asked
 /// for (tray, second launch, Showcase), a page that reports ready must appear, otherwise the
 /// first tray click builds a window that stays invisible and a second click is needed.
@@ -299,6 +306,9 @@ fn dashboard_stays_hidden(launched_in_background: bool, requested: bool) -> bool
 
 #[tauri::command]
 fn dashboard_ready(app: AppHandle) -> Result<(), SnaphubError> {
+    if DASHBOARD_FOR_AI.load(Ordering::SeqCst) {
+        return Ok(());
+    }
     if dashboard_stays_hidden(
         launched_in_background(),
         DASHBOARD_REQUESTED.load(Ordering::SeqCst),
@@ -1821,14 +1831,60 @@ fn emit_capture_request(app: &AppHandle) {
 /// Builds a WebView window: never call from a synchronous command or an event handler on Windows (deadlock). Use an async command or spawn_blocking.
 fn show_dashboard(app: &AppHandle) -> Result<(), SnaphubError> {
     DASHBOARD_REQUESTED.store(true, Ordering::SeqCst);
-    if let Some(window) = app.get_webview_window("dashboard") {
-        window
-            .show()
-            .map_err(|error| SnaphubError::Window(error.to_string()))?;
-        let _ = window.set_focus();
+    DASHBOARD_FOR_AI.store(false, Ordering::SeqCst);
+    if reveal_dashboard(app)? {
         return Ok(());
     }
+    match build_dashboard(app) {
+        Ok(()) => Ok(()),
+        // An AI app's request can build the same window at the same moment.
+        Err(error) => match reveal_dashboard(app) {
+            Ok(true) => Ok(()),
+            _ => Err(error),
+        },
+    }
+}
 
+/// Shows the dashboard if it exists, and says whether it does.
+fn reveal_dashboard(app: &AppHandle) -> Result<bool, SnaphubError> {
+    let Some(window) = app.get_webview_window("dashboard") else {
+        return Ok(false);
+    };
+    window
+        .show()
+        .map_err(|error| SnaphubError::Window(error.to_string()))?;
+    let _ = window.set_focus();
+    Ok(true)
+}
+
+/// Opens the dashboard's page without showing it, for an AI app's request while it is closed.
+///
+/// Builds a WebView window: the same threading rule as `show_dashboard` applies.
+pub(crate) fn open_dashboard_unseen(app: &AppHandle) -> Result<(), SnaphubError> {
+    if app.get_webview_window("dashboard").is_some() {
+        return Ok(());
+    }
+    DASHBOARD_FOR_AI.store(true, Ordering::SeqCst);
+    build_dashboard(app).or_else(|error| {
+        if app.get_webview_window("dashboard").is_some() {
+            return Ok(());
+        }
+        DASHBOARD_FOR_AI.store(false, Ordering::SeqCst);
+        Err(error)
+    })
+}
+
+/// Closes a dashboard that `open_dashboard_unseen` made and nobody has asked to see since.
+pub(crate) fn close_unseen_dashboard(app: &AppHandle) {
+    if DASHBOARD_FOR_AI.swap(false, Ordering::SeqCst)
+        && let Some(window) = app.get_webview_window("dashboard")
+        && let Err(error) = window.destroy()
+    {
+        eprintln!("SH-DASHBOARD-003: {error}");
+    }
+}
+
+fn build_dashboard(app: &AppHandle) -> Result<(), SnaphubError> {
     // Closing destroys the dashboard to keep the resident process small, so this rebuild must
     // match the first launch exactly: same config entry (undecorated, transparent, hidden until
     // the page is ready) and the same glass. A hand-written builder drifted from tauri.conf.json
@@ -1957,6 +2013,7 @@ async fn stop_recording(app: AppHandle) -> Result<RecordingArtifactsDto, Snaphub
     let _ = app
         .asset_protocol_scope()
         .allow_directory(&artifacts.directory, false);
+    ai::recording_ended();
     let _ = app.emit("snaphub://recording-stopped", artifacts.clone());
     Ok(artifacts)
 }
@@ -1966,7 +2023,9 @@ async fn cancel_recording(app: AppHandle) -> Result<(), SnaphubError> {
     tauri::async_runtime::spawn_blocking(move || app.state::<RecordingService>().cancel())
         .await
         .map_err(|error| SnaphubError::Record(format!("Recording worker failed: {error}")))
-        .and_then(|result| result)
+        .and_then(|result| result)?;
+    ai::recording_ended();
+    Ok(())
 }
 
 /// Where new screen recordings are saved. The folder is opted into the asset
@@ -2201,7 +2260,7 @@ async fn finish_studio_export(
     app: AppHandle,
     id: String,
     #[cfg(target_os = "windows")] mut audio: Option<platform::windows_recorder::mux::AudioPlan>,
-) -> Result<u64, SnaphubError> {
+) -> Result<services::studio::ExportedFile, SnaphubError> {
     ensure_studio(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
         app.state::<services::studio::StudioExport>()
@@ -3133,6 +3192,11 @@ fn fit_recorder(
     Ok(())
 }
 
+/// Runs the helper an AI app starts, instead of the app.
+pub fn run_mcp() -> ! {
+    mcp::run()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let backend = Arc::new(XcapPlatformBackend::default());
@@ -3194,6 +3258,7 @@ pub fn run() {
         .manage(CaptureService::new(backend))
         .manage(recording_service())
         .manage(services::studio::StudioExport::default())
+        .manage(ai::Approval::default())
         .manage(ShortcutConfiguration(Mutex::new(shortcuts)))
         .manage(PinnedCaptureRegistry(Mutex::new(HashMap::new())))
         .manage(RecordRegionRegistry(Mutex::new(None)))
@@ -3312,7 +3377,23 @@ pub fn run() {
             open_camera_privacy_settings,
             get_startup_state,
             set_startup_enabled,
-            open_startup_settings
+            open_startup_settings,
+            ai::ai_status,
+            ai::ai_set_enabled,
+            ai::ai_ready,
+            ai::ai_respond,
+            ai::ai_progress,
+            ai::ai_show_dashboard,
+            ai::ai_open_media,
+            ai::ai_list_folder,
+            ai::ai_save_image,
+            ai::ai_begin_export,
+            ai::ai_download_pack,
+            ai::ai_screens,
+            ai::ai_take_screenshot,
+            ai::ai_start_recording,
+            ai::ai_stop_recording,
+            ai::ai_pause_recording
         ])
         .setup(move |app| {
             // Developer tools: the browser link reads its settings now and listens only when on.
@@ -3329,6 +3410,14 @@ pub fn run() {
             app.state::<CaptureService>()
                 .set_notes_images_directory(notes.images_directory());
             app.manage(notes);
+
+            // AI control: reads its switch now and listens only when it is on.
+            let control = AiControl::new(
+                Box::new(ai::DashboardHost(app.handle().clone())),
+                app.path().app_config_dir()?.join("ai-control.json"),
+            );
+            app.manage(control.clone());
+            tauri::async_runtime::spawn(async move { control.resume().await });
 
             // Optional Studio downloads. Nothing is created or fetched until one is chosen.
             app.manage(PackStore::new(
@@ -3473,6 +3562,10 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() == "dashboard" && matches!(event, tauri::WindowEvent::Destroyed) {
+                DASHBOARD_FOR_AI.store(false, Ordering::SeqCst);
+                window.app_handle().state::<AiControl>().page_gone();
+            }
             if window.label() == "capture"
                 && let tauri::WindowEvent::CloseRequested { api, .. } = event
             {

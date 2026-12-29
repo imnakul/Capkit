@@ -6,7 +6,9 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use crate::error::SnaphubError;
+use serde::Serialize;
+
+use crate::{error::SnaphubError, services::ai_files::reserve};
 
 pub const MAX_EXPORT_CHUNK: usize = 2 * 1024 * 1024;
 
@@ -24,6 +26,8 @@ struct ActiveExport {
 struct ExportFile {
     id: String,
     destination: PathBuf,
+    /// Never replace a file: when `destination` is taken by then, use the next free name.
+    keep_existing: bool,
     temporary: PathBuf,
     file: Option<File>,
     previous: Option<PathBuf>,
@@ -39,8 +43,26 @@ impl Drop for ExportFile {
     }
 }
 
+/// A finished export.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportedFile {
+    pub path: PathBuf,
+    pub size: u64,
+}
+
 impl StudioExport {
+    /// Starts an export to the file the user chose, which it replaces when it is done.
     pub fn begin(&self, destination: PathBuf) -> Result<String, SnaphubError> {
+        self.start(destination, false)
+    }
+
+    /// Starts an export that never replaces a file.
+    pub fn begin_new(&self, destination: PathBuf) -> Result<String, SnaphubError> {
+        self.start(destination, true)
+    }
+
+    fn start(&self, destination: PathBuf, keep_existing: bool) -> Result<String, SnaphubError> {
         let suffix = destination.extension().and_then(|value| value.to_str());
         let Some(suffix @ ("mp4" | "gif")) = suffix else {
             return Err(SnaphubError::Export(
@@ -67,6 +89,7 @@ impl StudioExport {
         *slot = Some(ExportFile {
             id: id.clone(),
             destination,
+            keep_existing,
             temporary,
             file: Some(file),
             previous: None,
@@ -129,7 +152,7 @@ impl StudioExport {
         &self,
         id: &str,
         finalize: impl FnOnce(&Path, &AtomicBool) -> Result<(), SnaphubError>,
-    ) -> Result<u64, SnaphubError> {
+    ) -> Result<ExportedFile, SnaphubError> {
         let mut job = {
             let mut slot = self.file.lock().map_err(SnaphubError::encode)?;
             if slot.as_ref().is_none_or(|job| job.id != id) {
@@ -164,8 +187,13 @@ impl StudioExport {
             if cancelled.load(Ordering::Acquire) {
                 return Err(SnaphubError::Export("Studio export was cancelled".into()));
             }
-            fs::rename(source, &job.destination).map_err(SnaphubError::encode)?;
-            Ok(size)
+            let path = if job.keep_existing {
+                publish_new(source, &job.destination)?
+            } else {
+                fs::rename(source, &job.destination).map_err(SnaphubError::encode)?;
+                job.destination.clone()
+            };
+            Ok(ExportedFile { path, size })
         })();
         self.clear_active(id);
         result
@@ -194,9 +222,46 @@ impl StudioExport {
     }
 }
 
+/// Moves a finished file to the first free name like `wanted`.
+fn publish_new(source: &Path, wanted: &Path) -> Result<PathBuf, SnaphubError> {
+    let (Some(folder), Some(stem), Some(suffix)) = (
+        wanted.parent(),
+        wanted.file_stem().and_then(|value| value.to_str()),
+        wanted.extension().and_then(|value| value.to_str()),
+    ) else {
+        return Err(SnaphubError::Export("Choose a file name".into()));
+    };
+    // The empty file made here holds the name, and is the only thing the move replaces.
+    let (placeholder, path) = reserve(folder, stem, suffix)?;
+    drop(placeholder);
+    if let Err(error) = fs::rename(source, &path) {
+        let _ = fs::remove_file(&path);
+        return Err(SnaphubError::encode(error));
+    }
+    Ok(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_export_never_replaces_a_file() {
+        let directory = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir(&directory).unwrap();
+        let destination = directory.join("video.mp4");
+        let service = StudioExport::default();
+        let id = service.begin_new(destination.clone()).unwrap();
+        service.write(&id, 0, b"exported").unwrap();
+        // Taken while the export was running.
+        fs::write(&destination, b"mine").unwrap();
+        let finished = service.finish(&id, |_, _| Ok(())).unwrap();
+        assert_eq!(finished.path, directory.join("video (2).mp4"));
+        assert_eq!(fs::read(&finished.path).unwrap(), b"exported");
+        assert_eq!(fs::read(&destination).unwrap(), b"mine");
+        assert_eq!(fs::read_dir(&directory).unwrap().count(), 2);
+        fs::remove_dir_all(directory).unwrap();
+    }
 
     #[test]
     fn publishes_smaller_retry_and_drops_temporary_files() {
@@ -208,7 +273,7 @@ mod tests {
         service.write(&id, 0, b"first attempt").unwrap();
         service.restart(&id).unwrap();
         service.write(&id, 0, b"smaller").unwrap();
-        assert_eq!(service.finish(&id, |_, _| Ok(())).unwrap(), 7);
+        assert_eq!(service.finish(&id, |_, _| Ok(())).unwrap().size, 7);
         assert_eq!(fs::read(&destination).unwrap(), b"smaller");
         assert_eq!(fs::read_dir(&directory).unwrap().count(), 1);
         fs::remove_dir_all(directory).unwrap();

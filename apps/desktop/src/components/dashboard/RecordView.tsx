@@ -5,6 +5,7 @@ import {
   recordingLibraryStorageKey,
   type RecordingArtifacts,
 } from "../../domain/recording";
+import { projectsChangedEvent } from "../../lib/liveEditors";
 import { addToRecordingLibrary, readRecordingLibrary } from "../../lib/recordingLibrary";
 import { copyRecording, openRecorder, openRecording, pickStudioVideo, recordingSupported, revealRecording } from "../../lib/recordingTauri";
 import { describeInvokeError } from "../../lib/tauri";
@@ -50,8 +51,14 @@ export function RecordView({ onEdit, onAnimate }: RecordViewProps): React.JSX.El
       if (event.key !== null && event.key !== recordingLibraryStorageKey) return;
       setLibrary(readRecordingLibrary());
     }
+    // AI control adds recordings from this window, which gets no storage event.
+    const onProjects = (): void => setLibrary(readRecordingLibrary());
     window.addEventListener("storage", onStorage);
-    return (): void => window.removeEventListener("storage", onStorage);
+    window.addEventListener(projectsChangedEvent, onProjects);
+    return (): void => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener(projectsChangedEvent, onProjects);
+    };
   }, []);
 
   async function importVideo(): Promise<void> {

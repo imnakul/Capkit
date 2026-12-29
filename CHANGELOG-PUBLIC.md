@@ -18,6 +18,7 @@ User-facing changes only, grouped by date under Added / Improved / Fixed.
 - Motion: a full timeline with keyframes when you want to control every move.
 - Motion: show your picture on a 3D phone, tablet, laptop or monitor. Each one downloads the first time you use it.
 - Motion: export to MP4 or GIF, without sound. "Animate in Motion" starts a film from a screenshot, a recording or your Studio design.
+- AI control: let Claude Code and other AI apps on this computer use CapKit. They can take screenshots, record, and make Studio pictures, videos and Motion films. It is off until you turn it on in Settings, asks before every capture, and never changes your originals.
 
 ### Improved
 

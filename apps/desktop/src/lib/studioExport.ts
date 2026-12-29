@@ -1,7 +1,7 @@
 import { save } from "@tauri-apps/plugin-dialog";
 import { fitRatioBox, stageAspectRatio, type Size } from "../domain/showcase";
 import { clipDuration, frameAt, positionClips, type StudioProject } from "../domain/studioProject";
-import { exportFilm, type FilmPainter } from "./exportSession";
+import { evenSize, exportFilm, paintFrames, type ExportDestination, type ExportedFilm, type FilmPainter } from "./exportSession";
 import { planEncode } from "./exportSize";
 import { StudioMediaPool, studioAudioTracks } from "./studioMedia";
 import type { ExportFormat } from "./videoExport";
@@ -42,13 +42,14 @@ export function studioAudioPlan(project: StudioProject): {
 
 type ExportOptions = {
   project: StudioProject;
+  destination: ExportDestination;
   format: ExportFormat;
   targetBytes: number | null;
   signal: AbortSignal;
   onProgress: (fraction: number) => void;
 };
 
-async function openStudio({ project, format, signal }: ExportOptions, plan: Size): Promise<FilmPainter> {
+async function openStudio({ project, format, signal }: Pick<ExportOptions, "project" | "format" | "signal">, plan: Size): Promise<FilmPainter> {
   const clips = positionClips(project.clips);
   const pool = new StudioMediaPool(() => undefined, () => undefined);
   try {
@@ -79,13 +80,29 @@ async function openStudio({ project, format, signal }: ExportOptions, plan: Size
   }
 }
 
-export async function exportStudio(options: ExportOptions): Promise<{ size: number; dimensions: Size } | null> {
-  const { project, format, targetBytes, signal, onProgress } = options;
-  const destination = await save({
+/** Single frames as the export draws them, no larger than `edge`. */
+export async function previewStudio(options: {
+  readonly project: StudioProject;
+  readonly times: readonly number[];
+  readonly edge: number;
+  readonly signal: AbortSignal;
+}): Promise<readonly OffscreenCanvas[]> {
+  const { project, times, edge, signal } = options;
+  const last = Math.max(0, clipDuration(positionClips(project.clips)) - 1 / project.fps);
+  const size = evenSize(sourceStage(project), edge);
+  return paintFrames(await openStudio({ project, format: "mp4", signal }, size), times.map((time) => Math.min(last, time)), size);
+}
+
+/** Asks where the video goes. Null when the user changed their mind. */
+export function chooseStudioDestination(format: ExportFormat): Promise<string | null> {
+  return save({
     defaultPath: `capkit-studio.${format}`,
     filters: [{ name: format.toUpperCase(), extensions: [format] }],
   });
-  if (destination === null) return null;
+}
+
+export function exportStudio(options: ExportOptions): Promise<ExportedFilm> {
+  const { project, destination, format, targetBytes, signal, onProgress } = options;
   const sources = [...new Set(project.clips.flatMap(({ source }) =>
     source.cameraPath === null ? [source.videoPath] : [source.videoPath, source.cameraPath],
   ))];

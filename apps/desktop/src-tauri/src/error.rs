@@ -32,6 +32,8 @@ pub enum SnaphubError {
     Notes(String),
     #[error("SH-PACK-001: {0}")]
     Pack(String),
+    #[error("SH-AI-001: {0}")]
+    Ai(String),
 }
 
 impl SnaphubError {
@@ -59,12 +61,33 @@ impl SnaphubError {
         Self::Audio(error.to_string())
     }
 
+    pub fn ai(error: impl std::fmt::Display) -> Self {
+        Self::Ai(error.to_string())
+    }
+
     pub fn pack(error: impl std::fmt::Display) -> Self {
         Self::Pack(error.to_string())
     }
 
     pub fn startup(error: impl std::fmt::Display) -> Self {
         Self::Startup(error.to_string())
+    }
+}
+
+/// Why nothing could be created in `folder`. Windows' ransomware protection (Controlled Folder
+/// Access) reports a blocked write as "file not found", which says nothing to the user.
+pub fn save_problem(folder: &std::path::Path, error: &std::io::Error) -> String {
+    use std::io::ErrorKind;
+    if matches!(
+        error.kind(),
+        ErrorKind::NotFound | ErrorKind::PermissionDenied
+    ) {
+        format!(
+            "CapKit could not save in {}. Windows may be blocking it: allow CapKit in Windows Security › Ransomware protection, or choose another folder in CapKit's settings. ({error})",
+            folder.display()
+        )
+    } else {
+        error.to_string()
     }
 }
 

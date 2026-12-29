@@ -118,6 +118,128 @@ pub fn display_bounds(display_id: &str) -> Result<Rect, SnaphubError> {
         .ok_or_else(|| SnaphubError::Window("The chosen display is unavailable".into()))
 }
 
+/// One screen, described without taking a picture of it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreenDto {
+    /// Counted from 1, left to right, then top to bottom.
+    pub number: usize,
+    #[serde(skip)]
+    pub id: String,
+    pub name: String,
+    /// Physical pixels on the desktop.
+    pub bounds: Rect,
+    pub scale: f64,
+    pub is_primary: bool,
+}
+
+/// A window an AI app asked for by a part of its title.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NamedWindow {
+    pub id: u32,
+    pub title: String,
+    pub bounds: Rect,
+    pub display_id: String,
+}
+
+pub fn screens() -> Result<Vec<ScreenDto>, SnaphubError> {
+    let mut found = Vec::new();
+    for monitor in Monitor::all().map_err(SnaphubError::capture)? {
+        let id = monitor.id().map_err(SnaphubError::capture)?.to_string();
+        found.push(ScreenDto {
+            number: 0,
+            bounds: display_bounds(&id)?,
+            id,
+            name: monitor.name().unwrap_or_else(|_| "Screen".into()),
+            scale: f64::from(monitor.scale_factor().unwrap_or(1.0)),
+            is_primary: monitor.is_primary().unwrap_or(false),
+        });
+    }
+    found.sort_by(|left, right| {
+        left.bounds
+            .x
+            .total_cmp(&right.bounds.x)
+            .then(left.bounds.y.total_cmp(&right.bounds.y))
+    });
+    for (index, screen) in found.iter_mut().enumerate() {
+        screen.number = index + 1;
+    }
+    Ok(found)
+}
+
+pub fn capture_screen(id: &str) -> Result<image::RgbaImage, SnaphubError> {
+    Monitor::all()
+        .map_err(SnaphubError::capture)?
+        .iter()
+        .find(|monitor| monitor.id().is_ok_and(|value| value.to_string() == id))
+        .ok_or_else(|| SnaphubError::Capture("That screen is no longer connected".into()))?
+        .capture_image()
+        .map_err(SnaphubError::capture)
+}
+
+/// The best window for `text`: an exact title first, then the frontmost title containing it.
+pub fn find_window(text: &str) -> Result<NamedWindow, SnaphubError> {
+    let wanted = text.trim().to_lowercase();
+    let mut partial = None;
+    for window in Window::all().map_err(SnaphubError::capture)? {
+        let title = window.title().unwrap_or_default();
+        let lower = title.to_lowercase();
+        if wanted.is_empty()
+            || !lower.contains(&wanted)
+            || title.starts_with("CapKit")
+            || window.is_minimized().unwrap_or(true)
+        {
+            continue;
+        }
+        let (Ok(id), Ok(x), Ok(y), Ok(width), Ok(height), Ok(Ok(display))) = (
+            window.id(),
+            window.x(),
+            window.y(),
+            window.width(),
+            window.height(),
+            window.current_monitor().map(|monitor| monitor.id()),
+        ) else {
+            continue;
+        };
+        if width < 2 || height < 2 {
+            continue;
+        }
+        let exact = lower.trim() == wanted;
+        let named = NamedWindow {
+            id,
+            title,
+            bounds: Rect {
+                x: f64::from(x),
+                y: f64::from(y),
+                width: f64::from(width),
+                height: f64::from(height),
+            },
+            display_id: display.to_string(),
+        };
+        if exact {
+            return Ok(named);
+        }
+        partial.get_or_insert(named);
+    }
+    partial.ok_or_else(|| {
+        SnaphubError::Capture(format!(
+            "No open window has “{}” in its title. It may be closed or minimised.",
+            text.trim()
+        ))
+    })
+}
+
+/// The window's own picture, so windows lying over it are not in it.
+pub fn capture_window(id: u32) -> Result<image::RgbaImage, SnaphubError> {
+    Window::all()
+        .map_err(SnaphubError::capture)?
+        .iter()
+        .find(|window| window.id().is_ok_and(|value| value == id))
+        .ok_or_else(|| SnaphubError::Capture("That window was closed".into()))?
+        .capture_image()
+        .map_err(SnaphubError::capture)
+}
+
 fn monitor_contains_point(monitor: &Monitor, point: Point) -> Result<bool, SnaphubError> {
     let bounds = Rect {
         x: f64::from(monitor.x().map_err(SnaphubError::capture)?),

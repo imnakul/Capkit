@@ -6,7 +6,7 @@
 - **Confirmed:** Studio also takes the user's own mockup image. CapKit finds a see-through screen or asks for its four corners, keeps only the path, and never changes the file.
 - **Confirmed:** photo mockups and 3D device models are optional downloads, only with licences that allow it. The list is fixed in the app, a file is fetched only when the user chooses it, and nothing about the user is sent. Seven Burst photos and four 3D models are implemented.
 - **Confirmed:** Motion is its own sidebar section after Studio, with editable templates and a full timeline. Implemented; its films have no sound for now.
-- **Confirmed:** AI control runs only while CapKit is open and only on this computer. It is off until turned on, asks before each screenshot or recording, and never changes, overwrites or deletes the user's files.
+- **Confirmed:** AI control runs only while CapKit is open and only on this computer. It is off until turned on, asks before each screenshot or recording, and never changes, overwrites or deletes the user's files. Implemented; exports go to an `AI exports` folder inside the save folder, and downloads need approval too.
 - **Think Later:** captions, editing by transcript, and removing the camera background.
 
 ## 2026-12-25 - Showcase and the video editor become one Studio

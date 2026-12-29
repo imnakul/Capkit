@@ -120,7 +120,8 @@ This document records what exists in the runtime today. The roadmap remains the 
 - **Implemented:** Studio additions (2026-10-29). Opt-in keystroke capture in the recorder (polled with the cursor, typed characters reduced to "text" with no identity) drives a key-label overlay in preview and export, with shortcuts-only or all-keys modes, position, size, and optional click labels. Zoom follows typing: bursts of three or more typing presses become zoom targets at the click that placed the caret. MP4 export offers Under 25 MB and Under 10 MB targets that size the bitrate from the trimmed duration and downscale when needed. Showcase styles can be starred as the default for captures sent to Showcase.
 - **Implemented, check in the running app pending:** Studio effects (2026-12-25). Click effects, moving backdrops, 3D tilt, zoom feel, motion blur, magnifier and pointer options, drawn the same way in preview and export.
 - **Implemented, check in the running app pending:** Motion (2026-12-25). Short films from screenshots and recordings: ten templates made of editable shots, camera angles, focus and depth blur, titles, a keyframe timeline, four 3D devices as optional downloads, and silent MP4 or GIF export.
-- **Think Later:** QR-code detection, AI, and collaboration.
+- **Implemented, check with a real AI app pending:** AI control (2026-12-25). Off by default. AI apps on this computer use CapKit through 29 tools for screenshots, recording, Studio and Motion. A test build was driven through all Studio and Motion steps with its window hidden; the approval question, recording and working next to the user still need a manual check.
+- **Think Later:** QR-code detection, AI features inside CapKit, and collaboration.
 
 ## Recommended next milestone
 

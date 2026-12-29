@@ -36,7 +36,7 @@ uuid = { version = "1.24.0", features = ["v4", "serde"] }
 xcap = { version = "0.9.6", features = ["image", "wgc"] }
 # Browser link (localhost WebSocket for the CapKit Inspector extension). tokio is
 # already in the tree through tauri and reqwest; only its features are widened.
-tokio = { version = "1", features = ["net", "sync", "time", "macros"] }
+tokio = { version = "1", features = ["net", "sync", "time", "macros", "rt", "io-util"] }
 tokio-tungstenite = "0.30"
 futures-util = "0.3"
 # Optional Studio downloads. The updater already brings in all three; the image
@@ -46,6 +46,8 @@ rustls = { version = "0.23", default-features = false, features = ["ring"] }
 sha2 = "0.10"
 # Notes library. SQLite is compiled in, so there is no system dependency.
 rusqlite = { version = "0.43", features = ["bundled"] }
+# AI control: the MCP side of `capkit-desktop.exe --mcp`. Server and stdio only.
+rmcp = { version = "3.17.0", default-features = false, features = ["server", "transport-io"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 drag = "=2.1.1"
@@ -66,6 +68,8 @@ windows = { version = "0.62.2", features = [
   "Win32_Media_MediaFoundation", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints",
   "Win32_System_Com_StructuredStorage", "Win32_System_Ole", "Win32_System_Variant", "Win32_Devices_FunctionDiscovery",
   "Win32_UI_Shell_PropertiesSystem",
+  # AI control: a named pipe for the signed-in user only, and its approval dialog.
+  "Win32_Security", "Win32_Security_Authorization", "Win32_System_Pipes", "Win32_UI_Controls",
   # Cursor sampling and the shared QPC clock.
   "Win32_UI_Input", "Win32_System_Performance", "Win32_System_Threading",
 ] }
