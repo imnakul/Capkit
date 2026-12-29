@@ -1,10 +1,27 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { RecordingArtifacts } from "../../domain/recording";
 import { DashboardPanel } from "./DashboardPanel";
 
 vi.mock("@tauri-apps/api/app", () => ({
   getVersion: vi.fn(() => Promise.resolve("0.2.0")),
 }));
+
+const recording: RecordingArtifacts = {
+  id: "rec-1",
+  directory: "C:/Temp/CapKit/recordings/one",
+  videoPath: "C:/Temp/CapKit/recordings/one/video.mp4",
+  cursorPath: null,
+  systemAudioPath: null,
+  microphonePath: null,
+  cameraPath: null,
+  cursorInVideo: false,
+  width: 1920,
+  height: 1080,
+  fps: 30,
+  durationSeconds: 10,
+  stats: { paused: false, elapsedSeconds: 10, encodedFrames: 300, droppedFrames: 0, bytesWritten: 4096 },
+};
 
 describe("DashboardPanel", () => {
   afterEach(() => cleanup());
@@ -33,11 +50,9 @@ describe("DashboardPanel", () => {
 
     expect(screen.queryByRole("button", { name: "Open Cloud" })).toBeNull();
     expect(screen.getByRole("button", { name: "Open Screen record" })).toBeVisible();
-    // Studio is reached from a recording, so it is no longer a section.
-    expect(screen.queryByRole("button", { name: "Open Studio" })).toBeNull();
   });
 
-  it("groups the sidebar: Screenshots and Screen record, then Studio, then Settings", () => {
+  it("lists the sections in order: Screenshots, Screen record, Studio, Settings", () => {
     render(<DashboardPanel />);
 
     const nav = screen.getByRole("navigation", { name: "Capkit sections" });
@@ -46,7 +61,7 @@ describe("DashboardPanel", () => {
       within(nav)
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label")),
-    ).toEqual(["Open Screenshots", "Open Screen record", "Open Showcase", "Open Settings"]);
+    ).toEqual(["Open Screenshots", "Open Screen record", "Open Studio", "Open Settings"]);
   });
 
   it("opens the recorder from Screen record", async () => {
@@ -58,14 +73,27 @@ describe("DashboardPanel", () => {
     expect(screen.queryByRole("heading", { name: "Screenshots" })).not.toBeInTheDocument();
   });
 
-  it("opens the Showcase studio", async () => {
+  it("opens Studio on the image side", async () => {
     render(<DashboardPanel />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Open Showcase" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Studio" }));
 
-    expect(await screen.findByRole("heading", { name: "Showcase studio" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Image studio" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Import media from this computer" })).toBeVisible();
     expect(screen.getByRole("tab", { name: "Show Background controls" })).toBeVisible();
+  });
+
+  it("edits a recording on Studio's video side and returns to the recordings", async () => {
+    window.localStorage.setItem("capkit.recordings.v1", JSON.stringify([recording]));
+    render(<DashboardPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "Open Screen record" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit this recording" }));
+
+    expect(await screen.findByRole("radio", { name: "Video" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("button", { name: "Open Studio" })).toHaveAttribute("aria-current", "page");
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to recordings" }));
+    expect(await screen.findByRole("button", { name: "Edit this recording" })).toBeVisible();
   });
 
   it("limits the quick palette to five selected colors", () => {

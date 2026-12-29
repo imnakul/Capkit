@@ -545,21 +545,21 @@ describe("App", () => {
     expect(combined).toHaveTextContent("A");
     expect(
       Array.from(toolbar.querySelectorAll("button")).map((button) => button.getAttribute("aria-label")),
-    ).toEqual(["Copy", "Copy & Save", "Save", "Pin", "Save & Showcase"]);
+    ).toEqual(["Copy", "Copy & Save", "Save", "Pin", "Save & open in Studio"]);
   });
 
-  it("saves, then opens the saved file in Showcase", async () => {
+  it("saves, then opens the saved file in Studio", async () => {
     captureMocks.openInShowcase.mockResolvedValue(undefined);
     render(<App />);
     await selectRegion();
-    fireEvent.click(screen.getByRole("button", { name: "Save & Showcase" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save & open in Studio" }));
 
     await waitFor(() => expect(captureMocks.openInShowcase).toHaveBeenCalledWith("Demo/Capkit.png"));
     expect(captureMocks.completeCapture).toHaveBeenCalledTimes(1);
     expect(captureMocks.completeCapture.mock.calls[0]?.[0]).toBe("save");
   });
 
-  it("does not open Showcase when the save is still pending", async () => {
+  it("does not open Studio when the save is still pending", async () => {
     captureMocks.completeCapture.mockResolvedValueOnce({
       action: "save",
       cleanupWarning: null,
@@ -569,7 +569,7 @@ describe("App", () => {
     });
     render(<App />);
     await selectRegion();
-    fireEvent.click(screen.getByRole("button", { name: "Save & Showcase" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save & open in Studio" }));
 
     expect(await screen.findByRole("button", { name: "Retry save" })).toBeVisible();
     expect(captureMocks.openInShowcase).not.toHaveBeenCalled();

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { recordingArtifactsSchema, type RecordingArtifacts } from "./recording";
 import { videoSceneSchema, type VideoScene } from "./videoScene";
+import { easeZoom, zoomFeelSettings, type ZoomFeel } from "./studioCamera";
 import { clampFocus, zoomAt, zoomKeyframeSchema, type ZoomKeyframe } from "./zoomKeyframes";
 
 const seconds = z.number().nonnegative();
@@ -202,17 +203,23 @@ export function zoomForClip(
   keyframes: readonly ZoomKeyframe[],
   automatic: readonly ZoomBlock[],
   time: number,
+  feel: ZoomFeel = "natural",
 ): ReturnType<typeof zoomAt> {
   const manual = clip.zooms.findLast((item) => item.start <= time && time < item.end);
   const suggested = clip.autoZoom && automatic.some((item) => item.start <= time && time < item.end && !clip.dismissed.includes(item.id));
   const base = suggested || keyframes.some((item) => item.source === "manual")
-    ? zoomAt(keyframes, time)
+    ? zoomAt(keyframes, time, feel)
     : { scale: 1, cx: 0.5, cy: 0.5 };
   if (manual === undefined) return base;
 
-  const length = Math.min(0.35, (manual.end - manual.start) / 2);
-  const progress = Math.min(1, (time - manual.start) / length, (manual.end - time) / length);
-  const eased = progress * progress * (3 - 2 * progress);
+  const length = Math.min(zoomFeelSettings[feel].manualTransition, (manual.end - manual.start) / 2);
+  const entering = Math.min(1, (time - manual.start) / length);
+  const leaving = Math.min(1, (manual.end - time) / length);
+  const progress = Math.min(entering, leaving);
+  // Natural keeps the curve zooms added by hand have always used.
+  const eased = feel === "natural"
+    ? progress * progress * (3 - 2 * progress)
+    : leaving < entering ? 1 - easeZoom(feel, 1 - leaving) : easeZoom(feel, entering);
   const scale = base.scale + (manual.scale - base.scale) * eased;
   return {
     scale,

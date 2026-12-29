@@ -1,7 +1,6 @@
 import { Fragment, useState } from "react";
 import {
   captureToolbarToolIds,
-  startWithSchema,
   startingToolIds,
   type CaptureToolbarToolId,
   type CompletionActionId,
@@ -10,6 +9,8 @@ import {
   type ToolbarPlacement,
 } from "../../domain/settings";
 import { LAYER } from "../layers";
+import { Segmented } from "../ui/Segmented";
+import { Select } from "../ui/Select";
 import { SettingRow } from "../ui/SettingRow";
 import { Switch } from "../ui/Switch";
 import { completionActionCatalog } from "../captureActions";
@@ -31,6 +32,23 @@ type ToolbarConfigurationProps = {
   /** Keys the capture screen already uses (Select, Copy, Save…), so a tool can't take them. */
   reservedKeys?: readonly string[];
 };
+
+const toolbarModes = [
+  { value: "individual", label: "Individual", ariaLabel: "Use Individual toolbar mode", icon: <List aria-hidden="true" size={12} /> },
+  { value: "group", label: "Group", ariaLabel: "Use Group toolbar mode", icon: <Rows3 aria-hidden="true" size={12} /> },
+  { value: "menu", label: "Context menu", ariaLabel: "Use Context menu toolbar mode", icon: <SelectPointer aria-hidden="true" size={12} /> },
+] as const;
+
+const startWithOptions: readonly { value: SnaphubSettings["toolbar"]["startWith"]; label: string; group?: string }[] = [
+  { value: "last-used", label: "Last used tool" },
+  { value: "select", label: "Select" },
+  ...startingToolIds.map((toolId) => ({ value: toolId, label: getToolbarTool(toolId).label, group: "Always this tool" })),
+];
+
+const placementOptions = [
+  { value: "horizontal", label: "Horizontal" },
+  { value: "vertical", label: "Vertical" },
+] as const;
 
 const menuStyles = [
   { value: "panel", label: "Icon panel", description: "Every tool at once, as icons.", icon: Dashboard },
@@ -222,32 +240,17 @@ export function ToolbarConfiguration({
   return (
     <div>
       <div className="mb-5 flex items-center justify-between gap-4">
-        <p className="max-w-lg text-[12px] leading-4 text-content/60">
+        <p className="max-w-lg text-label leading-4 text-content/60">
           {isMenu
             ? "Nothing sits around the selection. Right-click inside it to open a menu with every tool and action. Keyboard shortcuts keep working."
             : "Select stays fixed as the first recovery tool. Configure everything that follows it. In Group mode, groups always sit in the horizontal toolbar."}
         </p>
-        <div aria-label="Toolbar organization" className="grid shrink-0 grid-cols-3 rounded-md bg-content/6 p-0.5" role="radiogroup">
-          <ModeButton active={toolbar.mode === "individual"} icon={List} label="Individual" onClick={() => setMode("individual")} />
-          <ModeButton active={toolbar.mode === "group"} icon={Rows3} label="Group" onClick={() => setMode("group")} />
-          <ModeButton active={isMenu} icon={SelectPointer} label="Context menu" onClick={() => setMode("menu")} />
-        </div>
+        <Segmented label="Toolbar organization" options={toolbarModes} value={toolbar.mode} onChange={setMode} />
       </div>
 
-      <div className="mb-5 rounded-lg border border-content/10 bg-content/4 p-3">
+      <div className="mb-5 surface-panel rounded-panel p-3">
         <SettingRow hint="Selected as soon as you draw the area. A tool that is turned off falls back to Select." label="Start with">
-          <select
-            aria-label="Start with"
-            className="h-8 rounded-md border border-content/15 bg-content/4 px-2 text-[12px] text-content outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
-            value={toolbar.startWith}
-            onChange={(event) => onChange({ ...toolbar, startWith: startWithSchema.parse(event.currentTarget.value) })}
-          >
-            <option value="last-used">Last used tool</option>
-            <option value="select">Select</option>
-            <optgroup label="Always this tool">
-              {startingToolIds.map((toolId) => <option key={toolId} value={toolId}>{getToolbarTool(toolId).label}</option>)}
-            </optgroup>
-          </select>
+          <Select className="w-40" label="Start with" options={startWithOptions} value={toolbar.startWith} onChange={(startWith) => onChange({ ...toolbar, startWith })} />
         </SettingRow>
         {isMenu ? (
           <>
@@ -263,11 +266,11 @@ export function ToolbarConfiguration({
 
       {isMenu ? (
         <fieldset className="mb-5">
-          <legend className="mb-2 text-[13px] font-semibold text-content">Menu style</legend>
+          <legend className="mb-2 text-body font-semibold text-content">Menu style</legend>
           <div className="grid gap-2 sm:grid-cols-2">
             {menuStyles.map((option) => (
               <label
-                className="flex cursor-pointer items-center gap-3 rounded-lg border border-content/10 bg-content/4 p-3 transition-colors duration-150 hover:border-content/20 has-checked:border-accent has-checked:bg-accent/10 has-focus-visible:ring-2 has-focus-visible:ring-accent/50 motion-reduce:transition-none"
+                className="flex cursor-pointer items-center gap-3 surface-panel rounded-panel p-3 transition-control hover:border-content/15 has-checked:border-accent has-checked:bg-accent/10 has-focus-visible:ring-2 has-focus-visible:ring-accent/50"
                 key={option.value}
               >
                 <input
@@ -281,8 +284,8 @@ export function ToolbarConfiguration({
                 />
                 <option.icon aria-hidden="true" className="shrink-0 text-content/60" size={18} />
                 <span>
-                  <span className="block text-[13px] font-medium text-content">{option.label}</span>
-                  <span className="block text-[11px] leading-4 text-content/60">{option.description}</span>
+                  <span className="block text-body font-medium text-content">{option.label}</span>
+                  <span className="block text-caption leading-4 text-content/60">{option.description}</span>
                 </span>
               </label>
             ))}
@@ -306,7 +309,7 @@ export function ToolbarConfiguration({
         </div>
       ) : (
         <div>
-          <div className="mb-4 grid divide-y divide-content/10 rounded-lg border border-content/10 bg-content/4 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+          <div className="mb-4 grid divide-y divide-content/10 surface-panel rounded-panel sm:grid-cols-3 sm:divide-x sm:divide-y-0">
             <GroupRule number="01" title="Each row is one group" description={isMenu ? "The menu shows each group as an icon row or a submenu." : "One primary toolbar slot opens the tools in that row."} />
             <GroupRule number="02" title="Rows mean enabled" description="Anything left in Available tools stays disabled." />
             <GroupRule number="03" title="First is the group default" description={isMenu ? "The group's number key starts on its first tool, then remembers the one you used last." : "A group starts on its first tool, then remembers the one you used last."} />
@@ -318,16 +321,16 @@ export function ToolbarConfiguration({
               return (
                 <div
                   aria-label={`Toolbar group ${String(rowIndex + 1)}`}
-                  className={`grid min-h-16 grid-cols-[96px_1fr_32px] items-center gap-3 rounded-lg border px-3 py-2 transition-colors duration-120 motion-reduce:transition-none ${dropTarget?.row === rowIndex ? "border-accent bg-accent/10" : "border-content/10 bg-content/4"}`}
+                  className={`grid min-h-16 grid-cols-[96px_1fr_32px] items-center gap-3 rounded-panel border px-3 py-2 transition-control ${dropTarget?.row === rowIndex ? "border-accent bg-accent/10" : "border-content/10 bg-content/4"}`}
                   data-toolbar-row={rowIndex}
                   key={`group-${String(rowIndex)}`}
                 >
                   <div>
-                    <p className="text-[11px] font-medium tabular-nums text-content/45">Group {String(rowIndex + 1).padStart(2, "0")}</p>
-                    <p className="mt-1 truncate text-[11px] text-content/60">{firstTool === null ? "Drop a default" : `Default: ${firstTool.label}`}</p>
+                    <p className="text-caption font-medium tabular-nums text-content/45">Group {String(rowIndex + 1).padStart(2, "0")}</p>
+                    <p className="mt-1 truncate text-caption text-content/60">{firstTool === null ? "Drop a default" : `Default: ${firstTool.label}`}</p>
                   </div>
                   <div className="flex min-h-9 flex-wrap items-center gap-1.5">
-                    {group.length === 0 ? <span className="text-[12px] text-content/45">Drop tools here</span> : null}
+                    {group.length === 0 ? <span className="text-label text-content/45">Drop tools here</span> : null}
                     {group.map((toolId, toolIndex) => (
                       <Fragment key={toolId}>
                         {dropTarget?.row === rowIndex && dropTarget.index === toolIndex && draggingToolId !== toolId ? <span aria-hidden="true" className="h-7 w-0.5 rounded-full bg-accent" /> : null}
@@ -347,21 +350,21 @@ export function ToolbarConfiguration({
                     ))}
                     {dropTarget?.row === rowIndex && dropTarget.index === group.length ? <span aria-hidden="true" className="h-7 w-0.5 rounded-full bg-accent" /> : null}
                   </div>
-                  <button aria-label={`Remove toolbar group ${String(rowIndex + 1)}`} className="grid size-7 place-items-center rounded-md text-content/45 outline-none transition-colors duration-120 hover:bg-danger/10 hover:text-danger focus-visible:ring-2 focus-visible:ring-accent/50 motion-reduce:transition-none" type="button" onClick={() => removeRow(rowIndex)}><X aria-hidden="true" size={14} /></button>
+                  <button aria-label={`Remove toolbar group ${String(rowIndex + 1)}`} className="grid size-7 place-items-center rounded-control text-content/45 transition-control hover:bg-danger/10 hover:text-danger focus-ring" type="button" onClick={() => removeRow(rowIndex)}><X aria-hidden="true" size={14} /></button>
                 </div>
               );
             })}
           </div>
 
-          <button aria-label="Add toolbar group" className="mt-2 flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-content/20 text-[12px] font-medium text-content/60 outline-none transition-colors duration-120 hover:border-content/40 hover:text-content focus-visible:ring-2 focus-visible:ring-accent/50 disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none" disabled={toolbar.groups.length >= 8} type="button" onClick={addRow}><Plus aria-hidden="true" size={13} />Add group</button>
+          <button aria-label="Add toolbar group" className="mt-2 flex h-9 w-full items-center justify-center gap-1.5 rounded-panel border border-dashed border-content/15 text-label font-medium text-content/60 transition-control hover:border-content/45 hover:text-content focus-ring disabled:cursor-not-allowed disabled:opacity-40" disabled={toolbar.groups.length >= 8} type="button" onClick={addRow}><Plus aria-hidden="true" size={13} />Add group</button>
 
           <div className="mt-5 border-t border-content/10 pt-4">
-            <div className="mb-2 flex items-center justify-between"><p className="text-[13px] font-semibold text-content">Available tools</p><p className="text-[12px] text-content/45">Drag into a row to enable</p></div>
+            <div className="mb-2 flex items-center justify-between"><p className="text-body font-semibold text-content">Available tools</p><p className="text-label text-content/45">Drag into a row to enable</p></div>
             <div
-              className="flex min-h-11 flex-wrap items-center gap-1.5 rounded-lg border border-dashed border-content/15 bg-content/4 p-2"
+              className="flex min-h-11 flex-wrap items-center gap-1.5 rounded-panel border border-dashed border-content/15 bg-content/4 p-2"
               data-toolbar-available="true"
             >
-              {disabledTools.length === 0 ? <span className="text-[12px] text-content/45">Every tool is enabled</span> : disabledTools.map((toolId) => (
+              {disabledTools.length === 0 ? <span className="text-label text-content/45">Every tool is enabled</span> : disabledTools.map((toolId) => (
                 <ToolPill
                   dragging={draggingToolId === toolId}
                   isDefault={false}
@@ -383,8 +386,8 @@ export function ToolbarConfiguration({
       )}
 
       <div className="mt-6 border-t border-content/10 pt-4">
-        <p className="text-[13px] font-semibold text-content">Tool keys</p>
-        <p className="mt-1 max-w-lg text-[12px] leading-4 text-content/60">
+        <p className="text-body font-semibold text-content">Tool keys</p>
+        <p className="mt-1 max-w-lg text-label leading-4 text-content/60">
           Give a tool its own letter or number. Tools left on Auto use 1–9 and 0 in toolbar order. Click a field, then press a key; Backspace returns it to Auto.
         </p>
         <div className="mt-3 grid gap-x-6 gap-y-1 sm:grid-cols-2">
@@ -401,8 +404,8 @@ export function ToolbarConfiguration({
       </div>
 
       <div className="mt-6 border-t border-content/10 pt-4">
-        <p className="text-[13px] font-semibold text-content">Finishing actions</p>
-        <p className="mt-1 max-w-lg text-[12px] leading-4 text-content/60">
+        <p className="text-body font-semibold text-content">Finishing actions</p>
+        <p className="mt-1 max-w-lg text-label leading-4 text-content/60">
           {isMenu ? "Choose which actions appear in the menu." : "Choose which actions appear and which toolbar holds them."} Copy, Save and Copy &amp; Save keep their keyboard shortcuts even when hidden.
         </p>
         <div className="mt-3 grid gap-x-6 gap-y-1 sm:grid-cols-2">
@@ -461,15 +464,15 @@ function ToolKeyField({ label, icon: Icon, value, validate, onChange }: ToolKeyF
 
   return (
     <div className="flex items-center justify-between gap-3 border-b border-content/8 py-2 last:border-b-0">
-      <span className="flex min-w-0 items-center gap-2 text-[13px] text-content">
+      <span className="flex min-w-0 items-center gap-2 text-body text-content">
         <Icon aria-hidden="true" className="shrink-0 text-content/60" size={16} />
         <span className="truncate">{label}</span>
       </span>
       <span className="flex shrink-0 items-center gap-2">
-        {problem === null ? null : <span className="text-[11px] text-red-500" role="status">{problem}</span>}
+        {problem === null ? null : <span className="text-caption text-danger" role="status">{problem}</span>}
         <button
           aria-label={`${label} key`}
-          className="h-7 min-w-14 rounded-md border border-content/15 bg-content/4 px-2 text-center font-mono text-[12px] text-content outline-none transition-colors duration-150 hover:bg-content/8 focus-visible:ring-2 focus-visible:ring-accent/50 motion-reduce:transition-none"
+          className="h-7 min-w-14 surface-control rounded-control px-2 text-center font-mono text-label text-content transition-control focus-ring"
           type="button"
           onBlur={() => setProblem(null)}
           onKeyDown={handleKeyDown}
@@ -496,60 +499,20 @@ function ItemRow({ label, icon: Icon, enabled, placement, note, onEnabledChange,
     <div className="flex min-h-10 items-center gap-2.5 border-b border-content/8 py-2">
       <Icon aria-hidden="true" className={enabled ? "text-content" : "text-content/45"} size={14} />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13px] font-medium text-content">{label}</span>
-        {note === undefined ? null : <span className="block truncate text-[11px] text-content/45">{note}</span>}
+        <span className="block truncate text-body font-medium text-content">{label}</span>
+        {note === undefined ? null : <span className="block truncate text-caption text-content/45">{note}</span>}
       </span>
       {placement === undefined || onPlacementChange === undefined ? null : (
-        <PlacementSwitch disabled={!enabled} label={label} value={placement} onChange={onPlacementChange} />
+        <Segmented disabled={!enabled} label={`${label} toolbar`} options={placementOptions} value={placement} onChange={onPlacementChange} />
       )}
       <Switch checked={enabled} label={`Show ${label}`} onChange={onEnabledChange} />
     </div>
   );
 }
 
-const placementLabels: Record<ToolbarPlacement, string> = { horizontal: "Horizontal", vertical: "Vertical" };
-const placementKeys: ReadonlySet<string> = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
-
-type PlacementSwitchProps = { label: string; value: ToolbarPlacement; disabled: boolean; onChange: (placement: ToolbarPlacement) => void };
-/** Two-option radio group; arrow keys switch sides like a native radio group. */
-function PlacementSwitch({ label, value, disabled, onChange }: PlacementSwitchProps): React.JSX.Element {
-  function onKeyDown(event: React.KeyboardEvent<HTMLButtonElement>): void {
-    if (!placementKeys.has(event.key)) return;
-    event.preventDefault();
-    const next: ToolbarPlacement = value === "horizontal" ? "vertical" : "horizontal";
-    onChange(next);
-    event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`[data-placement="${next}"]`)?.focus();
-  }
-  return (
-    <div aria-label={`${label} toolbar`} className="grid shrink-0 grid-cols-2 rounded-md bg-content/6 p-0.5" role="radiogroup">
-      {(["horizontal", "vertical"] as const).map((option) => (
-        <button
-          aria-checked={value === option}
-          className="rounded px-1.5 py-0.5 text-[11px] font-medium text-content/60 outline-none transition-colors duration-150 ease-track focus-visible:ring-2 focus-visible:ring-accent/50 disabled:opacity-40 aria-checked:bg-content/8 aria-checked:text-content motion-reduce:transition-none"
-          data-placement={option}
-          disabled={disabled}
-          key={option}
-          role="radio"
-          tabIndex={value === option ? 0 : -1}
-          type="button"
-          onClick={() => onChange(option)}
-          onKeyDown={onKeyDown}
-        >
-          {placementLabels[option]}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-type ModeButtonProps = { active: boolean; icon: typeof List; label: string; onClick: () => void };
-function ModeButton({ active, icon: Icon, label, onClick }: ModeButtonProps): React.JSX.Element {
-  return <button aria-label={`Use ${label} toolbar mode`} aria-checked={active} className="flex items-center justify-center gap-1.5 rounded px-3 py-1.5 text-[12px] font-medium text-content/60 outline-none transition-colors duration-150 ease-track focus-visible:ring-2 focus-visible:ring-accent/50 aria-checked:bg-content/8 aria-checked:text-content motion-reduce:transition-none" role="radio" type="button" onClick={onClick}><Icon aria-hidden="true" size={12} />{label}</button>;
-}
-
 type GroupRuleProps = { number: string; title: string; description: string };
 function GroupRule({ number, title, description }: GroupRuleProps): React.JSX.Element {
-  return <div className="p-3"><span className="text-[11px] font-medium tabular-nums text-content/45">{number}</span><p className="mt-1 text-[12px] font-semibold text-content">{title}</p><p className="mt-1 text-[11px] leading-4 text-content/60">{description}</p></div>;
+  return <div className="p-3"><span className="text-caption font-medium tabular-nums text-content/45">{number}</span><p className="mt-1 text-label font-semibold text-content">{title}</p><p className="mt-1 text-caption leading-4 text-content/60">{description}</p></div>;
 }
 
 type ToolPillProps = {
@@ -567,11 +530,11 @@ type ToolPillProps = {
 function ToolPill({ toolId, rowIndex, toolIndex, isDefault, dragging, onKeyDown, onPointerCancel, onPointerDown, onPointerMove, onPointerUp }: ToolPillProps): React.JSX.Element {
   const tool = getToolbarTool(toolId);
   const Icon = tool.icon;
-  return <button aria-label={`${tool.label}${isDefault ? ", group default" : ""}. Drag to reorder; Delete disables`} className={`flex h-8 touch-none cursor-grab items-center gap-1.5 rounded-md border px-2 text-[11px] font-medium outline-none transition-[transform,opacity,background-color] duration-150 hover:-translate-y-px focus-visible:ring-2 focus-visible:ring-accent/50 active:cursor-grabbing motion-reduce:transition-none motion-reduce:hover:translate-y-0 ${isDefault ? "border-accent/55 bg-accent/10 text-content" : "border-content/10 bg-content/4 text-content/80"} ${dragging ? "scale-95 opacity-35" : "opacity-100"}`} data-toolbar-index={toolIndex} data-toolbar-pill="true" data-toolbar-row={rowIndex ?? undefined} data-toolbar-tool={toolId} type="button" onKeyDown={onKeyDown} onPointerCancel={onPointerCancel} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}><GripVertical aria-hidden="true" className="text-content/45" size={11} /><Icon aria-hidden="true" size={12} />{tool.label}{isDefault ? <span className="ml-0.5 rounded bg-content/8 px-1 py-0.5 text-[11px]">Default</span> : null}</button>;
+  return <button aria-label={`${tool.label}${isDefault ? ", group default" : ""}. Drag to reorder; Delete disables`} className={`flex h-8 touch-none cursor-grab items-center gap-1.5 rounded-control border px-2 text-caption font-medium transition-control hover:border-content/45 focus-ring active:cursor-grabbing ${isDefault ? "border-accent/55 bg-accent/10 text-content" : "border-content/10 bg-content/4 text-content/80"} ${dragging ? "scale-95 opacity-35" : "opacity-100"}`} data-toolbar-index={toolIndex} data-toolbar-pill="true" data-toolbar-row={rowIndex ?? undefined} data-toolbar-tool={toolId} type="button" onKeyDown={onKeyDown} onPointerCancel={onPointerCancel} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}><GripVertical aria-hidden="true" className="text-content/45" size={11} /><Icon aria-hidden="true" size={12} />{tool.label}{isDefault ? <span className="ml-0.5 rounded-inner bg-content/8 px-1 py-0.5 text-caption">Default</span> : null}</button>;
 }
 
 function DragPreview({ toolId, x, y }: { toolId: CaptureToolbarToolId; x: number; y: number }): React.JSX.Element {
   const tool = getToolbarTool(toolId);
   const Icon = tool.icon;
-  return <div aria-hidden="true" className="pointer-events-none fixed flex h-8 items-center gap-1.5 rounded-md border border-accent/60 bg-background-base px-2 text-[11px] font-medium text-content shadow-xl" style={{ left: x + 12, top: y + 12, zIndex: LAYER.toast }}><GripVertical size={11} /><Icon size={12} />{tool.label}</div>;
+  return <div aria-hidden="true" className="pointer-events-none fixed flex h-8 items-center gap-1.5 surface-floating rounded-control px-2 text-caption font-medium text-content" style={{ left: x + 12, top: y + 12, zIndex: LAYER.toast }}><GripVertical size={11} /><Icon size={12} />{tool.label}</div>;
 }

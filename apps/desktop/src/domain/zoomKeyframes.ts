@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { CursorEvent, KeyEvent } from "./cursorTrack";
 import type { Size } from "./showcase";
+import { easeZoom, type ZoomFeel } from "./studioCamera";
 
 /* -------------------------------------------------------------------------- */
 /* Model                                                                       */
@@ -269,13 +270,11 @@ export function mergeKeyframes(
   return [...kept, ...manual].sort((a, b) => a.time - b.time);
 }
 
-const easeInOut = (progress: number): number =>
-  progress < 0.5 ? 2 * progress * progress : 1 - Math.pow(-2 * progress + 2, 2) / 2;
-
 /** Zoom and focal point at `time`, eased between the surrounding keyframes. */
 export function zoomAt(
   keyframes: readonly ZoomKeyframe[],
   time: number,
+  feel: ZoomFeel = "natural",
 ): { readonly scale: number; readonly cx: number; readonly cy: number } {
   const neutral = { scale: 1, cx: 0.5, cy: 0.5 };
   if (keyframes.length === 0) return neutral;
@@ -296,7 +295,7 @@ export function zoomAt(
   if (a === undefined || b === undefined) return neutral;
 
   const span = b.time - a.time;
-  const progress = span <= 0 ? 1 : easeInOut((time - a.time) / span);
+  const progress = span <= 0 ? 1 : easeZoom(feel, (time - a.time) / span);
   const scale = a.scale + (b.scale - a.scale) * progress;
   return {
     scale,

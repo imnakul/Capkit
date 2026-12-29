@@ -176,6 +176,9 @@ async function writeFrames(id: string, options: ExportOptions, plan: EncodePlan)
   const writer = format === "gif" ? gifWriter(plan, queue) : mp4Writer(plan, queue);
   const pool = new StudioMediaPool(() => undefined, () => undefined);
   try {
+    const effects = pool.prepareEffects();
+    const backdrop = project.scene.scene.background;
+    pool.holdBackground = format === "gif" && backdrop.kind === "animated" && !backdrop.moveInGif;
     // An export must never silently swap the chosen image for the dark fallback.
     await pool.loadBackground(project.scene).catch((cause: unknown) => {
       throw new Error("The background image could not be loaded. Choose it again or pick another backdrop.", { cause });
@@ -185,6 +188,10 @@ async function writeFrames(id: string, options: ExportOptions, plan: EncodePlan)
       const time = index / plan.fps;
       await pool.prime(frameAt(clips, time), signal);
       pool.render(context, project, clips, time, plan);
+      // Half a video with effects and half without would look like a bug.
+      if (effects && !pool.effectsAvailable) {
+        throw new Error("The graphics card stopped responding during the export. Try the export again.");
+      }
       writer.add(canvas, index);
       await writer.ready();
       if (index % Math.max(1, Math.floor(plan.fps / 4)) === 0) onProgress(index / count);

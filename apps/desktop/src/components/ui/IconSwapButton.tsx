@@ -1,4 +1,5 @@
 import { playSoftClick } from "../../lib/clickSound";
+import { IconSwap } from "./IconSwap";
 
 type IconSwapButtonProps = {
   label: string;
@@ -14,12 +15,9 @@ type IconSwapButtonProps = {
   onPress: () => void;
 };
 
-
-const layerClass = "col-start-1 row-start-1 transition-[opacity,transform] duration-300 ease-settle motion-reduce:transition-none";
-
 /**
  * Frosted, hover-revealed card action whose icon glides into another icon when `active`
- * turns true. Pressing it dips to 0.96 and ticks at once, before any async work. It is
+ * turns true. Pressing it dips and ticks at once, before any async work. It is
  * icon-only, so the button never resizes; the name lives in `aria-label` and a live region.
  */
 export function IconSwapButton({
@@ -36,17 +34,14 @@ export function IconSwapButton({
   return (
     <button
       aria-label={label}
-      className={`absolute top-2 ${offsetRightClass} ${visibility} grid size-7 cursor-pointer place-items-center rounded-md border border-content/15 bg-background-base/50 text-content outline-none backdrop-blur-xl backdrop-saturate-150 transition-[opacity,transform] duration-150 hover:bg-background-base/70 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/50 active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100 group-focus-within:opacity-100 group-hover:opacity-100`}
+      className={`absolute top-2 ${offsetRightClass} ${visibility} grid size-7 cursor-pointer place-items-center surface-floating focus-ring transition-control rounded-control text-content focus-visible:opacity-100 active:scale-[0.94] motion-reduce:active:scale-100 group-focus-within:opacity-100 group-hover:opacity-100`}
       type="button"
       onClick={() => {
         playSoftClick();
         onPress();
       }}
     >
-      <span aria-hidden="true" className="grid size-3.5 place-items-center">
-        <span className={`${layerClass} col-start-1 row-start-1 ${active ? "-rotate-12 scale-50 opacity-0" : "rotate-0 scale-100 opacity-100"}`}>{idleIcon}</span>
-        <span className={`${layerClass} ${active ? "rotate-0 scale-100 opacity-100" : "rotate-12 scale-50 opacity-0"}`}>{activeIcon}</span>
-      </span>
+      <IconSwap active={active} done={activeIcon} idle={idleIcon} />
       <span aria-live="polite" className="sr-only">
         {active ? statusText.on : statusText.off}
       </span>

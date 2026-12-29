@@ -3,6 +3,9 @@ import { describeInvokeError, readNote, type NoteSummary } from "../../lib/tauri
 import { Cancel as Close, Clock, Copy, Tick as Check, View as Eye } from "../icons";
 import { LAYER } from "../layers";
 import { Button } from "../ui/Button";
+import { IconButton } from "../ui/IconButton";
+import { IconSwap } from "../ui/IconSwap";
+import { Notice } from "../ui/Notice";
 
 const copiedLabelMs = 1500;
 
@@ -91,7 +94,7 @@ export function NoteDialog({ note, title, host, createdLabel, onClose, onCopy, o
 
   return (
     <div
-      className="fixed inset-0 grid place-items-center bg-black/55 p-6 transition-opacity duration-150 ease-out starting:opacity-0 motion-reduce:transition-none"
+      className="fixed inset-0 grid place-items-center bg-scrim p-6 transition-opacity duration-quick ease-arrive starting:opacity-0"
       style={{ zIndex: LAYER.dialog }}
       onPointerDown={(event) => {
         if (event.target === event.currentTarget) onClose();
@@ -100,15 +103,15 @@ export function NoteDialog({ note, title, host, createdLabel, onClose, onCopy, o
       <div
         aria-labelledby="note-dialog-title"
         aria-modal="true"
-        className="flex max-h-full w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-content/10 bg-background-base shadow-2xl transition-[transform,opacity] duration-200 ease-arrive starting:scale-95 starting:opacity-0 motion-reduce:transition-none"
+        className="flex max-h-full w-full max-w-4xl flex-col overflow-hidden surface-floating transition-movement rounded-dialog starting:scale-95 starting:opacity-0"
         ref={dialogRef}
         role="dialog"
         onKeyDown={onKeyDown}
       >
         <header className="flex items-start justify-between gap-4 border-b border-content/10 px-5 py-4">
           <div className="min-w-0">
-            <h2 className="truncate text-[15px] font-semibold text-content" id="note-dialog-title" title={title}>{title}</h2>
-            <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-content/60">
+            <h2 className="truncate text-title font-semibold text-content" id="note-dialog-title" title={title}>{title}</h2>
+            <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-content/60">
               {host !== null && host !== title ? <span className="font-mono">{host}</span> : null}
               <span className="flex items-center gap-1"><Clock aria-hidden="true" size={10} />{createdLabel}</span>
               <span>{note.pinCount === 1 ? "1 pin" : `${String(note.pinCount)} pins`}</span>
@@ -116,32 +119,23 @@ export function NoteDialog({ note, title, host, createdLabel, onClose, onCopy, o
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <Button className="h-8" onClick={() => void copy()}>
-              <span aria-hidden="true" className="relative grid size-3 place-items-center">
-            <Copy className={`absolute transition-[opacity,transform,filter] duration-200 ease-arrive motion-reduce:transition-none ${copied ? "scale-[0.25] opacity-0 blur-[4px]" : "scale-100 opacity-100 blur-0"}`} size={12} />
-            <Check className={`absolute transition-[opacity,transform,filter] duration-200 ease-arrive motion-reduce:transition-none ${copied ? "scale-100 opacity-100 blur-0" : "scale-[0.25] opacity-0 blur-[4px]"}`} size={12} />
-          </span>
+              <IconSwap active={copied} done={<Check size={12} />} idle={<Copy size={12} />} />
               {copied ? "Copied" : "Copy Markdown"}
             </Button>
             <Button className="h-8" disabled={note.pageUrl === null} onClick={() => void onOpenPage(note)}>
               <Eye aria-hidden="true" size={12} />
               Open page
             </Button>
-            <button
-              aria-label="Close note"
-              className="grid size-8 place-items-center rounded-md text-content/60 outline-none transition-colors duration-120 hover:bg-content/6 hover:text-content focus-visible:ring-2 focus-visible:ring-accent/50 motion-reduce:transition-none"
-              ref={closeRef}
-              type="button"
-              onClick={onClose}
-            >
+            <IconButton label="Close note" ref={closeRef} size="medium" onClick={onClose}>
               <Close aria-hidden="true" size={14} />
-            </button>
+            </IconButton>
           </div>
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="grid place-items-center bg-content/6">
             {imageFailed ? (
-              <p className="px-6 py-10 text-[12px] text-content/60">The screenshot for this note is missing.</p>
+              <p className="px-6 py-10 text-label text-content/60">The screenshot for this note is missing.</p>
             ) : (
               <img alt={`Screenshot for ${title}`} className="max-h-[52vh] w-full object-contain" draggable={false} src={note.imageUrl} onError={() => setImageFailed(true)} />
             )}
@@ -149,19 +143,16 @@ export function NoteDialog({ note, title, host, createdLabel, onClose, onCopy, o
           <div className="px-5 py-4">
             {markdown.status === "loading" ? (
               <div aria-label="Loading note" className="space-y-2" role="status">
-                {["w-11/12", "w-3/4", "w-5/6", "w-3/5"].map((width) => <div className={`h-3 animate-pulse rounded bg-content/8 motion-reduce:animate-none ${width}`} key={width} />)}
+                {["w-11/12", "w-3/4", "w-5/6", "w-3/5"].map((width) => <div className={`h-3 animate-pulse rounded-inner bg-content/8 motion-reduce:animate-none ${width}`} key={width} />)}
               </div>
             ) : null}
             {markdown.status === "error" ? (
-              <div className="flex items-center justify-between gap-3 rounded-md border border-danger/30 bg-danger/10 px-3 py-2 text-[13px] text-danger" role="alert">
-                <span>{markdown.message}</span>
-                <Button variant="ghost" onClick={() => void load()}>Retry</Button>
-              </div>
+              <Notice action={<Button variant="ghost" onClick={() => void load()}>Retry</Button>} tone="danger">{markdown.message}</Notice>
             ) : null}
             {markdown.status === "ready" ? (
               <pre
                 aria-label="Note Markdown"
-                className="whitespace-pre-wrap break-words font-mono text-[12px] leading-5 text-content outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+                className="whitespace-pre-wrap break-words font-mono text-label leading-5 text-content focus-ring rounded-control"
                 tabIndex={0}
               >
                 {markdown.markdown}

@@ -1,6 +1,5 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CursorTrack } from "../../domain/cursorTrack";
 import type { RecordingArtifacts } from "../../domain/recording";
 import { RecordView } from "./RecordView";
 
@@ -20,19 +19,6 @@ const recording: RecordingArtifacts = {
   stats: { paused: false, elapsedSeconds: 10, encodedFrames: 300, droppedFrames: 0, bytesWritten: 4096 },
 };
 
-const track: CursorTrack = {
-  version: 1,
-  times: [0, 1],
-  xs: [10, 400],
-  ys: [10, 300],
-  events: [{ time: 1, kind: "down", button: "left", x: 400, y: 300 }],
-  shapes: [{ time: 0, shape: "default" }],
-  keysRecorded: false,
-  keys: [],
-  displayBounds: { x: 0, y: 0, width: 1920, height: 1080 },
-  scaleFactor: 1,
-};
-
 const openRecorder = vi.fn<() => Promise<void>>();
 const openRecording = vi.fn<(path: string) => Promise<void>>(() => Promise.resolve());
 const copyRecording = vi.fn<(path: string) => Promise<void>>(() => Promise.resolve());
@@ -45,22 +31,11 @@ vi.mock("../../lib/recordingTauri", () => ({
   revealRecording: (path: string): Promise<void> => revealRecording(path),
   recordingSrc: (path: string): string => path,
   recordingSupported: (): Promise<boolean> => Promise.resolve(true),
-  loadCursorTrack: (): Promise<CursorTrack> => Promise.resolve(track),
 }));
 
 vi.mock("../../lib/tauri", () => ({
   describeInvokeError: (_error: unknown, fallback: string): string => fallback,
 }));
-
-vi.mock("../../lib/videoExport", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../lib/videoExport")>();
-  return {
-    ...actual,
-    canEncodeVideo: (): Promise<boolean> => Promise.resolve(true),
-    exportVideo: (): Promise<Blob> => Promise.resolve(new Blob(["x"])),
-    downloadExport: (): void => undefined,
-  };
-});
 
 describe("RecordView", () => {
   beforeEach(() => {
@@ -74,7 +49,7 @@ describe("RecordView", () => {
   });
 
   it("opens the recorder from Start recording", async () => {
-    render(<RecordView />);
+    render(<RecordView onEdit={vi.fn()} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Start recording" }));
 
@@ -88,7 +63,7 @@ describe("RecordView", () => {
         resolveOpen = resolve;
       }),
     );
-    render(<RecordView />);
+    render(<RecordView onEdit={vi.fn()} />);
 
     const button = screen.getByRole("button", { name: "Start recording" });
     fireEvent.click(button);
@@ -102,7 +77,7 @@ describe("RecordView", () => {
   });
 
   it("opens a recording in the video player from its thumbnail", async () => {
-    render(<RecordView />);
+    render(<RecordView onEdit={vi.fn()} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Play recording 0:10 in your video player" }));
 
@@ -111,7 +86,7 @@ describe("RecordView", () => {
 
   it("explains when the video player cannot open the recording", async () => {
     openRecording.mockRejectedValueOnce(new Error("missing"));
-    render(<RecordView />);
+    render(<RecordView onEdit={vi.fn()} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Play recording 0:10 in your video player" }));
 
@@ -119,7 +94,7 @@ describe("RecordView", () => {
   });
 
   it("copies the recording file and shows the tick", async () => {
-    render(<RecordView />);
+    render(<RecordView onEdit={vi.fn()} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Copy this recording" }));
 
@@ -129,7 +104,7 @@ describe("RecordView", () => {
 
   it("takes the tick back and explains when the copy fails", async () => {
     copyRecording.mockRejectedValueOnce(new Error("busy"));
-    render(<RecordView />);
+    render(<RecordView onEdit={vi.fn()} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Copy this recording" }));
 
@@ -138,7 +113,7 @@ describe("RecordView", () => {
   });
 
   it("shows the recording in its folder", async () => {
-    render(<RecordView />);
+    render(<RecordView onEdit={vi.fn()} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Show this recording in its folder" }));
 
@@ -147,7 +122,7 @@ describe("RecordView", () => {
 
   it("explains when the folder cannot be shown", async () => {
     revealRecording.mockRejectedValueOnce(new Error("gone"));
-    render(<RecordView />);
+    render(<RecordView onEdit={vi.fn()} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Show this recording in its folder" }));
 
@@ -155,30 +130,18 @@ describe("RecordView", () => {
   });
 
   it("fills the available width with as many recording columns as fit, like screenshots", () => {
-    render(<RecordView />);
+    render(<RecordView onEdit={vi.fn()} />);
 
     const list = screen.getByRole("list", { name: "Recordings" });
     expect(list.className).toContain("grid-cols-[repeat(auto-fill,minmax(16rem,1fr))]");
   });
 
-  it("edits a recording in place and returns to the library", async () => {
-    render(<RecordView />);
+  it("hands a recording to Studio when Edit is pressed", () => {
+    const onEdit = vi.fn<(source: RecordingArtifacts) => void>();
+    render(<RecordView onEdit={onEdit} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Edit this recording" }));
 
-    // Editing is Studio, reached from the recording itself, so the editor and
-    // its way back both live inside Record.
-    expect(await screen.findByRole("img", { name: "Composed preview" })).toBeInTheDocument();
-    const back = screen.getByRole("button", { name: "Back to recordings" });
-    expect(back).toBeVisible();
-    const topBar = back.closest("div");
-    if (topBar === null) throw new Error("The back button must sit in the editing top bar");
-    expect(within(topBar).getByText("0:10")).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Edit this recording" })).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "Back to recordings" }));
-
-    expect(screen.getByRole("button", { name: "Edit this recording" })).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Back to recordings" })).toBeNull();
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: recording.id, videoPath: recording.videoPath }));
   });
 });

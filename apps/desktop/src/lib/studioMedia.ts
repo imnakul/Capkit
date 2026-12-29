@@ -1,3 +1,5 @@
+import { activeClicks, pressAt } from "../domain/clickEffects";
+import { idleSpans, presenceAt, type IdleSpan } from "../domain/cursorPresence";
 import { cursorAt, type CursorTrack } from "../domain/cursorTrack";
 import { keystrokeChipsAt } from "../domain/keystrokes";
 import { type RecordingArtifacts } from "../domain/recording";
@@ -6,8 +8,12 @@ import { type Size } from "../domain/showcase";
 import { type VideoScene } from "../domain/videoScene";
 import { decodeBackgroundImage } from "./backgroundLibrary";
 import { loadCursorTrack, recordingSrc } from "./recordingTauri";
-import { clickPulseAt, paintFrame } from "./videoCompositor";
+import { StudioGl } from "./studioGl";
+import { paintFrame } from "./videoCompositor";
 import { keyframesFor, keystrokeEntriesFor, seekAll, smoothedCursor } from "./videoExport";
+
+/** How long the shutter stays open at full motion blur, in seconds. */
+const shutterSeconds = 1 / 24;
 
 type PictureContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -42,6 +48,8 @@ function createVideo(path: string): HTMLVideoElement {
   video.playsInline = true;
   video.muted = true;
   video.preload = "auto";
+  // Without this the effects may not read the picture. It has to come before src.
+  video.crossOrigin = "anonymous";
   video.src = recordingSrc(path);
   return video;
 }
@@ -99,7 +107,9 @@ export class StudioMedia {
   private cursorStyle: VideoScene["cursor"] | null = null;
   private zoomStyle: VideoScene["zoom"] | null = null;
   private keyStyle: VideoScene["keystrokes"] | null = null;
+  private magnifierStyle: VideoScene["magnifier"] | null = null;
   private cursorPath: ReturnType<typeof smoothedCursor> = [];
+  private idle: readonly IdleSpan[] = [];
   private motion: ReturnType<typeof clipMotion> = { frames: [], automatic: [] };
   private keystrokes: ReturnType<typeof keystrokeEntriesFor> = [];
 
@@ -167,11 +177,24 @@ export class StudioMedia {
     return this.video.seeking || this.video.readyState < 2;
   }
 
-  draw(context: PictureContext, scene: VideoScene, frame: ClipFrame, size: Size, background: CanvasImageSource | null): void {
-    const style = scene.cursor;
-    if (this.cursorStyle !== style) {
-      this.cursorStyle = style;
-      this.cursorPath = this.source.cursorInVideo ? [] : smoothedCursor(this.track, scene);
+  /** `stageTime` is the project's own clock, which an animated background follows. */
+  draw(
+    context: PictureContext,
+    scene: VideoScene,
+    frame: ClipFrame,
+    size: Size,
+    background: CanvasImageSource | null,
+    stageTime: number,
+    fx: StudioGl,
+  ): void {
+    const events = this.track?.events ?? [];
+    if (this.cursorStyle !== scene.cursor || this.magnifierStyle !== scene.magnifier) {
+      this.cursorStyle = scene.cursor;
+      this.magnifierStyle = scene.magnifier;
+      // The magnifier follows the pointer even when Studio does not draw one.
+      const needed = scene.magnifier.show || (scene.cursor.show && !this.source.cursorInVideo);
+      this.cursorPath = needed ? smoothedCursor(this.track, { ...scene, cursor: { ...scene.cursor, show: true } }) : [];
+      this.idle = scene.cursor.hideWhenIdle ? idleSpans(this.cursorPath, events) : [];
     }
     if (this.zoomStyle !== scene.zoom) {
       this.zoomStyle = scene.zoom;
@@ -181,20 +204,27 @@ export class StudioMedia {
       this.keyStyle = scene.keystrokes;
       this.keystrokes = keystrokeEntriesFor(scene, this.track);
     }
-    const events = this.track?.events ?? [];
-    const click = events.findLast((event) => event.kind === "down" && event.time <= frame.time);
-    const zoom = zoomForClip(frame.clip, this.motion.frames, this.motion.automatic, frame.time);
+    const zoomAtTime = (time: number): ReturnType<typeof zoomForClip> =>
+      zoomForClip(frame.clip, this.motion.frames, this.motion.automatic, time, scene.zoom.feel);
+    const pointer = cursorAt(this.cursorPath, frame.time);
+    const drawsPointer = scene.cursor.show && !this.source.cursorInVideo;
+    const blurred = (percent: number): number => frame.time - shutterSeconds * (percent / 100);
     paintFrame(context, scene, {
       media: this.video.readyState >= 2 ? this.video : null,
       mediaSize: { width: this.source.width, height: this.source.height },
       background,
       camera: this.camera !== null && this.camera.readyState >= 2 && frame.time >= (this.source.cameraOffsetSeconds ?? 0) ? this.camera : null,
-      cursor: cursorAt(this.cursorPath, frame.time),
-      clickPoint: click ?? null,
-      clickPulse: clickPulseAt(events, frame.time),
+      cursor: drawsPointer ? pointer : null,
+      cursorBefore: drawsPointer && scene.cursor.motionBlur > 0 ? cursorAt(this.cursorPath, blurred(scene.cursor.motionBlur)) : null,
+      cursorOpacity: presenceAt(this.idle, frame.time),
+      press: scene.cursor.press ? pressAt(events, frame.time) : 0,
+      lens: scene.magnifier.show ? pointer : null,
+      clicks: scene.cursor.clickHighlight ? activeClicks(events, frame.time, scene.click.duration) : [],
       keystrokes: keystrokeChipsAt(this.keystrokes, frame.time),
-      zoom,
-    }, size, [], frame.time);
+      zoom: zoomAtTime(frame.time),
+      ...(scene.zoom.motionBlur > 0 ? { zoomBefore: zoomAtTime(blurred(scene.zoom.motionBlur)) } : {}),
+      backgroundTime: stageTime,
+    }, size, [], frame.time, fx);
   }
 
   close(): void {
@@ -219,6 +249,9 @@ export class StudioMediaPool {
   private incomingCanvas: OffscreenCanvas | null = null;
   private audioContext: AudioContext | null = null;
   private background: BackgroundEntry | null = null;
+  private readonly fx = new StudioGl();
+  /** Holds an animated background on one picture, which keeps a GIF small. */
+  holdBackground = false;
 
   constructor(
     private readonly onReady: () => void,
@@ -269,6 +302,16 @@ export class StudioMediaPool {
     this.background = null;
   }
 
+  /** Starts the graphics card, and reports whether the effects can use it. */
+  prepareEffects(): boolean {
+    return this.fx.probe();
+  }
+
+  /** False once an effect had to be drawn in its plain form. */
+  get effectsAvailable(): boolean {
+    return this.fx.available;
+  }
+
   get(id: string): StudioMedia | undefined {
     return this.entries.get(id);
   }
@@ -315,6 +358,7 @@ export class StudioMediaPool {
       this.loadBackground(project.scene).catch(() => undefined);
     }
     const backdrop = this.background?.image ?? null;
+    const stageTime = this.holdBackground ? 0 : time;
     const next = preview === true && frames.length === 1
       ? clips.find((entry) => entry.start > time && entry.start - time < 0.35)
       : undefined;
@@ -340,7 +384,7 @@ export class StudioMediaPool {
     const incomingReady = incomingMedia !== undefined && incomingMedia.video.readyState >= 2;
     if (waiting && (outgoingMedia === undefined || outgoingMedia.video.readyState < 2 || (incoming !== undefined && !incomingReady))) return true;
 
-    outgoingMedia?.draw(context, project.scene, first, size, backdrop);
+    outgoingMedia?.draw(context, project.scene, first, size, backdrop, stageTime, this.fx);
     // An incoming clip with no decoded frame yet would blend toward an empty
     // stage, so the outgoing picture stays whole until it has one.
     if (incoming !== undefined && incomingMedia !== undefined && incomingReady) {
@@ -351,7 +395,7 @@ export class StudioMediaPool {
       }
       const layer = this.incomingCanvas.getContext("2d", { alpha: false });
       if (layer !== null) {
-        incomingMedia.draw(layer, project.scene, incoming, size, backdrop);
+        incomingMedia.draw(layer, project.scene, incoming, size, backdrop, stageTime, this.fx);
         context.save();
         context.globalAlpha = incoming.opacity;
         context.drawImage(this.incomingCanvas, 0, 0);
@@ -375,6 +419,7 @@ export class StudioMediaPool {
     this.sync([]);
     this.dropBackground();
     this.incomingCanvas = null;
+    this.fx.close();
     if (this.audioContext !== null) void this.audioContext.close().catch(() => undefined);
     this.audioContext = null;
   }

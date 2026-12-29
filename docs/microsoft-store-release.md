@@ -65,7 +65,8 @@ The package targets x64 Windows Desktop with Windows 11 build `22000` as its min
 
 - the Rust crates linked into the Windows x64 binary;
 - the production npm packages bundled into the frontend, including the OFL-1.1 fonts Plus Jakarta Sans, JetBrains Mono, and Caveat;
-- the verbatim license texts for all of these.
+- the verbatim license texts for all of these;
+- code and data adapted into CapKit's own source, copied from `THIRD-PARTY-NOTICES.md`. The Windows installer ships that file too.
 
 A few packages publish no license file. The notices list them with their declared license and source address.
 

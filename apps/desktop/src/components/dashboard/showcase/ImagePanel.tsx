@@ -13,7 +13,11 @@ import {
   type ImageSettings,
   type Size,
 } from "../../../domain/showcase";
-import { Chip, CollapsibleSection, ControlLabel, IconButton, PanelHeading, Slider, ToggleButton } from "./primitives";
+import { Chip } from "../../ui/Chip";
+import { CollapsibleSection } from "../../ui/CollapsibleSection";
+import { ControlLabel, PanelHeading } from "../../ui/fields";
+import { IconButton } from "../../ui/IconButton";
+import { Slider } from "../../ui/Slider";
 
 /** The effect sliders, scoped so both rails can expose the same four controls. */
 export function EffectSliders({
@@ -66,7 +70,7 @@ export function ImagePanel({
   return (
     <aside
       aria-label="Image panel"
-      className="flex min-h-0 flex-col rounded-lg border border-content/10 bg-content/4"
+      className="surface-panel flex min-h-0 flex-col rounded-panel"
     >
       <div className="shrink-0 border-b border-content/10 px-3 py-2.5">
         <PanelHeading resetLabel="Reset the image panel" title="Shape the image" onReset={() => onPatch(defaultImageSettings)} />
@@ -85,7 +89,7 @@ export function ImagePanel({
             <Slider label="Horizontal" max={200} min={-200} suffix="px" value={image.offsetX} onChange={(value) => onPatch({ offsetX: value }, "offsetX")} />
             <Slider label="Vertical" max={200} min={-200} suffix="px" value={image.offsetY} onChange={(value) => onPatch({ offsetY: value }, "offsetY")} />
           </div>
-          <p className="text-[12px] leading-4 text-content/45">Drag directly on the preview to pan.</p>
+          <p className="text-label leading-4 text-content/45">Drag directly on the preview to pan.</p>
         </CollapsibleSection>
 
         <CollapsibleSection
@@ -96,23 +100,23 @@ export function ImagePanel({
           onReset={() => onPatch({ quarterTurns: 0, straighten: 0, flipHorizontal: false, flipVertical: false })}
         >
           <div className="flex items-center gap-2">
-            <IconButton label="Rotate 90° left" onClick={() => onPatch({ quarterTurns: rotateQuarterTurns(image.quarterTurns, -1) })}>
+            <IconButton size="medium" variant="outlined" label="Rotate 90° left" onClick={() => onPatch({ quarterTurns: rotateQuarterTurns(image.quarterTurns, -1) })}>
               <RotateCounterClockwise aria-hidden="true" size={14} />
             </IconButton>
-            <IconButton label="Rotate 90° right" onClick={() => onPatch({ quarterTurns: rotateQuarterTurns(image.quarterTurns, 1) })}>
+            <IconButton size="medium" variant="outlined" label="Rotate 90° right" onClick={() => onPatch({ quarterTurns: rotateQuarterTurns(image.quarterTurns, 1) })}>
               <RotateClockwise aria-hidden="true" size={14} />
             </IconButton>
-            <span className="ml-auto font-mono text-[12px] text-content/45">{`${String(image.quarterTurns * 90)}°`}</span>
+            <span className="ml-auto font-mono text-label text-content/45">{`${String(image.quarterTurns * 90)}°`}</span>
           </div>
           <div className="flex items-center gap-2">
-            <ToggleButton active={image.flipHorizontal} label="Flip horizontally" onClick={() => onPatch({ flipHorizontal: !image.flipHorizontal })}>
+            <Chip fill active={image.flipHorizontal} label="Flip horizontally" onClick={() => onPatch({ flipHorizontal: !image.flipHorizontal })}>
               <FlipHorizontal aria-hidden="true" size={14} />
               Flip X
-            </ToggleButton>
-            <ToggleButton active={image.flipVertical} label="Flip vertically" onClick={() => onPatch({ flipVertical: !image.flipVertical })}>
+            </Chip>
+            <Chip fill active={image.flipVertical} label="Flip vertically" onClick={() => onPatch({ flipVertical: !image.flipVertical })}>
               <FlipVertical aria-hidden="true" size={14} />
               Flip Y
-            </ToggleButton>
+            </Chip>
           </div>
           <Slider label="Straighten" max={15} min={-15} suffix="°" value={image.straighten} onChange={(value) => onPatch({ straighten: value }, "straighten")} />
         </CollapsibleSection>
@@ -124,10 +128,12 @@ export function ImagePanel({
           title="Crop"
           onReset={() => onPatch({ crop: defaultImageSettings.crop, cropRatio: "free" })}
         >
-          <ToggleButton active={cropMode} label="Crop on the canvas" onClick={() => onCropModeChange(!cropMode)}>
+          <div className="flex">
+            <Chip fill active={cropMode} label="Crop on the canvas" onClick={() => onCropModeChange(!cropMode)}>
             <Crop aria-hidden="true" size={14} />
             {cropMode ? "Done cropping" : "Crop on canvas"}
-          </ToggleButton>
+          </Chip>
+          </div>
           <div className="flex flex-wrap gap-1.5">
             {cropRatios.map((cropRatio) => (
               <Chip active={image.cropRatio === cropRatio.id} key={cropRatio.id} label={`Crop to ${cropRatio.label}`} onClick={() => onApplyRatio(cropRatio.id)}>
@@ -135,9 +141,9 @@ export function ImagePanel({
               </Chip>
             ))}
           </div>
-          <p className="font-mono text-[12px] text-content/45">{`${String(croppedSize.width)} × ${String(croppedSize.height)} px`}</p>
+          <p className="font-mono text-label text-content/45">{`${String(croppedSize.width)} × ${String(croppedSize.height)} px`}</p>
           <details className="group">
-            <summary className="cursor-pointer list-none text-[12px] font-semibold text-content/60 outline-none transition-colors duration-120 motion-reduce:transition-none hover:text-content focus-visible:ring-2 focus-visible:ring-accent/50">
+            <summary className="cursor-pointer list-none text-label font-semibold text-content/60 transition-control hover:text-content focus-ring">
               Numeric insets
             </summary>
             <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-4">
@@ -172,9 +178,9 @@ export function ImagePanel({
           <EffectSliders effects={image.effects} scope="image" onChange={(patch, mergeKey) => onPatch({ effects: { ...image.effects, ...patch } }, mergeKey)} />
         </CollapsibleSection>
 
-        <p className="flex items-center gap-1.5 px-1 text-[12px] text-content/45">
+        <p className="flex items-center gap-1.5 px-1 text-label text-content/45">
           <Sparkles aria-hidden="true" size={12} />
-          Every edit is non-destructive — Ctrl+Z steps back.
+          Every edit is non-destructive. Ctrl+Z steps back.
         </p>
       </div>
     </aside>

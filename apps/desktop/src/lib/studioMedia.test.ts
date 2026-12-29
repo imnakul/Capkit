@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RecordingArtifacts } from "../domain/recording";
+import { animatedBackground } from "../domain/animatedBackgrounds";
 import { newClip, newStudioProject, positionClips } from "../domain/studioProject";
 import { defaultVideoScene, type VideoScene } from "../domain/videoScene";
 import { backgroundImageUrl, setMediaTime, StudioMediaPool } from "./studioMedia";
 
 const decoder = vi.hoisted(() => ({ decodeBackgroundImage: vi.fn<(url: string) => Promise<ImageBitmap>>() }));
 vi.mock("./backgroundLibrary", () => decoder);
-const compositor = vi.hoisted(() => ({ paintFrame: vi.fn(), clickPulseAt: vi.fn(() => 0) }));
+const compositor = vi.hoisted(() => ({ paintFrame: vi.fn() }));
 vi.mock("./videoCompositor", () => compositor);
 vi.mock("./recordingTauri", () => ({ recordingSrc: (path: string): string => `asset://${path}`, loadCursorTrack: vi.fn() }));
 
@@ -143,5 +144,30 @@ describe("background images", () => {
     pool.resetBackground();
     await expect(pool.loadBackground(scene)).resolves.toBeUndefined();
     expect(decoder.decodeBackgroundImage).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("effects while drawing", () => {
+  it("passes the effects on, and holds a moving backdrop still when asked", () => {
+    compositor.paintFrame.mockClear();
+    const source: RecordingArtifacts = {
+      id: "one", directory: "recordings", videoPath: "one.mp4", cursorPath: null, microphonePath: null,
+      systemAudioPath: null, cameraPath: null, cursorInVideo: true, width: 1920, height: 1080, fps: 30, durationSeconds: 4,
+      stats: { paused: false, elapsedSeconds: 4, encodedFrames: 120, droppedFrames: 0, bytesWritten: 10 },
+    };
+    const scene = defaultVideoScene(4);
+    const project = newStudioProject(source, { ...scene, scene: { ...scene.scene, background: animatedBackground("mesh") } });
+    const pool = new StudioMediaPool(() => undefined, () => undefined);
+    const context = {} as CanvasRenderingContext2D; // Only handed on to the mocked paintFrame.
+    const size = { width: 640, height: 360 };
+    pool.render(context, project, positionClips(project.clips), 2, size);
+    pool.holdBackground = true;
+    pool.render(context, project, positionClips(project.clips), 2, size);
+    const calls = compositor.paintFrame.mock.calls;
+    expect(calls.map((call: unknown[]) => call[2])).toEqual([
+      expect.objectContaining({ backgroundTime: 2 }), expect.objectContaining({ backgroundTime: 0 }),
+    ]);
+    expect(calls[0]?.[6]).toBeDefined();
+    pool.close();
   });
 });

@@ -85,7 +85,7 @@ export function NotePopover({
   return (
     <div
       aria-label={`Note ${String(number)}`}
-      className={`absolute z-30 rounded-xl border border-white/12 bg-[#20211f] p-2.5 text-white shadow-[0_18px_44px_rgba(0,0,0,0.5)] transition-[opacity,transform] duration-[160ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none ${entered ? "scale-100 opacity-100" : "scale-[0.97] opacity-0"}`}
+      className={`absolute z-30 rounded-xl border border-white/12 bg-[#20211f] p-2.5 text-white shadow-[0_18px_44px_rgba(0,0,0,0.5)] transition-[opacity,scale] duration-[160ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none ${entered ? "scale-100 opacity-100" : "scale-[0.97] opacity-0"}`}
       data-capture-interactive="true"
       ref={rootRef}
       role="dialog"

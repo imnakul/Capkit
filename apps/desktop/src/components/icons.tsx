@@ -14,6 +14,7 @@ import {
   CropIcon,
   CurvyRightDirectionIcon,
   Cursor01Icon,
+  CursorMagicSelection02Icon,
   DashboardSquare02Icon,
   Delete02Icon,
   Download04Icon,
@@ -208,6 +209,7 @@ export const Scan = createCapkitIcon(ScanIcon);
 export const SearchArea = createCapkitIcon(SearchAreaIcon);
 export const SecurityCheck = createCapkitIcon(SecurityCheckIcon);
 export const SelectPointer = createCapkitIcon(Cursor01Icon);
+export const MouseClick = createCapkitIcon(CursorMagicSelection02Icon);
 export const Settings = createCapkitIcon(Settings02Icon);
 export const Sliders = createCapkitIcon(SlidersHorizontalIcon);
 export const Smartphone = createCapkitIcon(SmartPhone01Icon);

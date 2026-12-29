@@ -16,7 +16,7 @@ type SwitchProps = {
  */
 export function Switch({ checked, onChange, label, disabled = false }: SwitchProps): React.JSX.Element {
   return (
-    <label className={`relative inline-flex shrink-0 py-1 transition-transform duration-150 ease-track motion-reduce:transition-none ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer active:scale-[0.96] motion-reduce:active:scale-100"}`}>
+    <label className={`relative inline-flex shrink-0 py-1 transition-transform duration-press ease-track ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer active:scale-[0.96] motion-reduce:active:scale-100"}`}>
       <input
         aria-label={label}
         checked={checked}
@@ -29,8 +29,8 @@ export function Switch({ checked, onChange, label, disabled = false }: SwitchPro
           onChange(event.currentTarget.checked);
         }}
       />
-      <span className="block h-4 w-7 rounded-full bg-content/15 transition-colors duration-150 ease-track peer-checked:bg-accent peer-focus-visible:ring-2 peer-focus-visible:ring-accent/50 peer-focus-visible:ring-offset-1 peer-focus-visible:ring-offset-background-base motion-reduce:transition-none" />
-      <span className="pointer-events-none absolute left-0.5 top-1.5 size-3 rounded-full bg-white shadow-sm transition-transform duration-150 ease-track peer-checked:translate-x-3 peer-checked:bg-accent-ink motion-reduce:transition-none" />
+      <span className="block h-4 w-7 rounded-full bg-content/15 transition-colors duration-quick ease-track peer-checked:bg-accent outline-2 outline-offset-2 outline-transparent peer-focus-visible:outline-content/60 forced-colors:border" />
+      <span className="pointer-events-none absolute left-0.5 top-1.5 size-3 rounded-full bg-white shadow-sm transition-transform duration-quick ease-track peer-checked:translate-x-3 peer-checked:bg-accent-ink" />
     </label>
   );
 }

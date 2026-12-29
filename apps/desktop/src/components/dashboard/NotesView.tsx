@@ -19,9 +19,13 @@ import {
   Refresh as RefreshCw,
   View as Eye,
 } from "../icons";
-import { LAYER } from "../layers";
 import { Button } from "../ui/Button";
+import { cardClass, cardGridClass, CardGridSkeleton } from "../ui/CardGrid";
 import { CopyButton } from "../ui/CopyButton";
+import { EmptyState } from "../ui/EmptyState";
+import { IconButton } from "../ui/IconButton";
+import { Menu, MenuDivider, MenuItem, type MenuPoint } from "../ui/Menu";
+import { Notice } from "../ui/Notice";
 import { PageHeader } from "../ui/PageHeader";
 import { NoteDialog } from "./NoteDialog";
 
@@ -35,7 +39,7 @@ type NotesState =
   | { status: "ready"; notes: readonly NoteSummary[]; hasMore: boolean }
   | { status: "error"; notes: readonly NoteSummary[]; message: string };
 
-type NoteMenu = { note: NoteSummary; left: number; top: number };
+type NoteMenu = MenuPoint & { note: NoteSummary };
 
 function hostOf(url: string | null): string | null {
   if (url === null) return null;
@@ -58,7 +62,6 @@ export function NotesView(): React.JSX.Element {
   const [actionError, setActionError] = useState<string | null>(null);
   const [openNote, setOpenNote] = useState<NoteSummary | null>(null);
   const openedFrom = useRef<HTMLElement | null>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
   const sequence = useRef(0);
 
   const load = useCallback(async (search: string, offset: number): Promise<void> => {
@@ -94,22 +97,6 @@ export function NotesView(): React.JSX.Element {
   useEffect(() => {
     void load(debouncedQuery, 0);
   }, [debouncedQuery, load]);
-
-  useEffect(() => {
-    if (menu === null) return;
-    function closeOutside(event: PointerEvent): void {
-      if (event.target instanceof Node && !menuRef.current?.contains(event.target)) setMenu(null);
-    }
-    function closeOnEscape(event: KeyboardEvent): void {
-      if (event.key === "Escape") setMenu(null);
-    }
-    window.addEventListener("pointerdown", closeOutside);
-    window.addEventListener("keydown", closeOnEscape);
-    return (): void => {
-      window.removeEventListener("pointerdown", closeOutside);
-      window.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [menu]);
 
   async function copyMarkdown(note: NoteSummary): Promise<boolean> {
     setMenu(null);
@@ -176,12 +163,8 @@ export function NotesView(): React.JSX.Element {
     openedFrom.current = null;
   }
 
-  function openMenu(note: NoteSummary, x: number, y: number): void {
-    setMenu({
-      note,
-      left: Math.max(8, Math.min(x, window.innerWidth - 204)),
-      top: Math.max(8, Math.min(y, window.innerHeight - 200)),
-    });
+  function openMenu(note: NoteSummary, at: MenuPoint): void {
+    setMenu({ note, ...at });
   }
 
   const loading = state.status === "loading";
@@ -190,19 +173,20 @@ export function NotesView(): React.JSX.Element {
   return (
     <section aria-labelledby="notes-title" className="px-7 pb-8 pt-4">
       <PageHeader
+        id="notes-title"
         title="Page notes"
         trailing={
-          <Button aria-label="Refresh notes" disabled={loading} variant="ghost" onClick={() => void load(debouncedQuery, 0)}>
+          <IconButton disabled={loading} label="Refresh notes" onClick={() => void load(debouncedQuery, 0)}>
             <RefreshCw aria-hidden="true" className={loading ? "animate-spin motion-reduce:animate-none" : ""} size={13} />
-          </Button>
+          </IconButton>
         }
       />
 
-      <label className="flex min-h-10 items-center gap-2.5 rounded-lg border border-content/10 bg-content/4 px-3 focus-within:ring-2 focus-within:ring-accent/50">
+      <label className="surface-control transition-control flex min-h-9 items-center gap-2.5 rounded-control px-3 focus-within:border-content/45">
         <Magnifier aria-hidden="true" className="shrink-0 text-content/45" size={14} />
         <input
           aria-label="Search notes"
-          className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content/45"
+          className="min-w-0 flex-1 bg-transparent text-body text-content outline-none placeholder:text-content/45"
           placeholder="Search page, URL or comment"
           type="search"
           value={query}
@@ -211,32 +195,22 @@ export function NotesView(): React.JSX.Element {
       </label>
 
       {state.status === "error" ? (
-        <div className="mt-4 flex items-center justify-between gap-3 rounded-md border border-danger/30 bg-danger/10 px-3 py-2 text-[13px] text-danger" role="alert">
-          <span>{state.message}</span>
-          <Button variant="ghost" onClick={() => void load(debouncedQuery, 0)}>Retry</Button>
-        </div>
+        <Notice action={<Button variant="ghost" onClick={() => void load(debouncedQuery, 0)}>Retry</Button>} className="mt-4" tone="danger">{state.message}</Notice>
       ) : null}
-      {actionError === null ? null : <div className="mt-4 rounded-md border border-danger/30 bg-danger/10 px-3 py-2 text-[13px] text-danger" role="alert">{actionError}</div>}
+      {actionError === null ? null : <Notice className="mt-4" tone="danger">{actionError}</Notice>}
 
       {loading && state.notes.length === 0 ? (
-        <div aria-label="Loading notes" className="mt-5 grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-3" role="status">
-          {Array.from({ length: 8 }, (_, index) => <div className="aspect-[4/3] animate-pulse rounded-lg border border-content/8 bg-content/6 motion-reduce:animate-none" key={index} />)}
-        </div>
+        <CardGridSkeleton label="Loading notes" />
       ) : null}
 
       {state.status === "ready" && state.notes.length === 0 ? (
-        <div className="mt-5 grid min-h-64 place-items-center rounded-lg border border-dashed border-content/15 px-6 text-center">
-          <div>
-            <span className="mx-auto grid size-10 place-items-center rounded-lg bg-content/6 text-content/45"><StickyNote aria-hidden="true" size={17} /></span>
-            <p className="mx-auto mt-3 max-w-xs text-[12px] leading-5 text-content/60">
-              {searching ? `No notes match '${debouncedQuery}'` : "No notes yet. Use the Note tool (N) in a capture, then press S to save it."}
-            </p>
-          </div>
-        </div>
+        <EmptyState className="mt-5 min-h-72" icon={StickyNote}>
+          {searching ? `No notes match '${debouncedQuery}'` : "No notes yet. Use the Note tool (N) in a capture, then press S to save it."}
+        </EmptyState>
       ) : null}
 
       {state.notes.length > 0 ? (
-        <div className="mt-5 grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-3">
+        <div className={`mt-5 ${cardGridClass}`}>
           {state.notes.map((note) => (
             <NoteCard key={note.id} note={note} onCopy={copyMarkdown} onDrag={drag} onMenu={openMenu} onOpen={showNote} />
           ))}
@@ -250,14 +224,14 @@ export function NotesView(): React.JSX.Element {
       ) : null}
 
       {menu === null ? null : (
-        <div className="fixed w-[196px] overflow-hidden rounded-lg border border-content/10 bg-background-base p-1.5 text-content shadow-xl" ref={menuRef} role="menu" style={{ left: menu.left, top: menu.top, zIndex: LAYER.popover }}>
+        <Menu at={menu} label={`Actions for ${titleOf(menu.note)}`} onClose={() => setMenu(null)}>
           <MenuItem icon={StickyNote} label="Open note" onClick={() => showNote(menu.note)} />
           <MenuItem icon={Copy} label="Copy Markdown" onClick={() => void copyMarkdown(menu.note)} />
           <MenuItem disabled={menu.note.pageUrl === null} icon={Eye} label="Open page" onClick={() => void openPage(menu.note)} />
           <MenuItem disabled={menu.note.pageUrl === null} icon={Copy} label="Copy URL" onClick={() => void copyUrl(menu.note)} />
-          <div className="my-1 border-t border-content/10" />
+          <MenuDivider />
           <MenuItem destructive icon={Trash2} label="Delete" onClick={() => void remove(menu.note)} />
-        </div>
+        </Menu>
       )}
 
       {openNote === null ? null : (
@@ -279,7 +253,7 @@ type NoteCardProps = {
   note: NoteSummary;
   onCopy: (note: NoteSummary) => Promise<boolean>;
   onDrag: (note: NoteSummary) => void;
-  onMenu: (note: NoteSummary, x: number, y: number) => void;
+  onMenu: (note: NoteSummary, at: MenuPoint) => void;
   onOpen: (note: NoteSummary) => void;
 };
 
@@ -318,7 +292,7 @@ function NoteCard({ note, onCopy, onDrag, onMenu, onOpen }: NoteCardProps): Reac
     if ((event.shiftKey && event.key === "F10") || event.key === "ContextMenu") {
       event.preventDefault();
       const box = event.currentTarget.getBoundingClientRect();
-      onMenu(note, box.left + 16, box.top + 16);
+      onMenu(note, { x: box.left + 16, y: box.top + 16, instant: true });
     }
   }
 
@@ -327,7 +301,7 @@ function NoteCard({ note, onCopy, onDrag, onMenu, onOpen }: NoteCardProps): Reac
       <button
         aria-label={`Open note: ${title}`}
         aria-haspopup="dialog"
-        className="block w-full min-w-0 overflow-hidden rounded-lg border border-content/10 bg-content/4 text-left outline-none transition-colors duration-150 hover:border-content/20 focus-visible:ring-2 focus-visible:ring-accent/50 motion-reduce:transition-none"
+        className={`${cardClass} focus-ring block w-full min-w-0 text-left`}
         type="button"
         onClick={() => {
           pressStart.current = null;
@@ -339,7 +313,7 @@ function NoteCard({ note, onCopy, onDrag, onMenu, onOpen }: NoteCardProps): Reac
         }}
         onContextMenu={(event) => {
           event.preventDefault();
-          onMenu(note, event.clientX, event.clientY);
+          onMenu(note, { x: event.clientX, y: event.clientY });
         }}
         onKeyDown={onKeyDown}
         onPointerDown={(event) => {
@@ -355,11 +329,11 @@ function NoteCard({ note, onCopy, onDrag, onMenu, onOpen }: NoteCardProps): Reac
         </div>
         <div className="border-t border-content/8 px-3 py-2.5">
           <div className="flex items-baseline justify-between gap-3">
-            <h2 className="min-w-0 truncate text-[13px] font-medium text-content" title={title}>{title}</h2>
-            {host !== null && host !== title ? <p className="max-w-[45%] shrink-0 truncate font-mono text-[11px] text-content/60" title={host}>{host}</p> : null}
+            <h2 className="min-w-0 truncate text-body font-medium text-content" title={title}>{title}</h2>
+            {host !== null && host !== title ? <p className="max-w-[45%] shrink-0 truncate font-mono text-caption text-content/60" title={host}>{host}</p> : null}
           </div>
-          {note.firstComment === null || note.firstComment === "" ? null : <p className="mt-1.5 line-clamp-2 text-[12px] leading-4 text-content/60">{note.firstComment}</p>}
-          <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] tabular-nums text-content/60">
+          {note.firstComment === null || note.firstComment === "" ? null : <p className="mt-1.5 line-clamp-2 text-label leading-4 text-content/60">{note.firstComment}</p>}
+          <div className="mt-1.5 flex items-center justify-between gap-2 text-caption tabular-nums text-content/60">
             <span className="flex items-center gap-1"><Clock aria-hidden="true" size={10} />{formatDate(note.createdAt)}</span>
             <span>{note.pinCount === 1 ? "1 pin" : `${String(note.pinCount)} pins`}</span>
           </div>
@@ -367,24 +341,6 @@ function NoteCard({ note, onCopy, onDrag, onMenu, onOpen }: NoteCardProps): Reac
       </button>
       <CopyButton copied={copied} label={`Copy Markdown for ${title}`} onCopy={() => void copy()} />
     </div>
-  );
-}
-
-type MenuItemProps = { icon: typeof Eye; label: string; onClick: () => void; disabled?: boolean; destructive?: boolean };
-
-function MenuItem({ icon: Icon, label, onClick, disabled = false, destructive = false }: MenuItemProps): React.JSX.Element {
-  return (
-    <button
-      aria-label={label}
-      className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[12px] font-medium outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-accent/50 disabled:cursor-not-allowed disabled:opacity-35 motion-reduce:transition-none ${destructive ? "text-danger hover:bg-danger/10" : "hover:bg-content/6"}`}
-      disabled={disabled}
-      role="menuitem"
-      type="button"
-      onClick={onClick}
-    >
-      <Icon aria-hidden="true" size={13} />
-      {label}
-    </button>
   );
 }
 
