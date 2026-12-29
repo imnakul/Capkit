@@ -63,6 +63,7 @@ vi.mock("../../lib/tauri", () => ({
   // No file can be opened, as after it was deleted.
   importMediaFiles: (): Promise<readonly MediaItem[]> => Promise.resolve([]),
   describeInvokeError: (_error: unknown, fallback: string): string => fallback,
+  listStudioPacks: (): Promise<readonly never[]> => Promise.resolve([]),
 }));
 
 vi.mock("../../lib/videoExport", async (importOriginal) => {

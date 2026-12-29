@@ -14,6 +14,8 @@ const share = z.number().min(0).max(100);
 
 export const mockupSettingsSchema = z.object({
   path: z.string().min(1),
+  /** The download this image came from, or null for the user's own. */
+  pack: z.string().nullable().default(null),
   name: z.string(),
   width: z.number().positive(),
   height: z.number().positive(),

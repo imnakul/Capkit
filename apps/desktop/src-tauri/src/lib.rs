@@ -32,6 +32,7 @@ use services::browser_link::{
 };
 use services::capture::CaptureService;
 use services::notes::{DeliverNoteRequest, DeliveryDto, NoteSummaryDto, NotesStore};
+use services::packs::{self, PackItemDto, PackProgressDto, PackStore};
 use services::recording::RecordingService;
 use services::scrolling::stitch_vertical;
 use services::updates::{
@@ -2082,6 +2083,54 @@ fn ensure_studio(window: &tauri::WebviewWindow) -> Result<(), SnaphubError> {
 }
 
 #[tauri::command]
+fn studio_packs(
+    window: tauri::WebviewWindow,
+    store: tauri::State<'_, PackStore>,
+) -> Result<Vec<PackItemDto>, SnaphubError> {
+    ensure_studio(&window)?;
+    Ok(store.list())
+}
+
+#[tauri::command]
+async fn download_studio_pack(
+    window: tauri::WebviewWindow,
+    store: tauri::State<'_, PackStore>,
+    id: String,
+) -> Result<PackItemDto, SnaphubError> {
+    ensure_studio(&window)?;
+    store
+        .download(&id, |percent| {
+            let progress = PackProgressDto {
+                id: id.clone(),
+                percent,
+            };
+            let _ = window.emit_to(window.label(), packs::PROGRESS_EVENT, progress);
+        })
+        .await
+}
+
+#[tauri::command]
+fn cancel_studio_pack(
+    window: tauri::WebviewWindow,
+    store: tauri::State<'_, PackStore>,
+    id: String,
+) -> Result<(), SnaphubError> {
+    ensure_studio(&window)?;
+    store.cancel(&id);
+    Ok(())
+}
+
+#[tauri::command]
+fn remove_studio_pack(
+    window: tauri::WebviewWindow,
+    store: tauri::State<'_, PackStore>,
+    id: String,
+) -> Result<PackItemDto, SnaphubError> {
+    ensure_studio(&window)?;
+    store.remove(&id)
+}
+
+#[tauri::command]
 fn begin_studio_export(
     window: tauri::WebviewWindow,
     service: tauri::State<'_, services::studio::StudioExport>,
@@ -3221,6 +3270,10 @@ pub fn run() {
             list_recording_sources,
             list_audio_devices,
             import_studio_video,
+            studio_packs,
+            download_studio_pack,
+            cancel_studio_pack,
+            remove_studio_pack,
             begin_studio_export,
             write_studio_export,
             studio_export_size,
@@ -3276,6 +3329,11 @@ pub fn run() {
             app.state::<CaptureService>()
                 .set_notes_images_directory(notes.images_directory());
             app.manage(notes);
+
+            // Optional Studio downloads. Nothing is created or fetched until one is chosen.
+            app.manage(PackStore::new(
+                app.path().app_local_data_dir()?.join("packs"),
+            ));
 
             if let Some(window) = app.get_webview_window("dashboard") {
                 apply_dashboard_glass(&window);

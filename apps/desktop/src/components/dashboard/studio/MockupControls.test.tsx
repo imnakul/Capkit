@@ -2,9 +2,12 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { newMockup } from "../../../domain/mockups";
+import { mockupPhotos, photoMockup } from "../../../domain/mockupPacks";
 import { mockupLibraryStorageKey, type MockupSettings } from "../../../domain/mockupSettings";
 import { defaultFrameSettings, type FrameSettings, type MediaItem } from "../../../domain/showcase";
 import { rememberMockup, resetMockupLibrary } from "../../../lib/mockupLibrary";
+import { resetMockupPacks } from "../../../lib/mockupPacks";
+import type { PackItem } from "../../../lib/tauri";
 import { DeviceControls } from "./DeviceControls";
 
 const dialog = vi.hoisted(() => ({ open: vi.fn<() => Promise<string | null>>() }));
@@ -13,6 +16,11 @@ vi.mock("@tauri-apps/plugin-dialog", () => dialog);
 const tauri = vi.hoisted(() => ({
   importMediaFiles: vi.fn<(paths: readonly string[]) => Promise<readonly MediaItem[]>>(),
   describeInvokeError: (_error: unknown, fallback: string): string => fallback,
+  listStudioPacks: vi.fn<() => Promise<readonly PackItem[]>>(),
+  downloadStudioPack: vi.fn<(id: string) => Promise<PackItem>>(),
+  cancelStudioPack: (): Promise<void> => Promise.resolve(),
+  removeStudioPack: (id: string): Promise<PackItem> => Promise.resolve({ id, path: null }),
+  listenForPackProgress: (): Promise<() => void> => Promise.resolve(() => undefined),
 }));
 vi.mock("../../../lib/tauri", () => tauri);
 const decoder = vi.hoisted(() => ({ decodeBackgroundImage: vi.fn<(url: string) => Promise<ImageBitmap>>() }));
@@ -48,6 +56,9 @@ async function openCorners(): Promise<void> {
 beforeEach(() => {
   window.localStorage.clear();
   resetMockupLibrary();
+  resetMockupPacks();
+  tauri.listStudioPacks.mockReset().mockResolvedValue([]);
+  tauri.downloadStudioPack.mockReset().mockImplementation((id) => Promise.resolve({ id, path: `C:/packs/${id}.jpg` }));
   patches.mockClear();
   dialog.open.mockReset().mockResolvedValue("D:/desk.png");
   tauri.importMediaFiles.mockReset().mockImplementation((paths) => Promise.resolve(paths.map((path) => (
@@ -118,6 +129,66 @@ describe("MockupControls", () => {
     expect(await screen.findByRole("button", { name: "Place the screen corners" })).toBeInTheDocument();
     await vi.waitFor(() => { expect(shown()).toMatchObject({ path: "D:/desk.png", radius: 9 }); });
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("photo mockups", () => {
+  const pinkPath = "C:/packs/photo-pink.jpg";
+
+  it("downloads a photo, uses it with its screen placed, and credits it", async () => {
+    await open(null);
+    click("Download and use Pink studio, 0.1 MB");
+    expect(await screen.findByRole("button", { name: "Use the photo Pink studio" })).toHaveAttribute("aria-pressed", "true");
+    expect(shown()).toMatchObject({ path: pinkPath, pack: "photo-pink", layer: "over" });
+    expect(screen.getByText(/^Photo by Avelino Calvar Martinez/)).toBeVisible();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // It has its own tile, so it isn't one of the user's mockups.
+    expect(window.localStorage.getItem(mockupLibraryStorageKey)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Use the mockup Pink studio" })).toBeNull();
+  });
+
+  it("leaves the design alone when something else was chosen meanwhile", async () => {
+    let finish: (item: PackItem) => void = () => undefined;
+    tauri.downloadStudioPack.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    await open(null);
+    click("Download and use Pink studio, 0.1 MB");
+    expect(await screen.findByRole("progressbar", { name: "Downloading Pink studio" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel downloading Pink studio" })).toBeEnabled();
+    click("Use the Phone device");
+    await act(async () => { finish({ id: "photo-pink", path: pinkPath }); await Promise.resolve(); });
+    expect(await screen.findByRole("button", { name: "Use the photo Pink studio" })).toHaveAttribute("aria-pressed", "false");
+    expect(shown()).toBeNull();
+  });
+
+  it("offers another try when the download fails", async () => {
+    tauri.downloadStudioPack.mockRejectedValueOnce(new Error("offline"));
+    await open(null);
+    click("Download and use Pink studio, 0.1 MB");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Pink studio: The download didn’t finish.");
+    click("Try again");
+    await vi.waitFor(() => { expect(shown()).toMatchObject({ pack: "photo-pink" }); });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("deletes a download that is in use and goes back to the plain picture", async () => {
+    tauri.listStudioPacks.mockResolvedValue([{ id: "photo-pink", path: pinkPath }]);
+    await open(null);
+    click("Use the photo Pink studio");
+    expect(shown()).toMatchObject({ pack: "photo-pink" });
+    click("Delete the download of Pink studio");
+    await vi.waitFor(() => { expect(shown()).toBeNull(); });
+    expect(screen.getByRole("button", { name: "Download and use Pink studio, 0.1 MB" })).toBeInTheDocument();
+  });
+
+  it("downloads a missing photo again and keeps what the user set", async () => {
+    const photo = mockupPhotos[0];
+    if (photo === undefined) throw new Error("There is a first photo");
+    tauri.importMediaFiles.mockResolvedValueOnce([]);
+    await open({ ...photoMockup(photo, "C:/old/photo-pink.jpg"), radius: 3 });
+    expect(await screen.findByText(/no longer on this computer/)).toBeVisible();
+    click("Download again");
+    await vi.waitFor(() => { expect(shown()).toMatchObject({ path: pinkPath, radius: 3 }); });
+    await vi.waitFor(() => { expect(screen.queryByText(/no longer on this computer/)).toBeNull(); });
   });
 });
 

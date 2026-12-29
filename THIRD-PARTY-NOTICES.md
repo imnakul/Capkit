@@ -43,6 +43,23 @@ SOFTWARE.
 
 openbezels also credits [screens.guide](https://screens.guide/), [ScreenCorners](https://github.com/kylebshr/ScreenCorners) and [device_geometry](https://pub.dev/packages/device_geometry).
 
+## Mockup photos
+
+Not part of the installer. Studio downloads each photo from Burst by Shopify when the user chooses it; small previews of them ship with CapKit.
+
+- Licence: [Burst "Some Rights Reserved"](https://www.shopify.com/stock-photos/licenses/shopify-some-rights-reserved). The photos may be used, changed and shared, also commercially. They may not be sold as they are or collected into a competing photo service.
+- Changes: cropped around the device and made smaller. The user's own picture is placed on the screen.
+
+| In CapKit | Photo by | Source |
+| --- | --- | --- |
+| Pink studio | Avelino Calvar Martinez | [Burst](https://www.shopify.com/stock-photos/photos/floating-mobile-phone-on-pink-surface) |
+| Yellow studio | Avelino Calvar Martinez | [Burst](https://www.shopify.com/stock-photos/photos/yellow-background-with-a-mobile-floating) |
+| Marble desk | Avelino Calvar Martinez | [Burst](https://www.shopify.com/stock-photos/photos/flatlay-of-a-cell-phone-floating-with-laptop-and-tablet) |
+| Walnut table | Tyler Lastovich | [Burst](https://www.shopify.com/stock-photos/photos/black-smartphone-displays-the-word-hello) |
+| Coffee break | Sarah Pflug | [Burst](https://www.shopify.com/stock-photos/photos/black-coffee-and-phone-flatlay) |
+| Café laptop | Patchanu Noree | [Burst](https://www.shopify.com/stock-photos/photos/laptop-computer-on-wooden-table) |
+| Minimal desk | Matthew Henry | [Burst](https://www.shopify.com/stock-photos/photos/front-facing-view-of-minimal-desk-setup) |
+
 ## Trademarks
 
 Device names belong to their owners and only say which device a drawing resembles. The drawings carry no logos. Apple, Google and Samsung did not make or approve them.

@@ -17,7 +17,7 @@ ab_glyph = "0.2.32"
 arboard = "3.6.1"
 chrono = { version = "0.4.45", features = ["serde"] }
 dirs = "6.0.0"
-image = { version = "0.25.10", default-features = false, features = ["bmp", "png"] }
+image = { version = "0.25.10", default-features = false, features = ["bmp", "jpeg", "png"] }
 # Only `drawing` (incl. `draw_text_mut`) and `rect` are used, so the default
 # `fft` (rustfft) and `rayon` features are dropped. Note this does not stop
 # `image/default` being unified in: `xcap`'s `image` feature still requires it.
@@ -39,6 +39,11 @@ xcap = { version = "0.9.6", features = ["image", "wgc"] }
 tokio = { version = "1", features = ["net", "sync", "time", "macros"] }
 tokio-tungstenite = "0.30"
 futures-util = "0.3"
+# Optional Studio downloads. The updater already brings in all three; the image
+# feature is already unified in through `xcap`.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+sha2 = "0.10"
 # Notes library. SQLite is compiled in, so there is no system dependency.
 rusqlite = { version = "0.43", features = ["bundled"] }
 

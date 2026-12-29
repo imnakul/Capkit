@@ -41,6 +41,7 @@ vi.mock("../../lib/recordingTauri", () => ({
 
 vi.mock("../../lib/tauri", () => ({
   describeInvokeError: (_error: unknown, fallback: string): string => fallback,
+  listStudioPacks: (): Promise<readonly never[]> => Promise.resolve([]),
   savedCaptureToMedia: (source: SavedCapture): MediaItem => ({
     path: source.path,
     fileName: source.fileName,

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { mockupCrop } from "../../../domain/mockups";
 import type { MockupFit, MockupSettings } from "../../../domain/mockupSettings";
+import { findMockupPhoto, photoMockup } from "../../../domain/mockupPacks";
 import { shownMockup, type FrameSettings, type Size } from "../../../domain/showcase";
 import { forgetMockup, pickMockup, rememberMockup, useMockupFile, useMockupLibrary } from "../../../lib/mockupLibrary";
+import { downloadPack, packState, usePacks } from "../../../lib/mockupPacks";
 import { describeInvokeError } from "../../../lib/tauri";
 import { Add, Cancel } from "../../icons";
 import { Button } from "../../ui/Button";
@@ -13,6 +15,7 @@ import { Segmented } from "../../ui/Segmented";
 import { Slider } from "../../ui/Slider";
 import { Tile } from "../../ui/Tile";
 import { MockupCornerDialog } from "./MockupCornerDialog";
+import { MockupPhotos } from "./MockupPhotos";
 
 const fits: readonly { value: MockupFit; label: string }[] = [
   { value: "fill", label: "Fill" },
@@ -43,7 +46,7 @@ type MockupControlsProps = {
   onPatchFrame: (patch: Partial<FrameSettings>, mergeKey?: string) => void;
 };
 
-/** The user's own mockup images: add one, say where its screen is, choose how the picture sits on it. */
+/** Mockup photos to download and the user's own: say where the screen is, choose how the picture sits on it. */
 export function MockupControls({ frame, mediaSize, onPatchFrame }: MockupControlsProps): React.JSX.Element {
   const mockup = shownMockup(frame);
   const saved = useMockupLibrary();
@@ -53,13 +56,18 @@ export function MockupControls({ frame, mediaSize, onPatchFrame }: MockupControl
   const [editing, setEditing] = useState(false);
   // Choosing a file takes a while, and the design may have changed meanwhile.
   const patchFrame = useRef(onPatchFrame);
-  useEffect(() => { patchFrame.current = onPatchFrame; });
+  const current = useRef(mockup);
+  useEffect(() => { patchFrame.current = onPatchFrame; current.current = mockup; });
 
-  // A design can use a mockup that is no longer on the list.
-  const tiles = mockup === null || saved.some((entry) => entry.path === mockup.path) ? saved : [mockup, ...saved];
+  const photo = findMockupPhoto(mockup?.pack ?? null);
+  const packs = usePacks();
+  const downloading = photo !== null && packState(packs, photo.id).percent !== null;
+
+  // A design can use a mockup that is no longer on the list. A downloaded one has its own tile.
+  const tiles = mockup === null || photo !== null || saved.some((entry) => entry.path === mockup.path) ? saved : [mockup, ...saved];
 
   function apply(next: MockupSettings, mergeKey?: string): void {
-    rememberMockup(next);
+    if (next.pack === null) rememberMockup(next);
     patchFrame.current({ frameEnabled: true, device: null, mockup: next }, mergeKey);
   }
 
@@ -84,8 +92,21 @@ export function MockupControls({ frame, mediaSize, onPatchFrame }: MockupControl
     if (mockup?.path === entry.path) patchFrame.current({ mockup: null });
   }
 
+  /** The corners the user chose stay; only the file comes back. */
+  async function downloadAgain(missing: MockupSettings): Promise<void> {
+    if (photo === null) return;
+    const path = await downloadPack(photo.id);
+    if (path !== null && path !== missing.path && current.current?.path === missing.path) apply({ ...missing, path });
+  }
+
   return (
     <div className="space-y-2">
+      <MockupPhotos
+        activeId={photo?.id ?? null}
+        frame={frame}
+        onRemoved={() => patchFrame.current({ mockup: null })}
+        onUse={(item, path) => { setEditing(false); apply(photoMockup(item, path)); }}
+      />
       <ControlLabel label="Your mockups" />
       <div aria-label="Your mockups" className="grid grid-cols-3 gap-2" role="group">
         <Tile
@@ -125,13 +146,20 @@ export function MockupControls({ frame, mediaSize, onPatchFrame }: MockupControl
       ) : (
         <div className="space-y-3.5 border-t border-content/8 pt-3">
           {file?.status === "missing" ? (
-            <Notice action={<Button disabled={picking} onClick={() => void choose(mockup)}>Choose it again</Button>} tone="warning">
-              This mockup can’t be opened. It may have been moved, renamed or deleted, so the picture is shown without it.
+            <Notice
+              action={photo === null
+                ? <Button disabled={picking} onClick={() => void choose(mockup)}>Choose it again</Button>
+                : <Button disabled={downloading} onClick={() => void downloadAgain(mockup)}>{downloading ? "Downloading…" : "Download again"}</Button>}
+              tone="warning"
+            >
+              {photo === null
+                ? "This mockup can’t be opened. It may have been moved, renamed or deleted, so the picture is shown without it."
+                : "This photo is no longer on this computer, so the picture is shown without it."}
             </Notice>
           ) : null}
           <Button className="w-full" disabled={file?.status !== "ready"} onClick={() => setEditing(true)}>Place the screen corners</Button>
           <MockupOptions mediaSize={mediaSize} mockup={mockup} onChange={(patch, key) => apply({ ...mockup, ...patch }, key)} />
-          <Hint>CapKit never changes your file. Only use images you have the right to use.</Hint>
+          <Hint>{photo === null ? "CapKit never changes your file. Only use images you have the right to use." : `Photo by ${photo.author}, from Burst by Shopify. Free for personal and commercial use.`}</Hint>
         </div>
       )}
 

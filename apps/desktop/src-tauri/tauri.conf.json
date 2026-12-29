@@ -48,7 +48,8 @@
         "scope": [
           "$TEMP/CapKit/**",
           "$PICTURE/CapKit/**",
-          "$APPLOCALDATA/notes/images/**"
+          "$APPLOCALDATA/notes/images/**",
+          "$APPLOCALDATA/packs/**"
         ]
       }
     }

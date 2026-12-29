@@ -89,6 +89,7 @@ The editor is in-place: the selected pixels remain the immutable source while an
 - **Implemented:** Image dragging, zoom, four-direction positioning, tilt, and perspective/depth controls.
 - **Implemented:** Device mockups for images and video: six unbranded devices, ten real models, colours, upright or sideways, fill or show all, screen reflection and a browser address. A check in the running app is pending.
 - **Implemented:** Your own mockup image for images and video: a see-through screen is found by itself, otherwise four corners are placed by hand; fill, show all or stretch, in front or behind, with perspective. A check in the running app is pending.
+- **Implemented:** Seven photo mockups as optional downloads from Burst, with the screens already placed. Fetched only when chosen; nothing about the user is sent. A check in the running app is pending.
 - **Partial:** The full Studio roadmap and broad export fidelity still need manual validation.
 
 ## Recording and Studio: video
