@@ -7,10 +7,18 @@ use crate::{
     domain::{DetectedTargetDto, DisplayDto, Point, RecognizedTextDto, Rect},
     error::SnaphubError,
     platform::{
-        CaptureBackend, CapturedDisplay, ClipboardBackend, PermissionBackend, PinnedWindowBackend,
-        ScrollingCaptureBackend, TargetDetectionBackend, TextRecognitionBackend, WebViewport,
+        CaptureBackend, CapturedDisplay, ClipboardBackend, ClipboardWatch, CopiedPictureBackend,
+        PermissionBackend, PinnedWindowBackend, ScrollingCaptureBackend, TargetDetectionBackend,
+        TextRecognitionBackend, WebViewport,
     },
 };
+
+/// CapKit's own windows that sit over the screen and are never a capture target.
+fn is_capture_surface(title: &str) -> bool {
+    ["CapKit Capture", "CapKit Pin", "CapKit Pile"]
+        .iter()
+        .any(|surface| title.starts_with(surface))
+}
 
 #[derive(Default)]
 pub struct XcapPlatformBackend {
@@ -273,7 +281,7 @@ impl TargetDetectionBackend for XcapPlatformBackend {
                 continue;
             }
             let title = window.title().unwrap_or_else(|_| "Window".into());
-            if title.starts_with("CapKit Capture") || title.starts_with("CapKit Pin") {
+            if is_capture_surface(&title) {
                 continue;
             }
             #[cfg(target_os = "windows")]
@@ -393,7 +401,7 @@ fn underlying_window_with_title_at(point: Point) -> Result<Option<(u32, String)>
             continue;
         }
         let title = window.title().unwrap_or_default();
-        if title.starts_with("CapKit Capture") || title.starts_with("CapKit Pin") {
+        if is_capture_surface(&title) {
             continue;
         }
         if window
@@ -419,31 +427,75 @@ fn underlying_window_with_title_at(point: Point) -> Result<Option<(u32, String)>
     Ok(None)
 }
 
+/// Every copy CapKit makes goes through here, so the pile never collects one.
+fn own_copy(
+    copy: impl FnOnce(&mut Clipboard) -> Result<(), arboard::Error>,
+) -> Result<(), SnaphubError> {
+    let copy = || -> Result<(), SnaphubError> {
+        let mut clipboard = Clipboard::new().map_err(SnaphubError::clipboard)?;
+        copy(&mut clipboard).map_err(SnaphubError::clipboard)
+    };
+    #[cfg(target_os = "windows")]
+    {
+        crate::platform::windows_clipboard::as_own_copy(copy)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        copy()
+    }
+}
+
 impl ClipboardBackend for XcapPlatformBackend {
     fn copy_image(&self, image: &image::RgbaImage) -> Result<(), SnaphubError> {
-        let mut clipboard = Clipboard::new().map_err(SnaphubError::clipboard)?;
-        clipboard
-            .set_image(ImageData {
+        own_copy(|clipboard| {
+            clipboard.set_image(ImageData {
                 width: image.width() as usize,
                 height: image.height() as usize,
-                bytes: Cow::Owned(image.clone().into_raw()),
+                bytes: Cow::Borrowed(image.as_raw()),
             })
-            .map_err(SnaphubError::clipboard)
+        })
     }
 
     fn copy_text(&self, text: &str) -> Result<(), SnaphubError> {
-        let mut clipboard = Clipboard::new().map_err(SnaphubError::clipboard)?;
-        clipboard
-            .set_text(text.to_owned())
-            .map_err(SnaphubError::clipboard)
+        own_copy(|clipboard| clipboard.set_text(text.to_owned()))
     }
 
     fn copy_file(&self, path: &std::path::Path) -> Result<(), SnaphubError> {
-        let mut clipboard = Clipboard::new().map_err(SnaphubError::clipboard)?;
-        clipboard
-            .set()
-            .file_list(&[path])
-            .map_err(SnaphubError::clipboard)
+        own_copy(|clipboard| clipboard.set().file_list(&[path]))
+    }
+
+    fn copy_files(&self, paths: &[std::path::PathBuf]) -> Result<(), SnaphubError> {
+        own_copy(|clipboard| clipboard.set().file_list(paths))
+    }
+}
+
+impl CopiedPictureBackend for XcapPlatformBackend {
+    fn watch_pictures(
+        &self,
+        on_picture: Box<dyn Fn() + Send>,
+    ) -> Result<Box<dyn ClipboardWatch>, SnaphubError> {
+        #[cfg(target_os = "windows")]
+        {
+            crate::platform::windows_clipboard::watch_pictures(on_picture)
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = on_picture;
+            Err(SnaphubError::Clipboard(
+                "Copied images can't be noticed on this platform".into(),
+            ))
+        }
+    }
+
+    fn read_picture(&self) -> Result<image::RgbaImage, SnaphubError> {
+        let picture = Clipboard::new()
+            .and_then(|mut clipboard| clipboard.get_image())
+            .map_err(SnaphubError::clipboard)?;
+        let width = u32::try_from(picture.width).map_err(SnaphubError::clipboard)?;
+        let height = u32::try_from(picture.height).map_err(SnaphubError::clipboard)?;
+        image::RgbaImage::from_raw(width, height, picture.bytes.into_owned())
+            .filter(|image| image.width() > 0 && image.height() > 0)
+            .ok_or_else(|| SnaphubError::Clipboard("The copied image is damaged".into()))
     }
 }
 

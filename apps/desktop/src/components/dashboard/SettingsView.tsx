@@ -6,6 +6,7 @@ import {
   FolderSettings as FolderCog,
   VerticalScroll as GalleryVerticalEnd,
   Keyboard,
+  Layers,
   SelectPointer as MousePointer2,
   PaintBrush as Paintbrush,
   Palette,
@@ -115,6 +116,7 @@ type SettingsSectionId =
   | "detection"
   | "capture-cursor"
   | "scrolling"
+  | "pile"
   | "on-screen-toolbar"
   | "shortcuts"
   | "browser-extension"
@@ -122,7 +124,7 @@ type SettingsSectionId =
 
 const settingsSections: Record<SettingsTabId, readonly SettingsSectionId[]> = {
   general: ["updates", "save-location", "save-recordings", "theme-accent"],
-  screenshots: ["capture-toolbar", "colors", "detection", "capture-cursor", "scrolling"],
+  screenshots: ["capture-toolbar", "colors", "detection", "capture-cursor", "scrolling", "pile"],
   "screen-draw": ["on-screen-toolbar"],
   shortcuts: ["shortcuts"],
   developer: ["browser-extension", "ai-control"],
@@ -146,6 +148,7 @@ function defaultOpenSections(): Record<SettingsSectionId, boolean> {
     detection: false,
     "capture-cursor": false,
     scrolling: false,
+    pile: false,
     "on-screen-toolbar": false,
     shortcuts: false,
     "browser-extension": false,
@@ -209,7 +212,7 @@ export function SettingsView(): React.JSX.Element {
     void registerShortcuts(settings.shortcuts).catch((error: unknown) => {
       setShortcutMessage(String(error));
     });
-  }, [settings.shortcuts.capture, settings.shortcuts.captureAndCopy, settings.shortcuts.captureAndSave, settings.shortcuts.onScreenToggle, settings.shortcuts.recordToggle]);
+  }, [settings.shortcuts.capture, settings.shortcuts.captureAndCopy, settings.shortcuts.captureAndSave, settings.shortcuts.onScreenToggle, settings.shortcuts.recordToggle, settings.shortcuts.pileCapture]);
 
   useEffect(() => {
     if (recordingShortcut === null) return;
@@ -383,6 +386,7 @@ export function SettingsView(): React.JSX.Element {
       captureAndSave: "Capture & save",
       onScreenToggle: "On-screen toolbar",
       recordToggle: "Start recording",
+      pileCapture: "Capture to pile",
       captureModeCopy: "Copy selection",
       captureModeSave: "Save selection",
       captureModeCopyAndSave: "Copy & Save selection",
@@ -554,6 +558,7 @@ export function SettingsView(): React.JSX.Element {
       !sameValue(settings.detection, defaultSnaphubSettings.detection) ||
       !sameValue(settings.overlay, defaultSnaphubSettings.overlay),
     cursor: !sameValue(settings.cursor, defaultSnaphubSettings.cursor),
+    pile: !sameValue(settings.pile, defaultSnaphubSettings.pile),
     scrolling: !sameValue(settings.scrolling, defaultSnaphubSettings.scrolling),
     onScreen:
       !sameValue(settings.onScreen, defaultOnScreenSettings) ||
@@ -781,6 +786,12 @@ export function SettingsView(): React.JSX.Element {
                 </SettingRow>
                 <SectionReset visible={changed.scrolling} onClick={() => update({ ...settings, scrolling: defaultSnaphubSettings.scrolling })} />
               </SettingsCard>
+              <SettingsCard id="pile" onToggle={toggleSection} open={openSections.pile} icon={Layers} title="Pile" summary={settings.pile.includeCopiedImages ? "Includes copied images" : "Screenshots only"} hint={`Press ${settings.shortcuts.pileCapture} to collect shots, then copy or save them together.`}>
+                <SettingRow label="Add copied images" hint="While a pile is open, images you copy in other apps join it">
+                  <Switch label="Add copied images" checked={settings.pile.includeCopiedImages} onChange={(includeCopiedImages) => update({ ...settings, pile: { includeCopiedImages } })} />
+                </SettingRow>
+                <SectionReset visible={changed.pile} onClick={() => update({ ...settings, pile: defaultSnaphubSettings.pile })} />
+              </SettingsCard>
             </>
           ) : activeTab === "developer" ? (
             <>
@@ -860,12 +871,13 @@ export function SettingsView(): React.JSX.Element {
                 open={openSections.shortcuts}
                 icon={Keyboard}
                 title="Global shortcuts"
-                summary={<><Keycap>{settings.shortcuts.capture}</Keycap>and 3 more</>}
+                summary={<><Keycap>{settings.shortcuts.capture}</Keycap>and 4 more</>}
                 hint="Click a shortcut, then press the new keys. Esc cancels."
               >
                 <ShortcutRow label="Start capture" value={settings.shortcuts.capture} defaultValue={defaultSnaphubSettings.shortcuts.capture} recording={recordingShortcut === "capture"} onRecord={() => setRecordingShortcut("capture")} onReset={() => void resetShortcut("capture")} />
                 <ShortcutRow label="Capture & copy" value={settings.shortcuts.captureAndCopy} defaultValue={defaultSnaphubSettings.shortcuts.captureAndCopy} recording={recordingShortcut === "captureAndCopy"} onRecord={() => setRecordingShortcut("captureAndCopy")} onReset={() => void resetShortcut("captureAndCopy")} />
                 <ShortcutRow label="Capture & save" value={settings.shortcuts.captureAndSave} defaultValue={defaultSnaphubSettings.shortcuts.captureAndSave} recording={recordingShortcut === "captureAndSave"} onRecord={() => setRecordingShortcut("captureAndSave")} onReset={() => void resetShortcut("captureAndSave")} />
+                <ShortcutRow label="Capture to pile" value={settings.shortcuts.pileCapture} defaultValue={defaultSnaphubSettings.shortcuts.pileCapture} recording={recordingShortcut === "pileCapture"} onRecord={() => setRecordingShortcut("pileCapture")} onReset={() => void resetShortcut("pileCapture")} />
                 <ShortcutRow label="Start recording" value={settings.shortcuts.recordToggle} defaultValue={defaultSnaphubSettings.shortcuts.recordToggle} recording={recordingShortcut === "recordToggle"} onRecord={() => setRecordingShortcut("recordToggle")} onReset={() => void resetShortcut("recordToggle")} />
                 <GroupLabel>In capture mode</GroupLabel>
                 <p className="mb-1 text-label text-content/45">Single keys, active only after you select a region.</p>

@@ -72,6 +72,8 @@ windows = { version = "0.62.2", features = [
   "Win32_Security", "Win32_Security_Authorization", "Win32_System_Pipes", "Win32_UI_Controls",
   # Cursor sampling and the shared QPC clock.
   "Win32_UI_Input", "Win32_System_Performance", "Win32_System_Threading",
+  # Pile: noticing pictures copied in other apps.
+  "Win32_System_DataExchange",
 ] }
 # Camera permission for the camera window's own webview only. Pinned to the
 # version wry already brings in, so there is exactly one copy in the binary.

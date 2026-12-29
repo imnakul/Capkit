@@ -40,8 +40,11 @@ export type MotionMove = (typeof motionMoves)[number];
 export const motionFeels = ["calm", "natural", "snappy"] as const;
 export type MotionFeel = (typeof motionFeels)[number];
 
-export const motionEases = ["steady", "glide", "calm", "natural", "snappy"] as const;
+export const motionEases = ["steady", "glide", "soft", "swift", "calm", "natural", "snappy"] as const;
 export type MotionEase = (typeof motionEases)[number];
+
+/** `fixed` is the timing films had before it could be set. They keep it, so they still look the way they were saved. */
+export const motionPaces = ["fixed", "smooth"] as const;
 
 export const motionJoins = ["cut", "dissolve", "glide"] as const;
 export type MotionJoin = (typeof motionJoins)[number];
@@ -64,6 +67,8 @@ export const modelFinishes = ["graphite", "silver", "sand", "blue"] as const;
 export type ModelFinish = (typeof modelFinishes)[number];
 
 export const shotLength = { min: 0.5, max: 30 } as const;
+/** Seconds. */
+export const shortestMove = 0.2;
 export const shotLimit = 40;
 export const zoomRange = { min: 0.3, max: 8 } as const;
 
@@ -90,6 +95,8 @@ export const keyframeSchema = z.object({
   pose: poseSchema,
   /** How the camera travels here from the keyframe before. */
   ease: z.enum(motionEases),
+  /** The camera moves on through this one instead of stopping at it. */
+  through: z.boolean().default(false),
 });
 export type Keyframe = z.infer<typeof keyframeSchema>;
 
@@ -118,7 +125,14 @@ export const shotSchema = z.object({
   move: z.enum(motionMoves),
   focus: focusSchema.nullable(),
   feel: z.enum(motionFeels),
+  pace: z.enum(motionPaces).default("fixed"),
+  /** Seconds before the camera sets off to the focus area, or stands up. Null follows the length of the shot. */
+  moveStart: z.number().min(0).max(shotLength.max).nullable().default(null),
+  /** Seconds that move takes. Null fills most of the shot. */
+  moveSeconds: z.number().min(shortestMove).max(shotLength.max).nullable().default(null),
   join: z.enum(motionJoins),
+  /** Seconds the join takes, up to half of either shot. Null for the usual length. */
+  joinLength: z.number().min(shortestMove).max(shotLength.max / 2).nullable().default(null),
   entrance: z.enum(motionEntrances),
   title: shotTitleSchema.nullable(),
   /** Seconds into the video, or null to continue where it stopped. */
@@ -213,7 +227,11 @@ export function newShot(media: readonly string[], patch: Partial<Shot> = {}): Sh
     move: "push",
     focus: null,
     feel: "natural",
+    pace: "smooth",
+    moveStart: null,
+    moveSeconds: null,
     join: "cut",
+    joinLength: null,
     entrance: "none",
     title: null,
     videoStart: null,

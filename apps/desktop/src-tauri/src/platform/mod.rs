@@ -11,7 +11,11 @@ use crate::{
 
 pub(crate) mod plugin_startup;
 #[cfg(target_os = "windows")]
+pub(crate) mod windows_clipboard;
+#[cfg(target_os = "windows")]
 pub(crate) mod windows_display;
+#[cfg(target_os = "windows")]
+pub(crate) mod windows_float;
 #[cfg(target_os = "windows")]
 pub(crate) mod windows_foreground;
 #[cfg(target_os = "windows")]
@@ -65,6 +69,21 @@ pub trait ClipboardBackend: Send + Sync {
     fn copy_text(&self, text: &str) -> Result<(), SnaphubError>;
     /// Puts the file itself on the clipboard, so pasting into Explorer, chat or mail attaches it.
     fn copy_file(&self, path: &std::path::Path) -> Result<(), SnaphubError>;
+    /// Several files at once, pasted as separate files in this order.
+    fn copy_files(&self, paths: &[std::path::PathBuf]) -> Result<(), SnaphubError>;
+}
+
+/// Keeps a clipboard watch running; dropping it ends the watch.
+pub trait ClipboardWatch: Send {}
+
+/// Pictures copied in other apps.
+pub trait CopiedPictureBackend: Send + Sync {
+    /// Calls `on_picture` for each picture another app copies. CapKit's own copies don't count.
+    fn watch_pictures(
+        &self,
+        on_picture: Box<dyn Fn() + Send>,
+    ) -> Result<Box<dyn ClipboardWatch>, SnaphubError>;
+    fn read_picture(&self) -> Result<RgbaImage, SnaphubError>;
 }
 
 /// Optical character recognition of captured pixels.

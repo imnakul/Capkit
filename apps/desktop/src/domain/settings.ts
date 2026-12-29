@@ -261,6 +261,7 @@ export const snaphubSettingsSchema = z.object({
     captureAndSave: z.string().min(1).max(64),
     onScreenToggle: z.string().min(1).max(64).default("Alt+Shift+A"),
     recordToggle: z.string().min(1).max(64).default("Alt+Shift+R"),
+    pileCapture: z.string().min(1).max(64).default("Alt+Shift+T"),
     captureModeCopy: captureModeShortcutSchema.default("C"),
     captureModeSave: captureModeShortcutSchema.default("S"),
     captureModeCopyAndSave: captureModeShortcutSchema.default("A"),
@@ -281,6 +282,10 @@ export const snaphubSettingsSchema = z.object({
     windows: z.boolean(),
     uiRegions: z.boolean(),
   }),
+  pile: z.object({
+    /** Pictures copied in other apps join an open pile. */
+    includeCopiedImages: z.boolean(),
+  }).default({ includeCopiedImages: true }),
   scrolling: z.object({
     defaultMode: z.enum(["automatic", "manual", "choose"]),
   }).default({ defaultMode: "automatic" }),
@@ -380,12 +385,14 @@ export const defaultSnaphubSettings: SnaphubSettings = {
     captureAndSave: "Alt+Shift+D",
     onScreenToggle: "Alt+Shift+A",
     recordToggle: "Alt+Shift+R",
+    pileCapture: "Alt+Shift+T",
     captureModeCopy: "C",
     captureModeSave: "S",
     captureModeCopyAndSave: "A",
   },
   onScreen: defaultOnScreenSettings,
   detection: { windows: true, uiRegions: false },
+  pile: { includeCopiedImages: true },
   scrolling: { defaultMode: "automatic" },
   overlay: { color: "#070807", opacity: 0.64 },
   openAtStartup: false,
@@ -439,7 +446,7 @@ export function captureModeShortcutConflict(
 }
 
 export function parsePersistedSnaphubSettings(value: unknown): SnaphubSettings | null {
-  const migrated = migratePersistedSmartTool(migratePersistedNoteTool(migratePersistedCaptureModeShortcuts(value)));
+  const migrated = migratePersistedPileShortcut(migratePersistedSmartTool(migratePersistedNoteTool(migratePersistedCaptureModeShortcuts(value))));
   const parsed = snaphubSettingsSchema.safeParse(migrated);
   return parsed.success ? parsed.data : null;
 }
@@ -514,6 +521,19 @@ export function migratePersistedSmartTool(value: unknown): unknown {
       ...(nextVertical === undefined ? {} : { verticalTools: nextVertical }),
     },
   };
+}
+
+/**
+ * Settings saved before the pile existed have no shortcut for it. If one of the user's own shortcuts
+ * already is the pile's default, the pile takes a free one: a duplicate would stop all of them.
+ */
+export function migratePersistedPileShortcut(value: unknown): unknown {
+  if (!isRecord(value) || !isRecord(value.shortcuts) || "pileCapture" in value.shortcuts) return value;
+  const normalize = (shortcut: string): string =>
+    shortcut.toLowerCase().split("+").map((key) => key.trim()).sort().join("+");
+  const used = new Set(Object.values(value.shortcuts).filter((shortcut) => typeof shortcut === "string").map(normalize));
+  const pileCapture = ["T", "Y", "P", "G", "K", "L", "Q"].map((key) => `Alt+Shift+${key}`).find((shortcut) => !used.has(normalize(shortcut)));
+  return pileCapture === undefined ? value : { ...value, shortcuts: { ...value.shortcuts, pileCapture } };
 }
 
 function migratePersistedCaptureModeShortcuts(value: unknown): unknown {

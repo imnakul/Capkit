@@ -10,6 +10,8 @@ pub enum SnaphubError {
     Export(String),
     #[error("SH-RECORD-001: {0}")]
     Record(String),
+    #[error("SH-PILE-001: {0}")]
+    Pile(String),
     #[error("SH-ENCODE-001: {0}")]
     Encode(String),
     #[error("SH-AUDIO-001: {0}")]

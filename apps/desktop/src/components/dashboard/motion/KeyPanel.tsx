@@ -1,7 +1,7 @@
 import { motionEases, zoomRange, type Keyframe, type Pose } from "../../../domain/motionProject";
 import { Cube, Delete, KeyframeAdd } from "../../icons";
 import { Button } from "../../ui/Button";
-import { ControlLabel, Hint } from "../../ui/fields";
+import { ControlLabel, Hint, Toggle } from "../../ui/fields";
 import { Select } from "../../ui/Select";
 import { Slider } from "../../ui/Slider";
 import { easeLabels, options } from "./labels";
@@ -94,6 +94,13 @@ export function KeyPanel({ keys, selected, seconds, onChange, onAdd, onRemove, o
                 onChange={(ease) => onChange(selected.id, { ease }, "ease")}
               />
             </div>
+          )}
+          {selected === keys[0] || selected === keys.at(-1) ? null : (
+            <Toggle
+              checked={selected.through}
+              label="Keep moving through it"
+              onChange={(through) => onChange(selected.id, { through }, "through")}
+            />
           )}
           <Hint>
             <Cube aria-hidden="true" className="mr-1 inline align-[-2px]" size={12} />

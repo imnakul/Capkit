@@ -5,6 +5,7 @@ import {
   outputSize, placeShots, projectSeconds, readMotionProject, removeMedia, removeShot, replaceMedia, saveMotionProject, shotLimit, shotSchema,
   type MotionMedia, type MotionModelId, type MotionProject, type Shot,
 } from "../domain/motionProject";
+import { retimeMove } from "../domain/motionCamera";
 import { motionTemplates, newMotionProject } from "../domain/motionTemplates";
 import { aiBeginExport } from "../lib/aiTauri";
 import { announceProjects, liveEditor } from "../lib/liveEditors";
@@ -99,6 +100,7 @@ export function editShot(project: MotionProject, shot: Shot, patch: Json): Shot 
   if ("id" in patch && patch.id !== shot.id) throw new AiError("Nothing was changed. The id of a shot can't be changed.");
   const ready: Record<string, unknown> = { ...patch };
   if ("keys" in patch) ready.keys = completeKeys(patch.keys);
+  if (("moveStart" in patch || "moveSeconds" in patch) && patch.pace === undefined) Object.assign(ready, { ...retimeMove(shot, {}), ...ready });
   if (isJson(patch.title) && shot.title === null) ready.title = { ...defaultTitle, ...patch.title };
   let next = applyPatch(shotSchema, shot, ready, {});
   if (patch.layout !== undefined && patch.media === undefined) next = { ...next, media: mediaForLayout(project, next.media, next.layout) };

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { compileShot, joinSeconds, layersAt, layoutSlots, mixPose, motionEase, cameraFor, multiply, poseAt, project as projectPoint, sharpnessOf, sortKeys, subjectBox, type Subject } from "./motionCamera";
 import {
-  deleteMotionProject, insertShot, listMotionProjects, mediaSize, moveShot, motionProjectSchema, newShot, outputSize, patchShot, placeShots, projectPrefix, projectSeconds,
+  deleteMotionProject, insertShot, listMotionProjects, mediaSize, motionEases, moveShot, motionProjectSchema, newShot, outputSize, patchShot, placeShots, projectPrefix, projectSeconds,
   readMotionProject, removeMedia, removeShot, saveMotionProject, shotIndexAt, videoTime, type MotionMedia, type MotionProject,
 } from "./motionProject";
 import { motionTemplates, newMotionProject, type MotionTemplate } from "./motionTemplates";
@@ -78,12 +78,12 @@ describe("camera", () => {
   });
 
   it("uses the user's keyframes once there are some", () => {
-    const keys = [{ id: "k", at: 0, ease: "glide" as const, pose: { yaw: 7, pitch: 0, roll: 0, zoom: 1, x: 0.5, y: 0.5 } }];
+    const keys = [{ id: "k", at: 0, ease: "glide" as const, through: false, pose: { yaw: 7, pitch: 0, roll: 0, zoom: 1, x: 0.5, y: 0.5 } }];
     expect(compileShot(newShot(["a"], { keys, move: "orbit" }), flat, 1, 74)).toBe(keys);
   });
 
   it("eases from 0 to 1 without leaving that range", () => {
-    for (const ease of ["steady", "glide", "calm", "natural", "snappy"] as const) {
+    for (const ease of motionEases) {
       expect(motionEase(ease, 0)).toBeCloseTo(0);
       expect(motionEase(ease, 1)).toBeCloseTo(1);
       for (let step = 1; step <= 50; step += 1) expect(motionEase(ease, step / 50)).toBeGreaterThanOrEqual(motionEase(ease, (step - 1) / 50));

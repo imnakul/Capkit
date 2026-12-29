@@ -104,6 +104,7 @@ The editor is in-place: the selected pixels remain the immutable source while an
 
 - **Implemented:** Its own dashboard section after Studio, loaded only when opened, with a "New" label until the first visit. A check in the running app is pending.
 - **Implemented:** Ten templates made of editable shots: change, add, remove, reorder and time them, with undo. "Animate in Motion" starts from a screenshot, a recording or the current Studio design, and offers "Update from Studio" when that design changes. A check in the running app is pending.
+- **Implemented:** Camera timing. The move to the focus area, and Rise, fill most of the shot by default and flow into a slow settle without a stop. "Starts after", "Move lasts" and "Glide length" set them in seconds. Films saved earlier keep their timing until "Use smoother timing" is chosen. A check in the running app is pending.
 - **Implemented:** Camera angles, zoom and focus on one part, depth blur, titles, and a keyframe timeline that works by mouse and keyboard. A warning appears when a zoom would look blurry. A check in the running app is pending.
 - **Implemented:** 3D phone, tablet, laptop and monitor as optional downloads (3.7 MB together). Without a graphics card, Motion says so and shows a simple version. A check in the running app is pending.
 - **Implemented:** MP4 and GIF export without sound, with progress and cancel. A large GIF shows its estimated size and suggests MP4. A check in the running app is pending.

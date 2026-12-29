@@ -304,7 +304,8 @@ impl CaptureService {
             CompletionAction::CopyAndSave
             | CompletionAction::SaveAs
             | CompletionAction::Pin
-            | CompletionAction::NoteImage => Err(SnaphubError::Capture(
+            | CompletionAction::NoteImage
+            | CompletionAction::Pile => Err(SnaphubError::Capture(
                 "This completion action requires the capture surface".into(),
             )),
         }
@@ -407,6 +408,13 @@ impl CaptureService {
                 }
                 Some(path.to_string_lossy().into_owned())
             }
+            CompletionAction::Pile => match self.write_pile_image(&request.session_id, &output) {
+                Ok(path) => Some(path.to_string_lossy().into_owned()),
+                Err(error) => {
+                    self.finish_operation(&work.output, SessionOutputState::Idle);
+                    return Err(error);
+                }
+            },
         };
 
         self.mark_committed(&work.output);
@@ -417,6 +425,28 @@ impl CaptureService {
             diagnostic: None,
             cleanup_warning: None,
         })
+    }
+
+    /// Writes the shot into its own folder in the pile, under the name it would be saved with:
+    /// that is the name another app shows when the file is pasted or dropped there.
+    fn write_pile_image(
+        &self,
+        session_id: &str,
+        image: &RgbaImage,
+    ) -> Result<PathBuf, SnaphubError> {
+        let directory = pile_directory().join(session_id);
+        fs::create_dir_all(&directory).map_err(SnaphubError::export)?;
+        let path = directory.join(format!("{}.png", file_stem(self.source_title().as_deref())));
+        save_atomic(image, &path)?;
+        Ok(path)
+    }
+
+    /// The title of the window that had focus when the latest capture began.
+    pub fn source_title(&self) -> Option<String> {
+        self.source_label
+            .lock()
+            .ok()
+            .and_then(|label| label.clone())
     }
 
     /// Writes `<notes>/images/<note id>.png` via a temporary file so a crash never
@@ -628,12 +658,7 @@ impl CaptureService {
             .lock()
             .map_err(|_| SnaphubError::Export("Save location is unavailable".into()))?;
         self.record_operation("save");
-        let label = self
-            .source_label
-            .lock()
-            .ok()
-            .and_then(|label| label.clone());
-        let destination = self.next_save_path(label.as_deref())?;
+        let destination = self.next_save_path(self.source_title().as_deref())?;
         save_atomic(image, &destination)?;
         Ok(destination)
     }
@@ -799,6 +824,11 @@ impl CaptureService {
     /// Copies a file the caller has already validated, as a file rather than its contents.
     pub fn copy_file(&self, path: &Path) -> Result<(), SnaphubError> {
         self.clipboard.copy_file(path)
+    }
+
+    /// Copies files the caller has already validated, in this order.
+    pub fn copy_files(&self, paths: &[PathBuf]) -> Result<(), SnaphubError> {
+        self.clipboard.copy_files(paths)
     }
 
     pub fn copy_image_path(&self, path: &Path) -> Result<(), SnaphubError> {
@@ -1004,13 +1034,7 @@ impl CaptureService {
     fn next_save_path(&self, title: Option<&str>) -> Result<PathBuf, SnaphubError> {
         let directory = self.save_directory()?;
         fs::create_dir_all(&directory).map_err(SnaphubError::export)?;
-        let label = title
-            .and_then(file_name_label)
-            .unwrap_or_else(|| "CapKit".into());
-        let stem = format!(
-            "{label}_{}_CapKit",
-            Local::now().format("%Y-%m-%d_%H-%M-%S-%3f")
-        );
+        let stem = file_stem(title);
         for suffix in 0..10_000_u32 {
             let file_name = if suffix == 0 {
                 format!("{stem}.png")
@@ -1744,6 +1768,17 @@ fn file_name_label(title: &str) -> Option<String> {
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
+/// The name a capture gets, without its extension.
+pub(crate) fn file_stem(title: Option<&str>) -> String {
+    let label = title
+        .and_then(file_name_label)
+        .unwrap_or_else(|| "CapKit".into());
+    format!(
+        "{label}_{}_CapKit",
+        Local::now().format("%Y-%m-%d_%H-%M-%S-%3f")
+    )
+}
+
 fn default_save_directory() -> PathBuf {
     dirs::picture_dir()
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
@@ -2021,6 +2056,11 @@ fn session_directory() -> PathBuf {
     std::env::temp_dir().join("CapKit")
 }
 
+/// Where the pile keeps its images. Emptied when CapKit starts.
+pub(crate) fn pile_directory() -> PathBuf {
+    session_directory().join("pile")
+}
+
 fn system_font(family: &str) -> Option<FontArc> {
     static FONTS: OnceLock<Mutex<HashMap<String, Option<FontArc>>>> = OnceLock::new();
     let fonts = FONTS.get_or_init(|| Mutex::new(HashMap::new()));
@@ -2184,7 +2224,11 @@ mod tests {
             Ok(())
         }
 
-        fn copy_file(&self, _path: &Path) -> Result<(), SnaphubError> {
+        fn copy_file(&self, path: &Path) -> Result<(), SnaphubError> {
+            self.copy_files(&[path.to_path_buf()])
+        }
+
+        fn copy_files(&self, _paths: &[PathBuf]) -> Result<(), SnaphubError> {
             if self.fail_clipboard.load(Ordering::SeqCst) {
                 return Err(SnaphubError::Clipboard("Fake clipboard failure".into()));
             }
@@ -2817,6 +2861,30 @@ mod tests {
             .complete(&request)
             .expect("session stays open after a note image");
         service.finalize_committed(&session_id).unwrap();
+    }
+
+    #[test]
+    fn a_pile_shot_is_written_without_copying_or_saving_it() {
+        let directory = TestDirectory::new("pile-shot");
+        let backend = Arc::new(FakeBackend::new());
+        let service =
+            CaptureService::with_save_directory(backend.clone(), directory.0.join("saves"));
+        let session_id = begin_session(&service);
+        let mut request = request_for(&session_id);
+        request.action = CompletionAction::Pile;
+
+        let result = service.complete(&request).expect("pile shot should render");
+
+        let path = PathBuf::from(result.output_path.expect("a pile shot has a file"));
+        assert_eq!(
+            path.parent(),
+            Some(pile_directory().join(&session_id).as_path())
+        );
+        assert_eq!(image::image_dimensions(&path).unwrap(), (10, 10));
+        assert_eq!(backend.clipboard_calls.load(Ordering::SeqCst), 0);
+        assert!(png_files(&directory.0.join("saves")).is_empty());
+        service.finalize_committed(&session_id).unwrap();
+        let _ = fs::remove_dir_all(pile_directory().join(&session_id));
     }
 
     #[test]
