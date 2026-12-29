@@ -464,6 +464,7 @@ const sectionTitles = {
     "Detection and overlay",
     "Capture cursor",
     "Scrolling capture",
+    "Pile",
   ],
   "Screen Draw": ["Screen Draw"],
   Shortcuts: ["Global shortcuts"],

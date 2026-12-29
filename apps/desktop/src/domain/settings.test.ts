@@ -106,6 +106,27 @@ describe("Snaphub settings", () => {
     expect(parsed?.shortcuts.captureModeCopyAndSave).toBe("A");
   });
 
+  function savedBeforePile(changes: Record<string, string>): ReturnType<typeof parsePersistedSnaphubSettings> {
+    // Undefined fields are dropped, as they are in a settings file that never had them.
+    const saved: unknown = JSON.parse(JSON.stringify({
+      ...defaultSnaphubSettings,
+      pile: undefined,
+      shortcuts: { ...defaultSnaphubSettings.shortcuts, pileCapture: undefined, ...changes },
+    }));
+    return parsePersistedSnaphubSettings(saved);
+  }
+
+  it("adds the pile shortcut and setting to settings saved before the pile", () => {
+    const parsed = savedBeforePile({});
+    expect(parsed?.shortcuts.pileCapture).toBe("Alt+Shift+T");
+    expect(parsed?.pile.includeCopiedImages).toBe(true);
+  });
+
+  it("gives the pile a free shortcut when its default is already taken", () => {
+    const parsed = savedBeforePile({ capture: "Shift+Alt+T", recordToggle: "Alt+Shift+Y" });
+    expect(parsed?.shortcuts).toMatchObject({ capture: "Shift+Alt+T", recordToggle: "Alt+Shift+Y", pileCapture: "Alt+Shift+P" });
+  });
+
   it("repairs invalid and duplicate persisted completion keys deterministically", () => {
     const parsed = parsePersistedSnaphubSettings({
       ...defaultSnaphubSettings,

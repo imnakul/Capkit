@@ -125,6 +125,19 @@ button {
   }
 }
 
+@keyframes pile-card-enter {
+  from {
+    opacity: 0;
+    transform: translate(55%, 65%) rotate(10deg) scale(0.7);
+  }
+}
+
+@keyframes pile-card-fade {
+  from {
+    opacity: 0;
+  }
+}
+
 @keyframes capture-menu-fade {
   from { opacity: 0; }
 }

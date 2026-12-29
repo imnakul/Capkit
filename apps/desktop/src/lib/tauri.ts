@@ -28,6 +28,8 @@ import {
   textCopyResultSchema,
   type CaptureSession,
   type ColorFormat,
+  captureModeSchema,
+  type CaptureMode,
   type CompletionAction,
   type PickedColor,
   type DetectedTarget,
@@ -78,6 +80,7 @@ const registeredGlobalShortcutsSchema = z.object({
   captureAndSave: z.string().min(1),
   onScreenToggle: z.string().min(1),
   recordToggle: z.string().min(1),
+  pileCapture: z.string().min(1),
 });
 
 export type CompletionResult = z.infer<typeof completionResultSchema>;
@@ -94,6 +97,7 @@ export async function updateGlobalShortcuts(
       captureAndSave: shortcuts.captureAndSave,
       onScreenToggle: shortcuts.onScreenToggle,
       recordToggle: shortcuts.recordToggle,
+      pileCapture: shortcuts.pileCapture,
     },
   });
   return {
@@ -532,9 +536,11 @@ function toDisplayLocalTargets(
   }));
 }
 
-export async function listenForCaptureRequest(callback: () => void): Promise<UnlistenFn> {
+export async function listenForCaptureRequest(callback: (mode: CaptureMode) => void): Promise<UnlistenFn> {
   if (!isTauri()) return () => undefined;
-  return listen("snaphub://capture-requested", callback);
+  return listen<unknown>("snaphub://capture-requested", (event) => {
+    callback(captureModeSchema.catch("capture").parse(event.payload));
+  });
 }
 
 function preloadImage(source: string): Promise<void> {

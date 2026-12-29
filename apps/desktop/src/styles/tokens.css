@@ -15,6 +15,8 @@
   --glass-strength: 0.5;
   --glass-tint: 10%;
   --glass-base: calc(98% - 48% * var(--glass-strength));
+  /* The pile floats over other apps, so more shows through. */
+  --tray-base: calc(86% - 60% * var(--glass-strength));
   --snaphub-accent: #d9ff43;
   --capture-overlay: rgb(7 8 7 / 64%);
   --color-lime-300: var(--snaphub-accent);
@@ -41,6 +43,7 @@
   --content-lightness: 93%;
   --glass-tint: 12%;
   --glass-base: calc(92% - 68% * var(--glass-strength));
+  --tray-base: calc(80% - 60% * var(--glass-strength));
 
   --panel-fill: rgb(255 255 255 / 4.5%);
   --panel-light: rgb(255 255 255 / 8%);
@@ -88,6 +91,8 @@
   --ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
   /* Follows the pointer: indicators, switch thumb. */
   --ease-track: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* The pile: a soft start, a long calm landing. The tray's window uses the same curve (EASE in pile.rs). */
+  --ease-pile: cubic-bezier(0.65, 0, 0.15, 1);
 }
 
 html.dark {
@@ -132,6 +137,31 @@ html.dark {
   background-color: var(--float-fill);
   box-shadow: inset 0 1px 0 var(--float-light), var(--float-shade);
   backdrop-filter: var(--float-blur);
+}
+
+/* The pile's tray. Windows blurs what is behind it; this is the tint and the lit edge. */
+@utility tray-glass {
+  background-color: color-mix(in oklab, var(--color-background-base) var(--tray-base), transparent);
+  box-shadow: inset 0 0 0 1px var(--panel-line), inset 0 1px 0 var(--float-light);
+}
+
+@utility pile-card {
+  transition: transform var(--transition-duration-settle) var(--ease-pile), opacity var(--transition-duration-settle) var(--ease-pile);
+  &[data-visible="false"] {
+    opacity: 0;
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: opacity var(--transition-duration-settle) linear;
+  }
+}
+
+/* A new shot comes from the tray's bottom-right corner and turns into place. */
+@utility pile-card-enter {
+  animation: pile-card-enter 460ms var(--ease-pile) backwards;
+  @media (prefers-reduced-motion: reduce) {
+    animation: pile-card-fade var(--transition-duration-settle) linear backwards;
+  }
 }
 
 /* An outline, not a shadow: it survives forced colours and does not replace a surface's own shadow.
@@ -214,6 +244,7 @@ html.dark {
     --float-fill: var(--color-background-base);
     --float-blur: none;
     --glass-base: 100%;
+    --tray-base: 100%;
   }
 }
 
@@ -225,6 +256,7 @@ html.dark {
     --float-fill: var(--color-background-base);
     --float-blur: none;
     --glass-base: 100%;
+    --tray-base: 100%;
   }
 }
 

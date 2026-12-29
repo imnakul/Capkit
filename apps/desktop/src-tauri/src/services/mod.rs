@@ -6,6 +6,7 @@ pub mod media;
 pub mod notes;
 pub mod packs;
 pub mod paths;
+pub mod pile;
 pub mod recording;
 pub mod scrolling;
 pub mod studio;

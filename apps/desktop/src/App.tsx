@@ -40,6 +40,7 @@ import {
 import type {
   CaptureSession,
   ColorFormat,
+  CaptureMode,
   CompletionAction,
   DetectedTarget,
   Point,
@@ -111,6 +112,11 @@ function isPreparingCaptureSession(
   );
 }
 
+const captureHint: Record<CaptureMode, string> = {
+  capture: "Hover to preview targets / drag to draw a rectangle / I copies a colour",
+  pile: "Pile: drag or click to add a shot / Esc cancels",
+};
+
 const viewportBounds = (display: CaptureSession["display"] | null): Rect => ({
   x: 0,
   y: 0,
@@ -153,7 +159,7 @@ export function App(): React.JSX.Element {
   const [hoverTarget, setHoverTarget] = useState<DetectedTarget | null>(null);
   const [targets, setTargets] = useState<readonly DetectedTarget[]>([]);
   const [isDraftingSelection, setIsDraftingSelection] = useState(false);
-  const [message, setMessage] = useState("Hover to preview targets / drag to draw a rectangle / I copies a colour");
+  const [message, setMessage] = useState(captureHint.capture);
   const smartSelect = useSmartSelect({
     session,
     selection,
@@ -182,6 +188,7 @@ export function App(): React.JSX.Element {
   const completionInFlight = useRef(false);
   const sessionGeneration = useRef(0);
   const activeSessionId = useRef<string | null>(null);
+  const captureMode = useRef<CaptureMode>("capture");
   const backdropReadyResolver = useRef<{
     sessionId: string;
     resolve: () => void;
@@ -273,8 +280,9 @@ export function App(): React.JSX.Element {
     noteRetry.current = null;
   }
 
-  const startSession = useCallback(async (): Promise<void> => {
+  const startSession = useCallback(async (mode: CaptureMode = "capture"): Promise<void> => {
     if (activationState.current !== "idle") return;
+    captureMode.current = mode;
     const timingStartedAt = import.meta.env.DEV ? performance.now() : null;
     let timingAfterRequest: number | null = null;
     let timingAfterReady: number | null = null;
@@ -322,7 +330,7 @@ export function App(): React.JSX.Element {
       void getBrowserLinkStatus()
         .then((status) => setDeveloperTools(status.enabled))
         .catch(() => setDeveloperTools(false));
-      setMessage("Hover to preview targets / drag to draw a rectangle / I copies a colour");
+      setMessage(captureHint[mode]);
       let readyTimeout: number | undefined;
       await Promise.race([
         backdropReady,
@@ -382,8 +390,8 @@ export function App(): React.JSX.Element {
     let disposed = false;
     let unlisten: (() => void) | undefined;
 
-    void listenForCaptureRequest(() => {
-      if (!disposed) void startSession();
+    void listenForCaptureRequest((mode) => {
+      if (!disposed) void startSession(mode);
     }).then((stop) => {
       if (disposed) stop();
       else unlisten = stop;
@@ -620,7 +628,22 @@ export function App(): React.JSX.Element {
     });
     if (completedInteraction.kind !== "select") return;
     const { drawn, candidate } = completedInteraction;
-    if (candidate !== null || (drawn !== null && isUsableSelection(drawn))) beginEditing(pointer(event));
+    const area = drawn !== null && isUsableSelection(drawn) ? drawn : candidate;
+    if (area === null) return;
+    if (captureMode.current === "pile") void addToPile(area, pointer(event));
+    else beginEditing(pointer(event));
+  }
+
+  /** Pile mode has no editing step. If the shot can't join, it stays open like any other capture. */
+  async function addToPile(area: Rect, point: Point): Promise<void> {
+    const sessionId = activeSessionId.current;
+    captureMode.current = "capture";
+    // Still drafting: no toolbars flash up before the overlay goes away.
+    setIsDraftingSelection(true);
+    await handleComplete("pile", "none", clampRect(area, viewportBounds(session?.display ?? null)));
+    if (sessionId === null || activeSessionId.current !== sessionId) return;
+    setIsDraftingSelection(false);
+    beginEditing(point);
   }
 
   function handleAnnotation(annotation: Annotation): void {
@@ -788,10 +811,10 @@ export function App(): React.JSX.Element {
   }, [handleCancel]);
 
   const handleComplete = useCallback(
-    async (action: CompletionAction, followUp: "none" | "showcase" = "none"): Promise<void> => {
+    async (action: CompletionAction, followUp: "none" | "showcase" = "none", area: Rect | null = selection): Promise<void> => {
       if (
         session === null
-        || selection === null
+        || area === null
         || busy
         || scrollingCapture !== null
         || completionState.phase !== "idle"
@@ -805,7 +828,9 @@ export function App(): React.JSX.Element {
           ? "Copying…"
           : action === "pin"
             ? "Pinning…"
-            : "Saving…";
+            : action === "pile"
+              ? "Adding to the pile…"
+              : "Saving…";
       completionInFlight.current = true;
       setCompletionState({ phase: "working", message: pendingMessage });
       setMessage(pendingMessage);
@@ -813,7 +838,7 @@ export function App(): React.JSX.Element {
         const result = await completeCapture(
           action,
           sessionId,
-          selection,
+          area,
           history.present,
         );
         if (
@@ -853,7 +878,9 @@ export function App(): React.JSX.Element {
             ? "Could not save this capture. Try again."
             : action === "pin"
               ? "Could not pin this capture. Try again."
-              : "Could not copy this capture. Try again.";
+              : action === "pile"
+                ? "Could not add this to the pile. Copy or save it instead."
+                : "Could not copy this capture. Try again.";
           const errorMessage = `${errorMessagePrefix} ${describeInvokeError(error, "The native capture service did not return a diagnostic")}`;
           setCompletionState({ phase: "idle", message: errorMessage });
           setMessage(errorMessage);

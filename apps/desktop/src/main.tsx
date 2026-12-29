@@ -52,6 +52,11 @@ const RecordingBorder = lazy(async () => {
   return { default: module.RecordingBorder };
 });
 
+const PileTray = lazy(async () => {
+  const module = await import("./components/PileTray");
+  return { default: module.PileTray };
+});
+
 const rootElement = document.getElementById("root");
 
 if (rootElement === null) {
@@ -76,6 +81,8 @@ createRoot(rootElement).render(
         <PinnedCaptureEntry windowLabel={pinWindowLabel} />
       ) : currentWindowLabel.startsWith("pin-") ? (
         <PinnedCaptureEntry windowLabel={currentWindowLabel} />
+      ) : currentWindowLabel.startsWith("pile-") ? (
+        <PileTray />
       ) : currentWindowLabel === "dashboard" ? (
         <DashboardPanel />
       ) : currentWindowLabel === "onscreen" ? (
