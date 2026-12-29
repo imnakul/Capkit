@@ -17,6 +17,7 @@ import {
   saveTrayPosition,
   showPile,
   undoClosePile,
+  viewPileImage,
   watchCopiedImages,
   type Pile,
   type PileAction,
@@ -46,6 +47,11 @@ const pileActions = (["copy", "save", "copy-and-save"] as const).flatMap((id) =>
 
 function countImages(count: number): string {
   return count === 1 ? "1 image" : `${String(count)} images`;
+}
+
+function emptyHint(includeCopiedImages: boolean, pileKey: string): string {
+  const shot = pileKey === "" ? "choose Add to pile in a screenshot" : `press ${pileKey} in a screenshot`;
+  return includeCopiedImages ? `Copy an image, or ${shot}` : `${shot.charAt(0).toUpperCase()}${shot.slice(1)}`;
 }
 
 async function previewReady(pile: Pile): Promise<void> {
@@ -157,11 +163,11 @@ export function PileTray(): React.JSX.Element {
 
   const count = pile?.items.length ?? 0;
   const canUndo = pile?.canUndo ?? false;
-  const isClosed = pile !== null && count === 0;
+  const isClosed = pile !== null && !pile.open;
 
-  // An empty tray leaves by itself: after the tick, or when the time to undo is over.
+  // A closed tray leaves by itself: after the tick, or when the time to undo is over.
   useEffect(() => {
-    // The pile empties a moment before its action reports back; the tick comes first.
+    // The pile closes a moment before its action reports back; the tick comes first.
     if (!isClosed || working !== null || (success === null && canUndo && (isTrayPointed || hasKeyboardFocus))) return;
     const wait = success !== null ? successTime : canUndo ? undoTime : 0;
     const timer = window.setTimeout(() => {
@@ -173,10 +179,10 @@ export function PileTray(): React.JSX.Element {
 
   // With images left (they joined while the others were saved), the result is only a short note.
   useEffect(() => {
-    if (success === null || count === 0) return;
+    if (success === null || isClosed) return;
     const timer = window.setTimeout(() => setSuccess(null), noteTime);
     return (): void => window.clearTimeout(timer);
-  }, [count, success]);
+  }, [isClosed, success]);
 
   const isSpread = isPointed || hasKeyboardFocus;
   useEffect(() => {
@@ -227,7 +233,7 @@ export function PileTray(): React.JSX.Element {
     void attempt(() => moveTray(move[0], move[1]), "The pile could not be moved");
   }
 
-  const status = working !== null ? actionText[working].working : success ?? (isClosed && canUndo ? "Pile closed" : "");
+  const status = working !== null ? actionText[working].working : success ?? (canUndo ? (isClosed ? "Pile closed" : "Image removed") : "");
 
   return (
     <main
@@ -238,7 +244,7 @@ export function PileTray(): React.JSX.Element {
       }}
       onFocus={(event) => setHasKeyboardFocus(event.target.matches(":focus-visible"))}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && count > 0 && working === null) close();
+        if (event.key === "Escape" && pile?.open === true && working === null) close();
       }}
       onPointerEnter={() => setIsTrayPointed(true)}
       onPointerLeave={() => setIsTrayPointed(false)}
@@ -258,8 +264,8 @@ export function PileTray(): React.JSX.Element {
         >
           <Grip aria-hidden="true" size={16} />
         </IconButton>
-        <span className="text-label font-medium tabular-nums text-content/80">{count === 0 ? "" : countImages(count)}</span>
-        <IconButton disabled={count === 0 || working !== null} label="Close pile" onClick={close}>
+        <span className="text-label font-medium tabular-nums text-content/80">{count > 0 ? countImages(count) : pile?.open === true ? "Pile" : ""}</span>
+        <IconButton disabled={pile?.open !== true || working !== null} label="Close pile" onClick={close}>
           <Cancel aria-hidden="true" size={16} />
         </IconButton>
       </header>
@@ -290,17 +296,24 @@ export function PileTray(): React.JSX.Element {
                   }}
                 >
                   <div className={`group relative size-full ${firstIds.has(card.id) ? "" : "pile-card-enter"}`}>
-                    <img
-                      alt={`Pile ${name}`}
-                      className="size-full cursor-grab rounded-inner bg-background-base object-contain shadow-lg ring-1 ring-content/15"
-                      draggable
-                      src={pileImageUrl(item)}
-                      title="Drag into another app"
-                      onDragStart={(event) => {
-                        event.preventDefault();
-                        void attempt(() => dragFromPile(card.id), "The image could not be dragged");
-                      }}
-                    />
+                    <button
+                      aria-label={`Open ${name}`}
+                      className="focus-ring block size-full cursor-zoom-in rounded-inner"
+                      title="Click to open, drag into another app"
+                      type="button"
+                      onClick={() => void attempt(() => viewPileImage(card.id), "The image could not be opened")}
+                    >
+                      <img
+                        alt=""
+                        className="size-full rounded-inner bg-background-base object-contain shadow-lg ring-1 ring-content/15"
+                        draggable
+                        src={pileImageUrl(item)}
+                        onDragStart={(event) => {
+                          event.preventDefault();
+                          void attempt(() => dragFromPile(card.id), "The image could not be dragged");
+                        }}
+                      />
+                    </button>
                     <button
                       aria-label={`Remove ${name}`}
                       className="focus-ring transition-control absolute right-1 top-1 grid size-6 origin-top-right place-items-center rounded-full bg-scrim text-white opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
@@ -318,13 +331,13 @@ export function PileTray(): React.JSX.Element {
               );
             })}
           </ul>
-        ) : isClosed ? (
-          <div className="grid size-full place-content-center justify-items-center gap-3 text-body">
-            {success !== null ? (
+        ) : pile !== null ? (
+          <div className="grid size-full place-content-center justify-items-center gap-3 px-6 text-center text-body">
+            {isClosed && success !== null ? (
               <span className="grid size-10 place-items-center rounded-full bg-accent text-accent-ink"><Tick aria-hidden="true" size={20} /></span>
             ) : null}
-            <span aria-hidden="true">{status}</span>
-            {success === null && canUndo ? (
+            {isClosed ? <span aria-hidden="true">{status}</span> : <p className="text-content/80">{emptyHint(includeCopiedImages, settings.shortcuts.captureModePile)}</p>}
+            {canUndo && (success === null || !isClosed) ? (
               <Button onClick={() => void attempt(async () => accept(await undoClosePile()), "The pile could not be restored")}>Undo</Button>
             ) : null}
           </div>

@@ -21,7 +21,7 @@ User-facing changes only, grouped by date under Added / Improved / Fixed.
 - Motion: export to MP4 or GIF, without sound. "Animate in Motion" starts a film from a screenshot, a recording or your Studio design.
 - AI control: let Claude Code and other AI apps on this computer use CapKit. They can take screenshots, record, and make Studio pictures, videos and Motion films. It is off until you turn it on in Settings, asks before every capture, and never changes your originals.
 
-- Pile: press Alt+Shift+T to collect screenshots in a small glass tray instead of copying or saving each one. Images you copy in other apps join while the tray is open. Copy, save, or do both for all of them at once, remove one, or drag one into another app.
+- Pile: press Alt+Shift+T to open a small glass tray, and every image you copy joins it, including image files copied in File Explorer. Press Q in a screenshot to add that shot instead of copying or saving it. Click an image to see it large. Copy, save, or do both for all of them at once, remove one, or drag one into another app.
 
 ### Improved
 

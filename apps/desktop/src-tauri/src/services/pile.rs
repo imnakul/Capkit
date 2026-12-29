@@ -13,7 +13,7 @@ use std::{
     },
 };
 
-use image::{DynamicImage, RgbaImage};
+use image::{DynamicImage, ImageDecoder, ImageReader, RgbaImage};
 use serde::Serialize;
 
 use crate::{error::SnaphubError, services::capture::file_stem};
@@ -40,6 +40,7 @@ pub struct PileItem {
 #[serde(rename_all = "camelCase")]
 pub struct PileItemDto {
     id: String,
+    path: String,
     preview_path: String,
     width: u32,
     height: u32,
@@ -50,6 +51,8 @@ pub struct PileItemDto {
 #[serde(rename_all = "camelCase")]
 pub struct PileDto {
     revision: u64,
+    /// An open pile can be empty, waiting for its first image.
+    open: bool,
     /// Oldest first.
     items: Vec<PileItemDto>,
     can_undo: bool,
@@ -58,9 +61,11 @@ pub struct PileDto {
 #[derive(Default)]
 struct PileState {
     revision: u64,
+    open: bool,
     items: Vec<PileItem>,
-    /// The images of a pile that was just closed, until Undo expires.
+    /// What Undo brings back: a pile that was just closed, or its last image.
     closed: Vec<PileItem>,
+    /// The last copy that joined, so the same one twice in a row counts once.
     last_copied: Option<u64>,
 }
 
@@ -97,11 +102,13 @@ impl PileService {
         let state = self.state()?;
         Ok(PileDto {
             revision: state.revision,
+            open: state.open,
             items: state
                 .items
                 .iter()
                 .map(|item| PileItemDto {
                     id: item.id.clone(),
+                    path: item.path.to_string_lossy().into_owned(),
                     preview_path: item.preview.to_string_lossy().into_owned(),
                     width: item.width,
                     height: item.height,
@@ -116,7 +123,24 @@ impl PileService {
     }
 
     pub fn is_open(&self) -> bool {
-        self.state().is_ok_and(|state| !state.items.is_empty())
+        self.state().is_ok_and(|state| state.open)
+    }
+
+    pub fn contains(&self, id: &str) -> bool {
+        self.state()
+            .is_ok_and(|state| state.items.iter().any(|item| item.id == id))
+    }
+
+    /// Opens an empty pile, or the one that was just closed while Undo still works.
+    pub fn open(&self) -> Result<(), SnaphubError> {
+        let mut state = self.state()?;
+        if !state.open {
+            state.open = true;
+            state.items = std::mem::take(&mut state.closed);
+            state.last_copied = None;
+            state.revision += 1;
+        }
+        Ok(())
     }
 
     pub fn ensure_room(&self) -> Result<(), SnaphubError> {
@@ -124,7 +148,7 @@ impl PileService {
         ensure_room(&state)
     }
 
-    /// Adds a shot whose file is already in the pile's folder.
+    /// Adds a shot whose file is already in the pile's folder, opening a pile if needed.
     pub fn add_shot(&self, path: &Path, title: Option<String>) -> Result<(), SnaphubError> {
         let image = image::open(path)
             .map_err(SnaphubError::export)?
@@ -134,6 +158,7 @@ impl PileService {
         ensure_room(&state)?;
         discard(&mut state.closed);
         state.items.push(item);
+        state.open = true;
         state.revision += 1;
         Ok(())
     }
@@ -141,17 +166,65 @@ impl PileService {
     /// Adds a picture copied in another app. `false` when it doesn't belong:
     /// no pile is open, or it is the same picture as last time.
     pub fn add_copied(&self, image: RgbaImage) -> Result<bool, SnaphubError> {
-        let fingerprint = fingerprint(&image);
-        {
-            let state = self.state()?;
-            if state.items.is_empty() || state.last_copied == Some(fingerprint) {
-                return Ok(false);
-            }
-            ensure_room(&state)?;
+        if !self.claim_copy(fingerprint(&image))? {
+            return Ok(false);
         }
+        self.store_copy(image, None).inspect_err(|_| {
+            self.release_copy();
+        })
+    }
+
+    /// Adds the images among files copied in another app, up to the limit, and
+    /// returns how many joined. Files that aren't readable images are skipped.
+    pub fn add_copied_files(&self, paths: &[PathBuf]) -> Result<usize, SnaphubError> {
+        let images: Vec<&PathBuf> = paths.iter().filter(|path| is_image_file(path)).collect();
+        if images.is_empty() || !self.claim_copy(files_fingerprint(&images))? {
+            return Ok(0);
+        }
+        let mut added = 0;
+        for path in images {
+            let Ok(image) = read_image_file(path) else {
+                continue;
+            };
+            let title = path
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned());
+            match self.store_copy(image, title) {
+                Ok(true) => added += 1,
+                Ok(false) => break,
+                Err(error) => {
+                    self.release_copy();
+                    return Err(error);
+                }
+            }
+        }
+        Ok(added)
+    }
+
+    /// `true` when this copy should join. Claimed before the slow work, because
+    /// one copy can be announced more than once.
+    fn claim_copy(&self, fingerprint: u64) -> Result<bool, SnaphubError> {
+        let mut state = self.state()?;
+        if !state.open || state.last_copied == Some(fingerprint) {
+            return Ok(false);
+        }
+        ensure_room(&state)?;
+        state.last_copied = Some(fingerprint);
+        Ok(true)
+    }
+
+    /// Lets the same copy be tried again after a failure.
+    fn release_copy(&self) {
+        if let Ok(mut state) = self.state() {
+            state.last_copied = None;
+        }
+    }
+
+    /// `false` when the pile closed or filled up meanwhile.
+    fn store_copy(&self, image: RgbaImage, title: Option<String>) -> Result<bool, SnaphubError> {
         let directory = self.directory.join(uuid::Uuid::new_v4().to_string());
         fs::create_dir_all(&directory).map_err(SnaphubError::export)?;
-        let path = directory.join(format!("{}.png", file_stem(None)));
+        let path = directory.join(format!("{}.png", file_stem(title.as_deref())));
         let written = image
             .save_with_format(&path, image::ImageFormat::Png)
             .map_err(SnaphubError::export);
@@ -159,20 +232,20 @@ impl PileService {
             let _ = fs::remove_dir_all(directory);
             return Err(error);
         }
-        let item = new_item(path, image, None);
+        let item = new_item(path, image, title);
         let mut state = self.state()?;
         // The pile may have closed, or filled up, while the file was written.
-        if state.items.is_empty() || state.items.len() >= PILE_LIMIT {
+        if !state.open || state.items.len() >= PILE_LIMIT {
             discard(&mut vec![item]);
             return Ok(false);
         }
-        state.last_copied = Some(fingerprint);
+        discard(&mut state.closed);
         state.items.push(item);
         state.revision += 1;
         Ok(true)
     }
 
-    /// Removes one image. Removing the last one closes the pile, so it can be undone.
+    /// Removes one image. The pile stays open without its last one, which can be undone.
     pub fn remove(&self, id: &str) -> Result<(), SnaphubError> {
         let mut state = self.state()?;
         let Some(index) = state.items.iter().position(|item| item.id == id) else {
@@ -182,6 +255,7 @@ impl PileService {
         if state.items.is_empty() {
             discard(&mut state.closed);
             state.closed.push(removed);
+            state.last_copied = None;
         } else {
             discard(&mut vec![removed]);
         }
@@ -189,9 +263,11 @@ impl PileService {
         Ok(())
     }
 
+    /// Closes the pile. Undo brings its images back; an empty one is simply gone.
     pub fn close(&self) -> Result<(), SnaphubError> {
         let mut state = self.state()?;
-        if !state.items.is_empty() {
+        if state.open {
+            state.open = false;
             discard(&mut state.closed);
             state.closed = std::mem::take(&mut state.items);
             state.revision += 1;
@@ -203,6 +279,7 @@ impl PileService {
         let mut state = self.state()?;
         if state.items.is_empty() && !state.closed.is_empty() {
             state.items = std::mem::take(&mut state.closed);
+            state.open = true;
             state.revision += 1;
         }
         Ok(())
@@ -243,7 +320,7 @@ impl PileService {
         Ok(item.clone())
     }
 
-    /// Takes the finished images out. Ones that joined meanwhile stay.
+    /// Takes the finished images out. Ones that joined meanwhile stay, and keep the pile open.
     pub fn finish(&self, finished: &[PileItem]) -> Result<(), SnaphubError> {
         let mut state = self.state()?;
         let (mut done, rest) = std::mem::take(&mut state.items)
@@ -251,6 +328,7 @@ impl PileService {
             .partition(|item| finished.iter().any(|other| other.id == item.id));
         discard(&mut done);
         state.items = rest;
+        state.open = !state.items.is_empty();
         state.revision += 1;
         Ok(())
     }
@@ -297,6 +375,40 @@ fn write_preview(path: &Path, image: RgbaImage) -> Option<PathBuf> {
         .save_with_format(&preview, image::ImageFormat::Png)
         .ok()?;
     Some(preview)
+}
+
+/// The formats this build can decode.
+fn is_image_file(path: &Path) -> bool {
+    path.extension()
+        .map(|extension| extension.to_string_lossy().to_ascii_lowercase())
+        .is_some_and(|extension| {
+            ["png", "jpg", "jpeg", "bmp", "webp", "gif"].contains(&extension.as_str())
+        })
+}
+
+/// Reads an image file the way up it was taken: phones store photos sideways with a note.
+fn read_image_file(path: &Path) -> Result<RgbaImage, SnaphubError> {
+    let mut decoder = ImageReader::open(path)
+        .and_then(ImageReader::with_guessed_format)
+        .map_err(SnaphubError::export)?
+        .into_decoder()
+        .map_err(SnaphubError::export)?;
+    let orientation = decoder.orientation().map_err(SnaphubError::export)?;
+    let mut image = DynamicImage::from_decoder(decoder).map_err(SnaphubError::export)?;
+    image.apply_orientation(orientation);
+    Ok(image.into_rgba8())
+}
+
+fn files_fingerprint(paths: &[&PathBuf]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    for path in paths {
+        path.hash(&mut hasher);
+        fs::metadata(path)
+            .and_then(|metadata| metadata.modified())
+            .ok()
+            .hash(&mut hasher);
+    }
+    hasher.finish()
 }
 
 fn fingerprint(image: &RgbaImage) -> u64 {
@@ -370,11 +482,73 @@ mod tests {
     fn copied_pictures_join_only_an_open_pile_and_only_once() {
         let pile = TestPile::new();
         assert!(!pile.0.add_copied(picture(1)).unwrap());
-        pile.shot();
+        pile.0.open().unwrap();
         assert!(pile.0.add_copied(picture(1)).unwrap());
         assert!(!pile.0.add_copied(picture(1)).unwrap());
         assert!(pile.0.add_copied(picture(2)).unwrap());
-        assert_eq!(pile.ids().len(), 3);
+        assert_eq!(pile.ids().len(), 2);
+    }
+
+    #[test]
+    fn copied_image_files_join_and_other_files_do_not() {
+        let pile = TestPile::new();
+        let source = pile.0.directory.join("source");
+        fs::create_dir_all(&source).unwrap();
+        let file = |name: &str| source.join(name);
+        picture(1).save(file("first.png")).unwrap();
+        picture(2).save(file("second.BMP")).unwrap();
+        fs::write(file("notes.txt"), "text").unwrap();
+        fs::write(file("broken.png"), "not an image").unwrap();
+        let paths = ["first.png", "notes.txt", "broken.png", "second.BMP"].map(file);
+
+        assert_eq!(pile.0.add_copied_files(&paths).unwrap(), 0);
+        pile.0.open().unwrap();
+        assert_eq!(pile.0.add_copied_files(&paths[1..2]).unwrap(), 0);
+        assert_eq!(pile.0.add_copied_files(&paths).unwrap(), 2);
+        assert_eq!(pile.0.add_copied_files(&paths).unwrap(), 0);
+        let items = pile.0.items().unwrap();
+        assert_eq!(items[0].title.as_deref(), Some("first"));
+        pile.0.close().unwrap();
+        pile.0.forget_closed().unwrap();
+        assert!(file("first.png").exists());
+    }
+
+    #[test]
+    fn copied_files_stop_at_the_limit() {
+        let pile = TestPile::new();
+        for _ in 0..PILE_LIMIT - 1 {
+            pile.shot();
+        }
+        let source = pile.0.directory.join("source");
+        fs::create_dir_all(&source).unwrap();
+        let paths = ["a.png", "b.png"].map(|name| source.join(name));
+        for path in &paths {
+            picture(4).save(path).unwrap();
+        }
+        assert_eq!(pile.0.add_copied_files(&paths).unwrap(), 1);
+        assert_eq!(pile.ids().len(), PILE_LIMIT);
+    }
+
+    #[test]
+    fn an_empty_pile_opens_and_closes_without_anything_to_undo() {
+        let pile = TestPile::new();
+        pile.0.open().unwrap();
+        assert!(pile.0.is_open());
+        assert!(pile.ids().is_empty());
+        pile.0.close().unwrap();
+        assert!(!pile.0.is_open());
+        assert!(!pile.0.snapshot().unwrap().can_undo);
+    }
+
+    #[test]
+    fn opening_again_brings_back_a_pile_that_was_just_closed() {
+        let pile = TestPile::new();
+        pile.shot();
+        let ids = pile.ids();
+        pile.0.close().unwrap();
+        pile.0.open().unwrap();
+        assert_eq!(pile.ids(), ids);
+        assert!(!pile.0.snapshot().unwrap().can_undo);
     }
 
     #[test]
@@ -418,6 +592,8 @@ mod tests {
         assert!(!first.exists());
         assert!(!pile.0.snapshot().unwrap().can_undo);
         pile.0.remove(&ids[1]).unwrap();
+        assert!(pile.0.is_open());
+        assert!(pile.0.snapshot().unwrap().can_undo);
         pile.0.undo_close().unwrap();
         assert_eq!(pile.ids(), ids[1..]);
         pile.0.remove("unknown").unwrap();
@@ -434,8 +610,12 @@ mod tests {
         pile.shot();
         pile.0.finish(&taken).unwrap();
         assert_eq!(pile.ids().len(), 1);
+        assert!(pile.0.is_open());
         assert!(copied.exists());
         assert!(!saved.exists());
+
+        pile.0.finish(&pile.0.items().unwrap()).unwrap();
+        assert!(!pile.0.is_open());
     }
 
     #[test]
@@ -478,8 +658,10 @@ mod tests {
         pile.shot();
         let value = serde_json::to_value(pile.0.snapshot().unwrap()).unwrap();
         assert_eq!(value["revision"], 1);
+        assert_eq!(value["open"], true);
         assert_eq!(value["canUndo"], false);
         assert_eq!(value["items"][0]["width"], 8);
+        assert!(value["items"][0]["path"].is_string());
         assert!(value["items"][0]["previewPath"].is_string());
     }
 }

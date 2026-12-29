@@ -8,8 +8,8 @@ use crate::{
     error::SnaphubError,
     platform::{
         CaptureBackend, CapturedDisplay, ClipboardBackend, ClipboardWatch, CopiedPictureBackend,
-        PermissionBackend, PinnedWindowBackend, ScrollingCaptureBackend, TargetDetectionBackend,
-        TextRecognitionBackend, WebViewport,
+        CopiedPictures, PermissionBackend, PinnedWindowBackend, ScrollingCaptureBackend,
+        TargetDetectionBackend, TextRecognitionBackend, WebViewport,
     },
 };
 
@@ -487,14 +487,20 @@ impl CopiedPictureBackend for XcapPlatformBackend {
         }
     }
 
-    fn read_picture(&self) -> Result<image::RgbaImage, SnaphubError> {
-        let picture = Clipboard::new()
-            .and_then(|mut clipboard| clipboard.get_image())
-            .map_err(SnaphubError::clipboard)?;
+    fn read_pictures(&self) -> Result<CopiedPictures, SnaphubError> {
+        let mut clipboard = Clipboard::new().map_err(SnaphubError::clipboard)?;
+        // Files first: Explorer's list names every image, a picture beside it only one.
+        if let Ok(files) = clipboard.get().file_list()
+            && !files.is_empty()
+        {
+            return Ok(CopiedPictures::Files(files));
+        }
+        let picture = clipboard.get_image().map_err(SnaphubError::clipboard)?;
         let width = u32::try_from(picture.width).map_err(SnaphubError::clipboard)?;
         let height = u32::try_from(picture.height).map_err(SnaphubError::clipboard)?;
         image::RgbaImage::from_raw(width, height, picture.bytes.into_owned())
             .filter(|image| image.width() > 0 && image.height() > 0)
+            .map(CopiedPictures::Picture)
             .ok_or_else(|| SnaphubError::Clipboard("The copied image is damaged".into()))
     }
 }

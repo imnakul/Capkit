@@ -33,6 +33,7 @@ use crate::{error::SnaphubError, platform::ClipboardWatch};
 
 const CF_DIB: u32 = 8;
 const CF_UNICODETEXT: u32 = 13;
+const CF_HDROP: u32 = 15;
 const CF_DIBV5: u32 = 17;
 
 /// The clipboard's sequence number after CapKit's own last copy.
@@ -52,6 +53,8 @@ pub(crate) fn as_own_copy<T>(copy: impl FnOnce() -> T) -> T {
 #[derive(Debug, Clone, Copy, Default)]
 struct ClipboardFacts {
     picture: bool,
+    /// Files copied in File Explorer. Whether they are images is checked when they are read.
+    files: bool,
     text: bool,
     private: bool,
     own: bool,
@@ -59,8 +62,8 @@ struct ClipboardFacts {
 
 impl ClipboardFacts {
     /// Text beside a picture means the picture is only a rendering, like spreadsheet cells.
-    fn is_copied_picture(self) -> bool {
-        self.picture && !self.text && !self.private && !self.own
+    fn may_be_copied_picture(self) -> bool {
+        ((self.picture && !self.text) || self.files) && !self.private && !self.own
     }
 
     fn read() -> Self {
@@ -72,6 +75,7 @@ impl ClipboardFacts {
                 RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing"));
             Self {
                 picture: has(CF_DIB) || has(CF_DIBV5),
+                files: has(CF_HDROP),
                 text: has(CF_UNICODETEXT),
                 private: private != 0 && has(private),
                 own: GetClipboardSequenceNumber() == own_sequence || copied_by_own_page(),
@@ -135,7 +139,7 @@ impl Drop for WindowsClipboardWatch {
     }
 }
 
-/// Calls `on_picture` for each picture another app copies, until the watch is dropped.
+/// Calls `on_picture` for each picture, or list of files, another app copies, until the watch is dropped.
 pub(crate) fn watch_pictures(
     on_picture: Box<dyn Fn() + Send>,
 ) -> Result<Box<dyn ClipboardWatch>, SnaphubError> {
@@ -188,7 +192,9 @@ fn listen(started: &mpsc::Sender<Result<u32, String>>, on_picture: &(dyn Fn() + 
         let mut message = MSG::default();
         // 0 is WM_QUIT and -1 an error; both end the watch.
         while GetMessageW(&raw mut message, None, 0, 0).0 > 0 {
-            if message.message == WM_CLIPBOARDUPDATE && ClipboardFacts::read().is_copied_picture() {
+            if message.message == WM_CLIPBOARDUPDATE
+                && ClipboardFacts::read().may_be_copied_picture()
+            {
                 on_picture();
             }
         }
@@ -203,6 +209,7 @@ mod tests {
 
     const PICTURE: ClipboardFacts = ClipboardFacts {
         picture: true,
+        files: false,
         text: false,
         private: false,
         own: false,
@@ -210,8 +217,18 @@ mod tests {
 
     #[test]
     fn a_picture_from_another_app_counts() {
-        assert!(PICTURE.is_copied_picture());
-        assert!(!ClipboardFacts::default().is_copied_picture());
+        assert!(PICTURE.may_be_copied_picture());
+        assert!(!ClipboardFacts::default().may_be_copied_picture());
+    }
+
+    #[test]
+    fn copied_files_count_unless_capkit_copied_them() {
+        let files = ClipboardFacts {
+            files: true,
+            ..ClipboardFacts::default()
+        };
+        assert!(files.may_be_copied_picture());
+        assert!(!ClipboardFacts { own: true, ..files }.may_be_copied_picture());
     }
 
     #[test]
@@ -230,7 +247,7 @@ mod tests {
                 ..PICTURE
             },
         ] {
-            assert!(!facts.is_copied_picture(), "{facts:?}");
+            assert!(!facts.may_be_copied_picture(), "{facts:?}");
         }
     }
 

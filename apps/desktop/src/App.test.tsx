@@ -13,7 +13,7 @@ const captureMocks = vi.hoisted(() => ({
   copyCaptureText: vi.fn(),
   recognizeCaptureText: vi.fn(),
   isTextRecognitionSupported: vi.fn(),
-  listeners: [] as ((mode: "capture" | "pile") => void)[],
+  listeners: [] as (() => void)[],
   openInShowcase: vi.fn(),
   pickCaptureColor: vi.fn(),
   requestCapture: vi.fn(),
@@ -38,7 +38,7 @@ vi.mock("./lib/tauri", async (importOriginal) => {
     isTextRecognitionSupported: captureMocks.isTextRecognitionSupported,
     openInShowcase: captureMocks.openInShowcase,
     pickCaptureColor: captureMocks.pickCaptureColor,
-    listenForCaptureRequest: vi.fn((callback: (mode: "capture" | "pile") => void) => {
+    listenForCaptureRequest: vi.fn((callback: () => void) => {
       captureMocks.listeners.push(callback);
       return Promise.resolve((): void => {
         captureMocks.listeners.splice(captureMocks.listeners.indexOf(callback), 1);
@@ -330,62 +330,45 @@ describe("App", () => {
     });
     expect(captureMocks.showCaptureSurface).not.toHaveBeenCalled();
 
-    act(() => captureMocks.listeners.forEach((listener) => listener("capture")));
+    act(() => captureMocks.listeners.forEach((listener) => listener()));
     await screen.findByRole("main");
     await waitFor(() => expect(captureMocks.showCaptureSurface).toHaveBeenCalledTimes(1));
   });
 
-  /** The demo opens a normal capture first; leave it, then press the pile shortcut. */
-  async function openPileCapture(): Promise<HTMLElement> {
+  it("adds the selection to the pile with Q, then leaves", async () => {
     render(<App />);
-    await screen.findByRole("main");
-    fireEvent.keyDown(window, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("main")).not.toBeInTheDocument());
-    act(() => captureMocks.listeners.forEach((listener) => listener("pile")));
-    const surface = await screen.findByRole("main");
-    expect(await screen.findAllByText(/drag or click to add a shot/)).not.toHaveLength(0);
-    return surface;
-  }
-
-  it("adds a pile shot as soon as the mouse is released", async () => {
-    const added = deferred<CompletionResult>();
-    captureMocks.completeCapture.mockReturnValueOnce(added.promise);
-    const surface = await openPileCapture();
-    await drag(surface, [80, 90], [520, 390]);
+    await drawRegion();
+    await screen.findByRole("button", { name: "Copy & Save" });
+    fireEvent.keyDown(window, { key: "q" });
 
     expect(captureMocks.completeCapture).toHaveBeenCalledExactlyOnceWith(
       "pile",
       expect.any(String),
-      { x: 80, y: 90, width: 440, height: 300 },
+      expect.objectContaining({ width: 440, height: 300 }),
       { version: 1, elements: [] },
     );
-    expect(screen.queryByRole("button", { name: "Copy & Save" })).not.toBeInTheDocument();
-    await act(async () => {
-      added.resolve(completedResult("pile"));
-      await added.promise;
-    });
     await waitFor(() => expect(screen.queryByRole("main")).not.toBeInTheDocument());
+  });
+
+  it("leaves Q alone before there is a selection, and with Ctrl held", async () => {
+    render(<App />);
+    expect(await screen.findAllByText(/Hover to preview targets/)).not.toHaveLength(0);
+    fireEvent.keyDown(window, { key: "q" });
+    await drawRegion();
+    await screen.findByRole("button", { name: "Copy & Save" });
+    fireEvent.keyDown(window, { key: "q", ctrlKey: true });
+    expect(captureMocks.completeCapture).not.toHaveBeenCalled();
   });
 
   it("keeps a shot the pile refused open, with the reason and the usual actions", async () => {
     captureMocks.completeCapture.mockRejectedValueOnce("The pile is full");
-    const surface = await openPileCapture();
-    await drag(surface, [80, 90], [520, 390]);
+    render(<App />);
+    await drawRegion();
+    await screen.findByRole("button", { name: "Copy & Save" });
+    fireEvent.keyDown(window, { key: "q" });
 
-    expect(await screen.findByRole("button", { name: "Copy & Save" })).toBeEnabled();
     expect((await screen.findAllByText(/Could not add this to the pile.*The pile is full/)).length).toBeGreaterThan(0);
-    expect(captureMocks.completeCapture).toHaveBeenCalledOnce();
-  });
-
-  it("goes back to a normal capture after a pile capture", async () => {
-    const surface = await openPileCapture();
-    await drag(surface, [80, 90], [520, 390]);
-    await waitFor(() => expect(screen.queryByRole("main")).not.toBeInTheDocument());
-
-    act(() => captureMocks.listeners.forEach((listener) => listener("capture")));
-    await drag(await screen.findByRole("main"), [80, 90], [520, 390]);
-    expect(await screen.findByRole("button", { name: "Copy & Save" })).toBeEnabled();
-    expect(captureMocks.completeCapture).toHaveBeenCalledOnce();
+    expect(screen.getByRole("button", { name: "Copy & Save" })).toBeEnabled();
   });
 
   it("reveals after a failed backdrop decode has passed two frames", async () => {
@@ -598,7 +581,7 @@ describe("App", () => {
     expect(combined).toHaveTextContent("A");
     expect(
       Array.from(toolbar.querySelectorAll("button")).map((button) => button.getAttribute("aria-label")),
-    ).toEqual(["Copy", "Copy & Save", "Save", "Pin", "Save & open in Studio"]);
+    ).toEqual(["Copy", "Copy & Save", "Save", "Add to pile", "Pin", "Save & open in Studio"]);
   });
 
   it("saves, then opens the saved file in Studio", async () => {
@@ -750,7 +733,7 @@ describe("App", () => {
     await waitFor(() => expect(screen.queryByRole("main")).not.toBeInTheDocument());
 
     act(() => {
-      captureMocks.listeners.forEach((listener) => listener("capture"));
+      captureMocks.listeners.forEach((listener) => listener());
     });
     expect(await screen.findAllByText(/Hover to preview targets/)).not.toHaveLength(0);
     act(() => {

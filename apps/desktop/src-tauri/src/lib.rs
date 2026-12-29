@@ -1827,17 +1827,9 @@ fn create_pin_window(app: &AppHandle, path: &str) -> Result<(), SnaphubError> {
     Ok(())
 }
 
-/// What the capture overlay does with the shot: ask, or add it to the pile.
-#[derive(Clone, Copy, serde::Serialize)]
-#[serde(rename_all = "kebab-case")]
-enum CaptureMode {
-    Capture,
-    Pile,
-}
-
-fn emit_capture_request(app: &AppHandle, mode: CaptureMode) {
+fn emit_capture_request(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("capture") {
-        let _ = window.emit("snaphub://capture-requested", mode);
+        let _ = window.emit("snaphub://capture-requested", ());
     }
 }
 
@@ -3253,12 +3245,8 @@ pub fn run() {
                         .ok()
                         .and_then(|configuration| configuration.action_for(received));
                     match action {
-                        Some(ShortcutAction::Capture) => {
-                            emit_capture_request(app, CaptureMode::Capture);
-                        }
-                        Some(ShortcutAction::Pile) => {
-                            emit_capture_request(app, CaptureMode::Pile);
-                        }
+                        Some(ShortcutAction::Capture) => emit_capture_request(app),
+                        Some(ShortcutAction::Pile) => pile::toggle(app),
                         Some(ShortcutAction::Copy) => {
                             run_quick_capture(app, CompletionAction::Copy);
                         }
@@ -3401,6 +3389,10 @@ pub fn run() {
             pile::pile_open,
             pile::pile_show,
             pile::pile_watch_copies,
+            pile::pile_view,
+            pile::pile_view_open,
+            pile::pile_view_show,
+            pile::pile_view_close,
             pile::pile_remove,
             pile::pile_drag,
             pile::pile_close,
@@ -3555,7 +3547,7 @@ pub fn run() {
                             }
                         });
                     }
-                    "capture" => emit_capture_request(app, CaptureMode::Capture),
+                    "capture" => emit_capture_request(app),
                     "on-screen" => toggle_on_screen_mode(app),
                     "restore-pins" => {
                         for (label, window) in app.webview_windows() {

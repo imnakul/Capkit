@@ -3,6 +3,7 @@ import {
   Clipboard,
   Copy,
   Download,
+  Layers,
   Pin,
   Presentation,
   SecurityCheck,
@@ -34,6 +35,7 @@ export const completionActionCatalog: readonly CompletionActionDefinition[] = [
   { id: "copy", label: "Copy", icon: Clipboard, needsTextRecognition: false },
   { id: "copy-and-save", label: "Copy & Save", icon: CopyAndSaveIcon, needsTextRecognition: false },
   { id: "save", label: "Save", icon: Download, needsTextRecognition: false },
+  { id: "pile", label: "Add to pile", icon: Layers, needsTextRecognition: false },
   { id: "pin", label: "Pin", icon: Pin, needsTextRecognition: false },
   { id: "showcase", label: "Save & open in Studio", icon: Presentation, needsTextRecognition: false },
   { id: "copy-text", label: "Copy text", icon: TextSelection, needsTextRecognition: true },
@@ -44,6 +46,8 @@ export type CompletionHandlers = {
   copyShortcut: string;
   copyAndSaveShortcut: string;
   saveShortcut: string;
+  /** Empty when the pile action has no key. */
+  pileShortcut: string;
   disabled: boolean;
   onAction: (id: CompletionActionId) => void;
   /** False hides Copy text and Find sensitive text. */
@@ -60,6 +64,7 @@ export function completionRailItems(
     copy: handlers.copyShortcut,
     "copy-and-save": handlers.copyAndSaveShortcut,
     save: handlers.saveShortcut,
+    ...(handlers.pileShortcut === "" ? {} : { pile: handlers.pileShortcut }),
   };
   return completionActionCatalog
     .filter((action) => actions[action.id].enabled && (placement === "all" || actions[action.id].placement === placement))

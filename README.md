@@ -66,7 +66,7 @@ https://github.com/user-attachments/assets/a02efd10-bfd8-4d67-8276-d3a0c0d8bc7f
 - **Smart selection.** Drag a region, click a window, or click an individual button or panel inside an app. Resize and move the selection after drawing it.
 - **Precision aids.** Crosshair, live dimensions, a magnifier and snapping, each of which you can turn off.
 - **Scrolling capture.** Capture a whole long page automatically, or scroll by hand. CapKit stitches the frames and handles sticky headers.
-- **Pile.** `Alt+Shift+T` collects shots, and images you copy elsewhere, in a small glass tray. Copy or save them all at once, or drag one out.
+- **Pile.** `Alt+Shift+T` opens a small glass tray that collects images you copy, and `Q` in a capture adds that shot. Click one to see it large, copy or save them all at once, or drag one out.
 - **Direct shortcuts.** Separate shortcuts for Capture & Copy and Capture & Save when you don't need to edit.
 
 ### Edit in place

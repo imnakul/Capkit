@@ -7,10 +7,13 @@ import { z } from "zod";
 const pileSchema = z.object({
   /** Grows with every change, so an update that arrives late can be ignored. */
   revision: z.number().int().nonnegative(),
+  /** An open pile can be empty, waiting for its first image. */
+  open: z.boolean(),
   /** Oldest first. */
   items: z.array(
     z.object({
       id: z.string().min(1),
+      path: z.string().min(1),
       previewPath: z.string().min(1),
       width: z.number().int().positive(),
       height: z.number().int().positive(),
@@ -37,6 +40,23 @@ export async function openPile(): Promise<z.infer<typeof openedPileSchema>> {
 /** Slides the tray in; resolves once it has arrived. */
 export async function showPile(position: TrayPosition | null, reducedMotion: boolean): Promise<void> {
   await invoke("pile_show", { position, reducedMotion });
+}
+
+/** Opens one image large, over the whole screen. */
+export async function viewPileImage(id: string): Promise<void> {
+  await invoke("pile_view", { id });
+}
+
+export async function openPileView(): Promise<z.infer<typeof openedPileSchema>> {
+  return openedPileSchema.parse(await invoke<unknown>("pile_view_open"));
+}
+
+export async function showPileView(): Promise<void> {
+  await invoke("pile_view_show");
+}
+
+export async function closePileView(): Promise<void> {
+  await invoke("pile_view_close");
 }
 
 export async function watchCopiedImages(enabled: boolean): Promise<void> {
@@ -79,6 +99,10 @@ export async function listenForPileChanges(handler: (pile: Pile) => void): Promi
 
 export function pileImageUrl(item: PileItem): string {
   return convertFileSrc(item.previewPath);
+}
+
+export function pileFullImageUrl(item: PileItem): string {
+  return convertFileSrc(item.path);
 }
 
 export function dragTray(): Promise<void> {

@@ -36,8 +36,8 @@ vi.mock("@tauri-apps/api/window", () => ({
   }),
 }));
 
-function pileOf(revision: number, ids: readonly string[], canUndo = false): Pile {
-  return { revision, canUndo, items: ids.map((id) => ({ id, previewPath: `C:/pile/${id}.png`, width: 800, height: 600 })) };
+function pileOf(revision: number, ids: readonly string[], canUndo = false, open = ids.length > 0): Pile {
+  return { revision, canUndo, open, items: ids.map((id) => ({ id, path: `C:/pile/${id}-full.png`, previewPath: `C:/pile/${id}.png`, width: 800, height: 600 })) };
 }
 
 const replies: Record<string, () => Promise<unknown>> = {};
@@ -74,10 +74,10 @@ describe("PileTray", () => {
 
   it("shows the images, newest first, and slides in", async () => {
     await openTray();
-    expect(screen.getAllByRole("img").map((image) => image.getAttribute("alt"))).toEqual([
-      "Pile image 3 of 3",
-      "Pile image 2 of 3",
-      "Pile image 1 of 3",
+    expect(screen.getAllByRole("button", { name: /^Open image/ }).map((image) => image.getAttribute("aria-label"))).toEqual([
+      "Open image 3 of 3",
+      "Open image 2 of 3",
+      "Open image 1 of 3",
     ]);
     expect(screen.getByText("3 images")).toBeInTheDocument();
     expect(calls("pile_show")).toEqual([{ position: null, reducedMotion: false }]);
@@ -121,7 +121,7 @@ describe("PileTray", () => {
     replies.pile_finish = (): Promise<unknown> => Promise.reject(new Error("The disk is full"));
     fireEvent.click(button("Save"));
     expect(await screen.findByRole("alert")).toHaveTextContent("The disk is full");
-    expect(screen.getAllByRole("img")).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: /^Open image/ })).toHaveLength(2);
     fireEvent.click(button("OK"));
     expect(button("Save")).toBeEnabled();
     expect(calls("pile_dismiss")).toEqual([]);
@@ -150,7 +150,7 @@ describe("PileTray", () => {
     fireEvent.click(button("Undo"));
     await settle();
     await settle(6_000);
-    expect(screen.getAllByRole("img")).toHaveLength(3);
+    expect(screen.getAllByRole("button", { name: /^Open image/ })).toHaveLength(3);
     expect(calls("pile_dismiss")).toEqual([]);
 
     replies.pile_close = (): Promise<unknown> => Promise.resolve(pileOf(4, [], true));
@@ -175,14 +175,51 @@ describe("PileTray", () => {
     expect(calls("pile_dismiss")).toHaveLength(1);
   });
 
+  it("opens empty, says how to fill it, and stays until it is closed", async () => {
+    replies.pile_open = (): Promise<unknown> => Promise.resolve({ glass: true, pile: pileOf(1, [], false, true) });
+    render(<PileTray />);
+    await waitFor(() => expect(calls("pile_show")).toHaveLength(1));
+    expect(screen.getByText("Copy an image, or press Q in a screenshot")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy" })).not.toBeInTheDocument();
+    vi.useFakeTimers();
+    await settle(20_000);
+    expect(calls("pile_dismiss")).toEqual([]);
+
+    change(pileOf(2, ["a"]));
+    expect(screen.getByText("1 image")).toBeInTheDocument();
+    change(pileOf(3, [], false, true));
+    replies.pile_close = (): Promise<unknown> => Promise.resolve(pileOf(4, []));
+    fireEvent.click(button("Close pile"));
+    await settle();
+    await settle(300);
+    expect(calls("pile_close")).toHaveLength(1);
+    expect(calls("pile_dismiss")).toHaveLength(1);
+  });
+
+  it("keeps the emptied pile open with Undo after the last image is removed", async () => {
+    await openTray(["a"]);
+    replies.pile_remove = (): Promise<unknown> => Promise.resolve(pileOf(2, [], true, true));
+    replies.pile_undo_close = (): Promise<unknown> => Promise.resolve(pileOf(3, ["a"]));
+    fireEvent.click(button("Remove image 1 of 1"));
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("1 image")).toBeInTheDocument();
+    expect(calls("pile_dismiss")).toEqual([]);
+  });
+
+  it("opens the clicked image large", async () => {
+    await openTray();
+    fireEvent.click(button("Open image 2 of 3"));
+    expect(calls("pile_view")).toEqual([{ id: "b" }]);
+  });
+
   it("removes one image and drags one into another app", async () => {
     await openTray();
     replies.pile_remove = (): Promise<unknown> => Promise.resolve(pileOf(2, ["a", "c"]));
-    fireEvent.dragStart(screen.getByRole("img", { name: "Pile image 1 of 3" }));
+    fireEvent.dragStart(button("Open image 1 of 3").firstElementChild ?? document.body);
     expect(calls("pile_drag")).toEqual([{ id: "a" }]);
     fireEvent.click(button("Remove image 2 of 3"));
     expect(calls("pile_remove")).toEqual([{ id: "b" }]);
-    await waitFor(() => expect(within(screen.getByRole("list")).getAllByRole("img")).toHaveLength(2));
+    await waitFor(() => expect(within(screen.getByRole("list")).getAllByRole("button", { name: /^Open image/ })).toHaveLength(2));
   });
 
   it("moves with the mouse and the arrow keys, and remembers only where the user put it", async () => {

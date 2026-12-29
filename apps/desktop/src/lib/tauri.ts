@@ -28,8 +28,6 @@ import {
   textCopyResultSchema,
   type CaptureSession,
   type ColorFormat,
-  captureModeSchema,
-  type CaptureMode,
   type CompletionAction,
   type PickedColor,
   type DetectedTarget,
@@ -536,11 +534,9 @@ function toDisplayLocalTargets(
   }));
 }
 
-export async function listenForCaptureRequest(callback: (mode: CaptureMode) => void): Promise<UnlistenFn> {
+export async function listenForCaptureRequest(callback: () => void): Promise<UnlistenFn> {
   if (!isTauri()) return () => undefined;
-  return listen<unknown>("snaphub://capture-requested", (event) => {
-    callback(captureModeSchema.catch("capture").parse(event.payload));
-  });
+  return listen<unknown>("snaphub://capture-requested", () => callback());
 }
 
 function preloadImage(source: string): Promise<void> {
