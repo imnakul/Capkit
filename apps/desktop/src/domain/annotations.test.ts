@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialSceneHistory, sceneHistoryReducer } from "./annotations";
+import { initialSceneHistory, sceneHistoryReducer, sceneSpotlightDim } from "./annotations";
 
 describe("sceneHistoryReducer", () => {
   it("supports add, undo, and redo without mutating the source scene", () => {
@@ -67,5 +67,26 @@ describe("sceneHistoryReducer", () => {
 
   it("keeps the same state for a zero shift", () => {
     expect(sceneHistoryReducer(initialSceneHistory, { type: "shift", dx: 0, dy: 0 })).toBe(initialSceneHistory);
+  });
+
+  it("dims every spotlight together and undoes a whole slider drag at once", () => {
+    const spotlight = { kind: "spotlight" as const, bounds: { x: 0, y: 0, width: 40, height: 40 }, color: "#fff", intensity: 60, opacity: 1 };
+    let state = sceneHistoryReducer(initialSceneHistory, { type: "add", annotation: { ...spotlight, id: "s1" } });
+    state = sceneHistoryReducer(state, { type: "add", annotation: { ...spotlight, id: "s2" } });
+    const before = state;
+    for (const intensity of [65, 70, 80]) state = sceneHistoryReducer(state, { type: "dim-spotlights", intensity });
+
+    expect(state.present.elements).toEqual([
+      { ...spotlight, id: "s1", intensity: 80 },
+      { ...spotlight, id: "s2", intensity: 80 },
+    ]);
+    expect(sceneSpotlightDim(state.present)).toBe(80);
+    expect(sceneHistoryReducer(state, { type: "dim-spotlights", intensity: 80 })).toBe(state);
+    expect(sceneHistoryReducer(state, { type: "undo" }).present).toBe(before.present);
+  });
+
+  it("has no spotlight dim without a spotlight", () => {
+    expect(sceneSpotlightDim(initialSceneHistory.present)).toBeUndefined();
+    expect(sceneHistoryReducer(initialSceneHistory, { type: "dim-spotlights", intensity: 30 })).toBe(initialSceneHistory);
   });
 });

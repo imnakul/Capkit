@@ -62,8 +62,10 @@ export const completionActionSchema = z.enum([
   "save-as",
   "pin",
   "note-image",
+  "pile",
 ]);
 export type CompletionAction = z.infer<typeof completionActionSchema>;
+
 
 export const colorFormatSchema = z.enum(["hex", "rgb"]);
 export type ColorFormat = z.infer<typeof colorFormatSchema>;

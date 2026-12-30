@@ -1,3 +1,4 @@
+import { tooltipGlass } from "./glass";
 import type { CapkitIconComponent } from "./icons";
 
 type ToolButtonProps = {
@@ -44,7 +45,7 @@ export function ToolButton({
           {shortcut}
         </kbd>
       )}
-      <span className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-md border border-white/10 bg-stone-950 px-2 py-1 text-[11px] font-medium text-stone-100 shadow-xl group-hover:block group-focus-visible:block">
+      <span className={`pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium text-stone-100 group-hover:block group-focus-visible:block ${tooltipGlass}`}>
         {label}
       </span>
     </button>

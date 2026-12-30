@@ -42,7 +42,7 @@ export function CompletionToolbar({
         <div
           aria-label="Capture actions"
           aria-busy={state === "working"}
-          className="flex flex-col items-center gap-0.5 rounded-2xl border border-white/12 bg-[#161815]/96 p-1.5 shadow-[0_18px_60px_rgba(0,0,0,0.45)] backdrop-blur-xl"
+          className="flex flex-col items-center gap-0.5 rounded-2xl border border-white/12 bg-[#161815]/96 p-1.5 shadow-[0_18px_60px_rgba(0,0,0,0.45)]"
           role="toolbar"
         >
           {items.map((item) => (

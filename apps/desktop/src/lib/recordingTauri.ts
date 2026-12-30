@@ -15,6 +15,7 @@ import {
   toRecordingRequest,
 } from "../domain/recording";
 import { cursorTrackSchema, type CursorTrack } from "../domain/cursorTrack";
+import { svgPath } from "./svgPicture";
 
 /** Displays and windows the user can record. Empty outside the desktop shell. */
 export async function listRecordingSources(): Promise<readonly RecordingSource[]> {
@@ -216,6 +217,16 @@ export async function listenForAudioFailure(onFailed: (kind: string) => void): P
   };
 }
 
+/** A recording can also be started and stopped by an AI app, away from the dock. */
+export async function listenForRecordingChanges(onStarted: () => void, onStopped: () => void): Promise<() => void> {
+  const { listen } = await import("@tauri-apps/api/event");
+  const stops = await Promise.all([
+    listen("snaphub://recording-started", onStarted),
+    listen("snaphub://recording-stopped", onStopped),
+  ]);
+  return (): void => { for (const stop of stops) stop(); };
+}
+
 /** Reads the cursor samples recorded alongside a video. */
 export async function loadCursorTrack(path: string): Promise<CursorTrack | null> {
   try {
@@ -248,12 +259,16 @@ export async function revealRecording(path: string): Promise<void> {
 
 /** Renderable URL for a recorded artefact. */
 export function recordingSrc(path: string): string {
-  return isTauri() ? convertFileSrc(path) : path;
+  return isTauri() ? convertFileSrc(svgPath(path)) : path;
 }
 
 
 export async function pickStudioVideo(): Promise<RecordingArtifacts | null> {
   const path = await open({ multiple: false, directory: false, filters: [{ name: "MP4 video", extensions: ["mp4"] }] });
-  if (path === null) return null;
+  return path === null ? null : importStudioVideo(path);
+}
+
+/** Copies an MP4 from anywhere on this computer into the recordings. */
+export async function importStudioVideo(path: string): Promise<RecordingArtifacts> {
   return recordingArtifactsSchema.parse(await invoke("import_studio_video", { path }));
 }

@@ -1,6 +1,6 @@
 [package]
 name = "capkit-desktop"
-version = "0.8.0"
+version = "0.9.0"
 description = "CapKit lightweight desktop toolkit to capture, record, and showcase"
 authors = ["CapKit"]
 edition = "2024"
@@ -14,10 +14,9 @@ tauri-build = { version = "2.6.3", features = [] }
 
 [dependencies]
 ab_glyph = "0.2.32"
-arboard = "3.6.1"
 chrono = { version = "0.4.45", features = ["serde"] }
 dirs = "6.0.0"
-image = { version = "0.25.10", default-features = false, features = ["bmp", "png"] }
+image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 # Only `drawing` (incl. `draw_text_mut`) and `rect` are used, so the default
 # `fft` (rustfft) and `rayon` features are dropped. Note this does not stop
 # `image/default` being unified in: `xcap`'s `image` feature still requires it.
@@ -36,13 +35,26 @@ uuid = { version = "1.24.0", features = ["v4", "serde"] }
 xcap = { version = "0.9.6", features = ["image", "wgc"] }
 # Browser link (localhost WebSocket for the CapKit Inspector extension). tokio is
 # already in the tree through tauri and reqwest; only its features are widened.
-tokio = { version = "1", features = ["net", "sync", "time", "macros"] }
+tokio = { version = "1", features = ["net", "sync", "time", "macros", "rt", "io-util"] }
 tokio-tungstenite = "0.30"
 futures-util = "0.3"
+# Optional Studio downloads. The updater already brings in all three; the image
+# feature is already unified in through `xcap`.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+sha2 = "0.10"
 # Notes library. SQLite is compiled in, so there is no system dependency.
 rusqlite = { version = "0.43", features = ["bundled"] }
+# AI control: the MCP side of `capkit-desktop.exe --mcp`. Server and stdio only.
+rmcp = { version = "3.17.0", default-features = false, features = ["server", "transport-io"] }
+
+[target.'cfg(not(target_os = "windows"))'.dependencies]
+arboard = "3.6.1"
 
 [target.'cfg(target_os = "windows")'.dependencies]
+# Raw clipboard calls. `arboard` compresses pictures with the clipboard open,
+# which blocks copy and paste in every app meanwhile.
+clipboard-win = { version = "=5.4.1", features = ["std"] }
 drag = "=2.1.1"
 windows = { version = "0.62.2", features = [
   "Foundation", "Globalization", "Graphics_Imaging", "Storage", "Storage_Streams",
@@ -61,8 +73,12 @@ windows = { version = "0.62.2", features = [
   "Win32_Media_MediaFoundation", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints",
   "Win32_System_Com_StructuredStorage", "Win32_System_Ole", "Win32_System_Variant", "Win32_Devices_FunctionDiscovery",
   "Win32_UI_Shell_PropertiesSystem",
+  # AI control: a named pipe for the signed-in user only, and its approval dialog.
+  "Win32_Security", "Win32_Security_Authorization", "Win32_System_Pipes", "Win32_UI_Controls",
   # Cursor sampling and the shared QPC clock.
   "Win32_UI_Input", "Win32_System_Performance", "Win32_System_Threading",
+  # Pile: noticing pictures copied in other apps.
+  "Win32_System_DataExchange",
 ] }
 # Camera permission for the camera window's own webview only. Pinned to the
 # version wry already brings in, so there is exactly one copy in the binary.

@@ -145,7 +145,7 @@ export function PinnedView({ path, windowLabel }: PinnedViewProps): React.JSX.El
         onError={() => setImageFailed(true)}
         onLoad={() => setImageReady(true)}
       />
-      <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-2xl border border-white/10 bg-[#161815]/95 p-1.5 opacity-0 shadow-2xl backdrop-blur-xl transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+      <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-2xl border border-white/10 bg-[#161815]/95 p-1.5 opacity-0 shadow-2xl transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
         <ToolButton icon={RotateClockwise} label="Rotate" onClick={() => setRotation((value) => value + 90)} />
         <ToolButton active={locked} icon={Lock} label="Lock size" onClick={() => void toggleLocked()} />
         <ToolButton disabled={windowLabel === undefined} icon={Copy} label="Copy image" onClick={() => void copy()} />

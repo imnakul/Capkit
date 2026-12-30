@@ -92,6 +92,30 @@ const captureToolbarToolIdSchema = z.enum(captureToolbarToolIds);
 const toolKeySchema = z.string().regex(/^[A-Z0-9]$/);
 export type CaptureToolbarToolId = z.infer<typeof captureToolbarToolIdSchema>;
 
+/** Tools that draw or place something, so a capture can start with one. */
+export const startingToolIds = [
+  "rectangle",
+  "smart",
+  "ellipse",
+  "line",
+  "arrow",
+  "curved-arrow",
+  "highlighter",
+  "pencil",
+  "text",
+  "blur",
+  "spotlight",
+  "pixelate",
+  "blackout",
+  "counter",
+  "note",
+] as const satisfies readonly CaptureToolbarToolId[];
+export const startingToolIdSchema = z.enum(startingToolIds);
+export type StartingToolId = z.infer<typeof startingToolIdSchema>;
+
+/** What is selected once the area is drawn: the tool used last time, Select, or one favourite tool. */
+export const startWithSchema = z.enum(["last-used", "select", ...startingToolIds]);
+
 export const defaultToolbarIndividual: Record<CaptureToolbarToolId, boolean> = {
   rectangle: true,
   smart: true,
@@ -147,6 +171,7 @@ export const completionActionIds = [
   "copy",
   "copy-and-save",
   "save",
+  "pile",
   "pin",
   "showcase",
   "copy-text",
@@ -169,6 +194,7 @@ export const defaultToolbarActions: Record<CompletionActionId, CompletionActionS
   copy: defaultActionSetting,
   "copy-and-save": defaultActionSetting,
   save: defaultActionSetting,
+  pile: defaultActionSetting,
   pin: defaultActionSetting,
   showcase: defaultActionSetting,
   "copy-text": defaultActionSetting,
@@ -179,6 +205,7 @@ const toolbarActionsSchema = z.object({
   copy: completionActionSettingSchema.default(defaultActionSetting),
   "copy-and-save": completionActionSettingSchema.default(defaultActionSetting),
   save: completionActionSettingSchema.default(defaultActionSetting),
+  pile: completionActionSettingSchema.default(defaultActionSetting),
   pin: completionActionSettingSchema.default(defaultActionSetting),
   showcase: completionActionSettingSchema.default(defaultActionSetting),
   "copy-text": completionActionSettingSchema.default(defaultActionSetting),
@@ -213,7 +240,15 @@ export const snaphubSettingsSchema = z.object({
     history: z.boolean(),
     shapeDefault: shapeDefaultSchema,
     effectDefault: effectDefaultSchema,
-    mode: z.enum(["individual", "group"]).default("group"),
+    /** Bars beside the selection (one slot per tool or per group), or nothing until a right-click opens the menu. */
+    mode: z.enum(["individual", "group", "menu"]).default("group"),
+    /** Look of the right-click menu: one compact icon panel, or named rows with submenus. */
+    menuStyle: z.enum(["panel", "list"]).default("panel"),
+    /** Menu layout: open the menu once by itself when the area is ready. */
+    menuAutoOpen: z.boolean().default(true),
+    /** Menu layout: include color, size, line, fill and corner controls. */
+    menuStyleOptions: z.boolean().default(true),
+    startWith: startWithSchema.default("last-used"),
     individual: toolbarIndividualSchema.default(defaultToolbarIndividual),
     groups: z.array(z.array(captureToolbarToolIdSchema).max(16)).max(8).default(defaultToolbarGroups),
     /** Finishing actions: shown or hidden, and which toolbar holds them. */
@@ -229,9 +264,12 @@ export const snaphubSettingsSchema = z.object({
     captureAndSave: z.string().min(1).max(64),
     onScreenToggle: z.string().min(1).max(64).default("Alt+Shift+A"),
     recordToggle: z.string().min(1).max(64).default("Alt+Shift+R"),
+    pileCapture: z.string().min(1).max(64).default("Alt+Shift+T"),
     captureModeCopy: captureModeShortcutSchema.default("C"),
     captureModeSave: captureModeShortcutSchema.default("S"),
     captureModeCopyAndSave: captureModeShortcutSchema.default("A"),
+    /** Empty when the user's own keys already use Q; they can pick another. */
+    captureModePile: z.union([captureModeShortcutSchema, z.literal("")]).default("Q"),
   }),
   onScreen: z.object({
     color: hexColorSchema.default(defaultOnScreenSettings.color),
@@ -249,6 +287,12 @@ export const snaphubSettingsSchema = z.object({
     windows: z.boolean(),
     uiRegions: z.boolean(),
   }),
+  pile: z.object({
+    /** Pictures copied in other apps join an open pile. */
+    includeCopiedImages: z.boolean(),
+    /** The tray and its images stay after Copy and Save. */
+    keepOpen: z.boolean().default(true),
+  }).default({ includeCopiedImages: true, keepOpen: true }),
   scrolling: z.object({
     defaultMode: z.enum(["automatic", "manual", "choose"]),
   }).default({ defaultMode: "automatic" }),
@@ -268,10 +312,12 @@ export const snaphubSettingsSchema = z.object({
     captureModeCopy: "Copy selection",
     captureModeSave: "Save selection",
     captureModeCopyAndSave: "Copy & Save selection",
+    captureModePile: "Add to pile",
   } as const;
   const assigned = new Map<string, (typeof labels)[keyof typeof labels]>();
   for (const field of Object.keys(labels) as (keyof typeof labels)[]) {
     const value = settings.shortcuts[field];
+    if (value === "") continue;
     const normalized = value.toUpperCase();
     const conflict = assigned.get(normalized);
     if (conflict !== undefined) {
@@ -292,6 +338,20 @@ export type EffectDefault = z.infer<typeof effectDefaultSchema>;
 export type OnScreenToolId = typeof onScreenToolIds[number];
 export type OnScreenDrawingToolId = Exclude<OnScreenToolId, "select">;
 export type OnScreenToolShortcuts = Record<OnScreenDrawingToolId, string>;
+
+/** The tool to select once the area is drawn; Select when the wanted one isn't available. */
+export function startingTool(
+  toolbar: SnaphubSettings["toolbar"],
+  lastUsed: StartingToolId | null,
+  developerTools: boolean,
+): StartingToolId | "select" {
+  const wanted = toolbar.startWith === "last-used" ? lastUsed : toolbar.startWith;
+  if (wanted === null || wanted === "select" || (wanted === "note" && !developerTools)) return "select";
+  const isEnabled = toolbar.mode === "individual"
+    ? toolbar.individual[wanted]
+    : toolbar.groups.some((group) => group.includes(wanted));
+  return isEnabled ? wanted : "select";
+}
 
 export function parseShapeDefault(value: string): ShapeDefault {
   return shapeDefaultSchema.parse(value);
@@ -318,6 +378,10 @@ export const defaultSnaphubSettings: SnaphubSettings = {
     shapeDefault: "rectangle",
     effectDefault: "blur",
     mode: "group",
+    menuStyle: "panel",
+    menuAutoOpen: true,
+    menuStyleOptions: true,
+    startWith: "last-used",
     individual: defaultToolbarIndividual,
     groups: defaultToolbarGroups,
     actions: defaultToolbarActions,
@@ -330,12 +394,15 @@ export const defaultSnaphubSettings: SnaphubSettings = {
     captureAndSave: "Alt+Shift+D",
     onScreenToggle: "Alt+Shift+A",
     recordToggle: "Alt+Shift+R",
+    pileCapture: "Alt+Shift+T",
     captureModeCopy: "C",
     captureModeSave: "S",
     captureModeCopyAndSave: "A",
+    captureModePile: "Q",
   },
   onScreen: defaultOnScreenSettings,
   detection: { windows: true, uiRegions: false },
+  pile: { includeCopiedImages: true, keepOpen: true },
   scrolling: { defaultMode: "automatic" },
   overlay: { color: "#070807", opacity: 0.64 },
   openAtStartup: false,
@@ -348,16 +415,21 @@ const storageKey = "snaphub.settings.v1";
 const legacyStorageKey = ["shot", "hub.settings.v1"].join("");
 const settingsEvent = "snaphub://settings-changed";
 
-type CaptureModeShortcutField =
-  | "captureModeCopy"
-  | "captureModeSave"
-  | "captureModeCopyAndSave";
+const captureModeShortcutLabels = {
+  captureModeCopy: "Copy selection",
+  captureModeSave: "Save selection",
+  captureModeCopyAndSave: "Copy & Save selection",
+  captureModePile: "Add to pile",
+} as const;
+export type CaptureModeShortcutField = keyof typeof captureModeShortcutLabels;
 
-const captureModeShortcutFields: readonly CaptureModeShortcutField[] = [
-  "captureModeCopy",
-  "captureModeSave",
-  "captureModeCopyAndSave",
-];
+/** The finishing keys that always have a value; the pile's may be empty. */
+const requiredCaptureModeFields = ["captureModeCopy", "captureModeSave", "captureModeCopyAndSave"] as const;
+const captureModeShortcutFields = [...requiredCaptureModeFields, "captureModePile"] as const;
+
+export function isCaptureModeShortcutField(field: string): field is CaptureModeShortcutField {
+  return field in captureModeShortcutLabels;
+}
 
 const captureModeShortcutFallbacks = [
   "C",
@@ -372,24 +444,22 @@ export function captureModeShortcutConflict(
   settings: SnaphubSettings,
 ): string | null {
   if (!/^[A-Z0-9]$/.test(value)) return null;
-  const labels: Record<CaptureModeShortcutField, string> = {
-    captureModeCopy: "Copy selection",
-    captureModeSave: "Save selection",
-    captureModeCopyAndSave: "Copy & Save selection",
-  };
   for (const candidate of captureModeShortcutFields) {
     if (
       candidate !== field
       && settings.shortcuts[candidate].toUpperCase() === value.toUpperCase()
     ) {
-      return `That key is already used by ${labels[candidate]}. Choose another key.`;
+      return `That key is already used by ${captureModeShortcutLabels[candidate]}. Choose another key.`;
     }
+  }
+  if (field === "captureModePile" && Object.values(settings.toolbar.keys).includes(value)) {
+    return "That key is already used by a tool. Choose another key.";
   }
   return null;
 }
 
 export function parsePersistedSnaphubSettings(value: unknown): SnaphubSettings | null {
-  const migrated = migratePersistedSmartTool(migratePersistedNoteTool(migratePersistedCaptureModeShortcuts(value)));
+  const migrated = migratePersistedPileKey(migratePersistedPileShortcut(migratePersistedSmartTool(migratePersistedNoteTool(migratePersistedCaptureModeShortcuts(value)))));
   const parsed = snaphubSettingsSchema.safeParse(migrated);
   return parsed.success ? parsed.data : null;
 }
@@ -466,13 +536,47 @@ export function migratePersistedSmartTool(value: unknown): unknown {
   };
 }
 
+/**
+ * Settings saved before the pile existed have no shortcut for it. If one of the user's own shortcuts
+ * already is the pile's default, the pile takes a free one: a duplicate would stop all of them.
+ */
+export function migratePersistedPileShortcut(value: unknown): unknown {
+  if (!isRecord(value) || !isRecord(value.shortcuts) || "pileCapture" in value.shortcuts) return value;
+  const normalize = (shortcut: string): string =>
+    shortcut.toLowerCase().split("+").map((key) => key.trim()).sort().join("+");
+  const used = new Set(Object.values(value.shortcuts).filter((shortcut) => typeof shortcut === "string").map(normalize));
+  const pileCapture = ["T", "Y", "P", "G", "K", "L", "Q"].map((key) => `Alt+Shift+${key}`).find((shortcut) => !used.has(normalize(shortcut)));
+  return pileCapture === undefined ? value : { ...value, shortcuts: { ...value.shortcuts, pileCapture } };
+}
+
+/** The default shortcuts, without the pile's key when one of the user's tools has it. */
+export function defaultShortcutsBeside(toolKeys: SnaphubSettings["toolbar"]["keys"]): SnaphubSettings["shortcuts"] {
+  const { shortcuts } = defaultSnaphubSettings;
+  return Object.values(toolKeys).includes(shortcuts.captureModePile) ? { ...shortcuts, captureModePile: "" } : shortcuts;
+}
+
+/**
+ * Adding to the pile takes Q, unless the user already gave Q to a tool or to another finishing
+ * action: their choice stays, and the pile has no key until they pick one.
+ */
+function migratePersistedPileKey(value: unknown): unknown {
+  if (!isRecord(value) || !isRecord(value.shortcuts)) return value;
+  const { shortcuts } = value;
+  const saved = shortcuts.captureModePile;
+  if (saved === "") return value;
+  const key = typeof saved === "string" && /^[A-Za-z0-9]$/.test(saved) ? saved.toUpperCase() : defaultSnaphubSettings.shortcuts.captureModePile;
+  const toolKeys = isRecord(value.toolbar) && isRecord(value.toolbar.keys) ? Object.values(value.toolbar.keys) : [];
+  const used: unknown[] = [...requiredCaptureModeFields.map((field) => shortcuts[field]), ...toolKeys];
+  return { ...value, shortcuts: { ...shortcuts, captureModePile: used.includes(key) ? "" : key } };
+}
+
 function migratePersistedCaptureModeShortcuts(value: unknown): unknown {
   if (!isRecord(value)) return value;
   const persistedShortcuts = isRecord(value.shortcuts) ? value.shortcuts : {};
   const candidates: Partial<Record<CaptureModeShortcutField, string>> = {};
   const used = new Set<string>();
 
-  for (const field of captureModeShortcutFields) {
+  for (const field of requiredCaptureModeFields) {
     const persistedValue = persistedShortcuts[field];
     if (typeof persistedValue !== "string" || !/^[A-Za-z0-9]$/.test(persistedValue)) continue;
     const normalized = persistedValue.toUpperCase();
@@ -481,7 +585,7 @@ function migratePersistedCaptureModeShortcuts(value: unknown): unknown {
     used.add(normalized);
   }
 
-  for (const field of captureModeShortcutFields) {
+  for (const field of requiredCaptureModeFields) {
     if (candidates[field] !== undefined) continue;
     const replacement = captureModeShortcutFallbacks.find((key) => !used.has(key));
     if (replacement === undefined) return value;

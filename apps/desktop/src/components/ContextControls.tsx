@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { AnnotationStyle, ToolId } from "../domain/annotations";
 import type { CaptureToolbarToolId } from "../domain/settings";
 import { FillStyleControl } from "./FillStyleControl";
+import { tooltipGlass } from "./glass";
 import { LineStyleControl } from "./LineStyleControl";
 import { SketchLevelControl } from "./SketchLevelControl";
 import type { ToolbarToolDefinition } from "./toolbarCatalog";
@@ -14,6 +15,8 @@ type ContextControlsProps = {
   tools: readonly ToolbarToolDefinition[];
   palette: readonly string[];
   showStyleControls: boolean;
+  /** "stack" wraps the controls to the parent's width, for the right-click menu. */
+  layout?: "row" | "stack";
   onStyleChange: (style: AnnotationStyle) => void;
   onToolSelect: (tool: CaptureToolbarToolId) => void;
 };
@@ -25,6 +28,7 @@ export function ContextControls({
   tools,
   palette,
   showStyleControls,
+  layout = "row",
   onStyleChange,
   onToolSelect,
 }: ContextControlsProps): React.JSX.Element {
@@ -33,10 +37,10 @@ export function ContextControls({
   const indicatorIndex = hoveredIndex ?? activeIndex;
 
   return (
-    <div className="grid animate-[toolbar-row-in_150ms_ease-out]">
+    <div className={layout === "row" ? "grid animate-[toolbar-row-in_150ms_ease-out]" : ""}>
     <div
       aria-label="Tool properties"
-      className="flex min-h-0 min-w-max items-center gap-3 px-3 py-2"
+      className={layout === "row" ? "flex min-h-0 min-w-max items-center gap-3 px-3 py-2" : "flex flex-wrap items-center gap-x-3 gap-y-2.5 [&_label]:text-stone-200"}
       role="group"
     >
       {tools.length > 0 ? (
@@ -63,7 +67,7 @@ export function ContextControls({
                 onPointerEnter={() => setHoveredIndex(index)}
               >
                 <Icon aria-hidden="true" size={16} strokeWidth={active ? 2.4 : 1.9} />
-                <span className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-md border border-white/10 bg-stone-950 px-2 py-1 text-[10px] font-medium text-stone-100 shadow-xl group-hover:block group-focus-visible:block">
+                <span className={`pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-md px-2 py-1 text-[10px] font-medium text-stone-100 group-hover:block group-focus-visible:block ${tooltipGlass}`}>
                   {tool.label}
                 </span>
               </button>
@@ -73,7 +77,24 @@ export function ContextControls({
       ) : null}
 
       {tools.length > 0 && showStyleControls ? <div aria-hidden="true" className="h-6 w-px bg-white/10" /> : null}
-      {showStyleControls ? (
+      {showStyleControls && activeTool === "spotlight" ? (
+        <label className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-stone-400">
+          Dim
+          <input
+            aria-label="Spotlight dim"
+            aria-valuetext={`${String(style.spotlightDim)}%`}
+            className="h-1 w-28 cursor-pointer accent-lime-300"
+            max="90"
+            min="10"
+            step="5"
+            type="range"
+            value={style.spotlightDim}
+            onChange={(event) => onStyleChange({ ...style, spotlightDim: Number(event.currentTarget.value) })}
+          />
+          <span aria-hidden="true" className="w-7 text-right tabular-nums tracking-normal text-stone-300">{style.spotlightDim}%</span>
+        </label>
+      ) : null}
+      {showStyleControls && activeTool !== "spotlight" ? (
         <>
           <div className="flex gap-2" role="radiogroup" aria-label="Annotation color">
             {palette.map((color) => (
@@ -90,11 +111,12 @@ export function ContextControls({
             ))}
           </div>
 
-          <label className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-stone-400">
-            Size
+          {/* Stacked, the slider fills the rest of the color row and needs no visible label. */}
+          <label className={`flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-stone-400 ${layout === "row" ? "" : "min-w-16 flex-1"}`}>
+            {layout === "row" ? "Size" : null}
             <input
               aria-label="Tool size"
-              className="h-1 w-20 cursor-pointer accent-lime-300"
+              className={`h-1 cursor-pointer accent-lime-300 ${layout === "row" ? "w-20" : "w-full min-w-0"}`}
               max="24"
               min="1"
               type="range"

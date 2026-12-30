@@ -28,6 +28,7 @@ import {
   hideRecordingBorder,
   listenForAudioFailure,
   listenForRecordRegion,
+  listenForRecordingChanges,
   openCamera,
   openRecordRegion,
   fitRecorder,
@@ -365,6 +366,8 @@ export function RecorderDock(): React.JSX.Element {
     });
   }, [active, drawingRegion]);
 
+  /** True while anything records, whoever started it. */
+  const running = useRef(false);
   const begin = useCallback(async (): Promise<void> => {
     const target =
       settings.mode === "region" && region !== null
@@ -389,6 +392,11 @@ export function RecorderDock(): React.JSX.Element {
       );
       setPhase("recording");
     } catch (cause: unknown) {
+      // An AI app was faster: its recording is the one to show.
+      if (running.current) {
+        setPhase("recording");
+        return;
+      }
       setPhase("setup");
       setError(describeInvokeError(cause, "That recording could not be started"));
       void hideRecordingBorder();
@@ -435,23 +443,29 @@ export function RecorderDock(): React.JSX.Element {
     if (phase !== "recording") return;
     const timer = window.setInterval(() => {
       void recordingStatus()
-        .then((next) => setStats(next))
+        .then((next) => {
+          setStats(next);
+          if (next !== null) setPaused(next.paused);
+        })
         .catch(() => undefined);
     }, 1000);
     return (): void => window.clearInterval(timer);
   }, [phase]);
 
   const finishing = useRef(false);
+  const stoppedElsewhere = useRef(false);
   const finish = useCallback(async (): Promise<void> => {
     if (finishing.current) return;
     finishing.current = true;
     setError(null);
     setPhase("saving");
+    let stopped = false;
     try {
       await hideRecordingBorder().catch(() => undefined);
       await setRecordingPaused(true).catch(() => undefined);
       if (camera) await finishCameraTrack();
       const artifacts = await stopRecording();
+      stopped = true;
       const raw = window.localStorage.getItem(recordingLibraryStorageKey);
       const parsed = raw === null ? null : recordingLibrarySchema.safeParse(JSON.parse(raw) as unknown);
       const existing = parsed?.success === true ? parsed.data : [];
@@ -461,12 +475,50 @@ export function RecorderDock(): React.JSX.Element {
       );
       await closeRecorder();
     } catch (cause: unknown) {
+      // An AI app ended it first and has saved it.
+      if (!stopped && stoppedElsewhere.current) {
+        await closeRecorder().catch(() => undefined);
+        return;
+      }
       setPhase("save-failed");
       setError(describeInvokeError(cause, "That recording could not be saved"));
     } finally {
       finishing.current = false;
     }
   }, [camera]);
+
+  // An AI app can start a recording, which opens this dock, and stop it again.
+  useEffect(() => {
+    const lifetime = { active: true };
+    const showRecording = (): void => {
+      if (!lifetime.active) return;
+      running.current = true;
+      stoppedElsewhere.current = false;
+      setOpenMenu(null);
+      setError(null);
+      setPhase((current) => current === "setup" || current === "counting" ? "recording" : current);
+    };
+    const leave = (): void => {
+      if (!lifetime.active) return;
+      running.current = false;
+      stoppedElsewhere.current = true;
+      if (finishing.current) return;
+      void hideRecordingBorder().catch(() => undefined);
+      void closeRecorder().catch(() => undefined);
+    };
+    const unlisten = listenForRecordingChanges(showRecording, leave);
+    // Listening comes first, so a start in between is not missed.
+    unlisten.then(recordingStatus).then((current) => {
+      if (current === null || !lifetime.active || stoppedElsewhere.current) return;
+      showRecording();
+      setStats(current);
+      setPaused(current.paused);
+    }).catch(() => undefined);
+    return (): void => {
+      lifetime.active = false;
+      unlisten.then((stop) => stop()).catch(() => undefined);
+    };
+  }, []);
 
   useEffect(() => {
     if (phase === "recording" && stats?.ended === true) void finish();

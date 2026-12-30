@@ -2,44 +2,43 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   formatBytes,
   formatDuration,
-  recordingLibrarySchema,
   recordingLibraryStorageKey,
   type RecordingArtifacts,
 } from "../../domain/recording";
+import { projectsChangedEvent } from "../../lib/liveEditors";
+import { addToRecordingLibrary, readRecordingLibrary } from "../../lib/recordingLibrary";
 import { copyRecording, openRecorder, openRecording, pickStudioVideo, recordingSupported, revealRecording } from "../../lib/recordingTauri";
 import { describeInvokeError } from "../../lib/tauri";
-import { ChevronDown, Delete, Film, FolderOpen, Record } from "../icons";
+import { Delete, Film, FolderOpen, Motion, Record } from "../icons";
 import { Button } from "../ui/Button";
+import { cardClass, cardGridClass } from "../ui/CardGrid";
+import { EmptyState } from "../ui/EmptyState";
+import { IconButton } from "../ui/IconButton";
+import { Notice } from "../ui/Notice";
 import { CopyButton } from "../ui/CopyButton";
 import { IconSwapButton } from "../ui/IconSwapButton";
 import { PageHeader } from "../ui/PageHeader";
 import { RecordingPreview } from "./RecordingPreview";
-import { StudioView } from "./StudioView";
 
-/** Reads the recordings the user has made but not yet discarded. */
-function readLibrary(): readonly RecordingArtifacts[] {
-  const raw = window.localStorage.getItem(recordingLibraryStorageKey);
-  if (raw === null) return [];
-  const parsed = recordingLibrarySchema.safeParse(JSON.parse(raw) as unknown);
-  return parsed.success ? parsed.data : [];
-}
+type RecordViewProps = {
+  onEdit: (recording: RecordingArtifacts) => void;
+  onAnimate: (recording: RecordingArtifacts) => void;
+};
 
 /**
- * The Record section, which also owns editing.
+ * The Screen record section: start a recording, and find the ones you made.
  *
  * Starting a recording hands off to a separate always-on-top window, because
  * the dock has to sit over the screen being recorded while staying out of the
- * video itself. Editing stays inline here, so a recording and its editor are
- * one step apart instead of two sections.
+ * video itself. Editing opens in Studio.
  */
-export function RecordView(): React.JSX.Element {
+export function RecordView({ onEdit, onAnimate }: RecordViewProps): React.JSX.Element {
   const [library, setLibrary] = useState<readonly RecordingArtifacts[]>([]);
   const [supported, setSupported] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState<RecordingArtifacts | null>(null);
 
   useEffect(() => {
-    setLibrary(readLibrary());
+    setLibrary(readRecordingLibrary());
     void recordingSupported()
       .then(setSupported)
       .catch(() => setSupported(false));
@@ -50,10 +49,16 @@ export function RecordView(): React.JSX.Element {
   useEffect(() => {
     function onStorage(event: StorageEvent): void {
       if (event.key !== null && event.key !== recordingLibraryStorageKey) return;
-      setLibrary(readLibrary());
+      setLibrary(readRecordingLibrary());
     }
+    // AI control adds recordings from this window, which gets no storage event.
+    const onProjects = (): void => setLibrary(readRecordingLibrary());
     window.addEventListener("storage", onStorage);
-    return (): void => window.removeEventListener("storage", onStorage);
+    window.addEventListener(projectsChangedEvent, onProjects);
+    return (): void => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener(projectsChangedEvent, onProjects);
+    };
   }, []);
 
   async function importVideo(): Promise<void> {
@@ -61,10 +66,8 @@ export function RecordView(): React.JSX.Element {
     try {
       const source = await pickStudioVideo();
       if (source === null) return;
-      const entries = [source, ...readLibrary()];
-      window.localStorage.setItem(recordingLibraryStorageKey, JSON.stringify(entries));
-      setLibrary(entries);
-      setEditing(source);
+      setLibrary(addToRecordingLibrary(source));
+      onEdit(source);
     } catch (cause: unknown) {
       setError(describeInvokeError(cause, "That MP4 could not be imported"));
     }
@@ -123,26 +126,8 @@ export function RecordView(): React.JSX.Element {
     window.localStorage.setItem(recordingLibraryStorageKey, JSON.stringify(next));
   }
 
-  if (editing !== null) {
-    return (
-      <section aria-label="Edit recording" className="flex h-full min-h-full flex-col px-6 py-4">
-        <div className="flex shrink-0 items-center gap-3 border-b border-content/10 pb-3">
-          <Button aria-label="Back to recordings" variant="ghost" onClick={() => setEditing(null)}>
-            <ChevronDown aria-hidden="true" className="-rotate-90" size={14} />
-            Recordings
-          </Button>
-          <p className="text-[12px] tabular-nums text-content/60">{formatDuration(editing.durationSeconds)}</p>
-        </div>
-
-        <div className="flex min-h-0 flex-1 flex-col pt-3">
-          <StudioView initialRecording={editing} />
-        </div>
-      </section>
-    );
-  }
-
   return (
-    <section aria-label="Screen record" className="flex min-h-full flex-col px-6 py-4">
+    <section aria-label="Screen record" className="flex min-h-full flex-col px-7 pb-8 pt-4">
       <PageHeader
         title="Screen record"
         trailing={
@@ -157,35 +142,26 @@ export function RecordView(): React.JSX.Element {
       />
 
       {supported === false ? (
-        <p className="mt-4 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-[13px] text-warning" role="status">
-          Screen recording needs Windows 10 version 2004 or newer.
-        </p>
+        <Notice className="mt-4" tone="warning">Screen recording needs Windows 10 version 2004 or newer.</Notice>
       ) : null}
       {error === null ? null : (
-        <p className="mt-4 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-[13px] text-warning" role="status">
-          {error}
-        </p>
+        <Notice className="mt-4" tone="warning">{error}</Notice>
       )}
 
       <div className="mt-5 min-h-0 flex-1">
         {library.length === 0 ? (
-          <div className="grid h-full place-items-center rounded-lg border border-dashed border-content/15 px-6 py-10 text-center">
-            <div className="max-w-sm">
-              <Film aria-hidden="true" className="mx-auto text-content/30" size={28} />
-              <p className="mt-3 text-[13px] font-semibold text-content">No recordings yet</p>
-              <p className="mt-1 text-[12px] leading-5 text-content/60">
-                Recordings stay on this device until you export them.
-              </p>
-            </div>
-          </div>
+          <EmptyState className="h-full min-h-72" icon={Film} title="No recordings yet">
+            Recordings stay on this device until you export them.
+          </EmptyState>
         ) : (
-          <ul aria-label="Recordings" className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-3">
+          <ul aria-label="Recordings" className={cardGridClass}>
             {library.map((item) => (
               <RecordingCard
                 item={item}
                 key={item.id}
+                onAnimate={onAnimate}
                 onCopy={copy}
-                onEdit={setEditing}
+                onEdit={onEdit}
                 onOpen={(value) => void play(value)}
                 onRemove={remove}
                 onReveal={(value) => void reveal(value)}
@@ -207,11 +183,12 @@ type RecordingCardProps = {
   onCopy: (item: RecordingArtifacts) => Promise<boolean>;
   onReveal: (item: RecordingArtifacts) => void;
   onEdit: (item: RecordingArtifacts) => void;
+  onAnimate: (item: RecordingArtifacts) => void;
   onRemove: (id: string) => void;
 };
 
 /** One recording, with Copy and Show in folder revealed on hover like screenshot cards. */
-function RecordingCard({ item, onOpen, onCopy, onReveal, onEdit, onRemove }: RecordingCardProps): React.JSX.Element {
+function RecordingCard({ item, onOpen, onCopy, onReveal, onEdit, onAnimate, onRemove }: RecordingCardProps): React.JSX.Element {
   const [copied, setCopied] = useState(false);
   const copiedTimer = useRef<number | null>(null);
 
@@ -231,7 +208,7 @@ function RecordingCard({ item, onOpen, onCopy, onReveal, onEdit, onRemove }: Rec
   }
 
   return (
-    <li className="group relative overflow-hidden rounded-lg border border-content/10 bg-content/4">
+    <li className={`${cardClass} group relative`}>
       <RecordingPreview item={item} onOpen={onOpen} />
       <IconSwapButton
         active={false}
@@ -245,10 +222,10 @@ function RecordingCard({ item, onOpen, onCopy, onReveal, onEdit, onRemove }: Rec
       <CopyButton copied={copied} label="Copy this recording" onCopy={() => void copy()} />
       <div className="flex items-center gap-2 px-2.5 py-2">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[13px] font-medium tabular-nums text-content">
+          <p className="truncate text-body font-medium tabular-nums text-content">
             {formatDuration(item.durationSeconds)}, {String(item.width)}×{String(item.height)}
           </p>
-          <p className="truncate text-[12px] tabular-nums text-content/60">
+          <p className="truncate text-label tabular-nums text-content/60">
             {String(item.fps)} fps, {formatBytes(item.stats.bytesWritten)}
             {item.cursorPath === null ? "" : ", cursor track"}
           </p>
@@ -256,14 +233,12 @@ function RecordingCard({ item, onOpen, onCopy, onReveal, onEdit, onRemove }: Rec
         <Button aria-label="Edit this recording" onClick={() => onEdit(item)}>
           Edit
         </Button>
-        <button
-          aria-label="Remove this recording from the list"
-          className="grid size-7 shrink-0 place-items-center rounded text-content/45 outline-none transition-colors duration-120 hover:bg-content/6 hover:text-content focus-visible:ring-2 focus-visible:ring-accent/50 motion-reduce:transition-none"
-          type="button"
-          onClick={() => onRemove(item.id)}
-        >
+        <IconButton label="Animate this recording in Motion" onClick={() => onAnimate(item)}>
+          <Motion aria-hidden="true" size={13} />
+        </IconButton>
+        <IconButton label="Remove this recording from the list" onClick={() => onRemove(item.id)}>
           <Delete aria-hidden="true" size={13} />
-        </button>
+        </IconButton>
       </div>
     </li>
   );

@@ -281,6 +281,8 @@ pub enum CompletionAction {
     Pin,
     /// Renders the capture into the Notes library and leaves the session open.
     NoteImage,
+    /// Adds the capture to the pile instead of copying or saving it.
+    Pile,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]

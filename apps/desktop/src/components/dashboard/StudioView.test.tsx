@@ -3,8 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CursorTrack } from "../../domain/cursorTrack";
 import type { RecordingArtifacts } from "../../domain/recording";
 import type { MediaItem } from "../../domain/showcase";
-import { readStudioProject } from "../../domain/studioProject";
-import { spaceTogglesPlayback, StudioView } from "./StudioView";
+import { newMockup } from "../../domain/mockups";
+import { newStudioProject, readStudioProject, saveStudioProject } from "../../domain/studioProject";
+import { defaultVideoScene } from "../../domain/videoScene";
+import { spaceTogglesPlayback } from "../../lib/playbackKeys";
+import { StudioView } from "./StudioView";
 
 const dunes: MediaItem = { path: "D:/Wallpapers/dunes.jpg", fileName: "dunes.jpg", sizeBytes: 2048, modifiedAt: "2026-12-01T00:00:00.000Z", url: "asset://dunes.jpg" };
 const backgrounds = vi.hoisted(() => ({
@@ -58,7 +61,10 @@ vi.mock("../../lib/recordingTauri", () => ({
 }));
 
 vi.mock("../../lib/tauri", () => ({
+  // No file can be opened, as after it was deleted.
+  importMediaFiles: (): Promise<readonly MediaItem[]> => Promise.resolve([]),
   describeInvokeError: (_error: unknown, fallback: string): string => fallback,
+  listStudioPacks: (): Promise<readonly never[]> => Promise.resolve([]),
 }));
 
 vi.mock("../../lib/videoExport", async (importOriginal) => {
@@ -193,6 +199,31 @@ describe("StudioView", () => {
     expect(screen.queryByRole("button", { name: /Microphone/ })).toBeNull();
   });
 
+  it("changes the click effect, backdrop and tilt, and saves them", async () => {
+    render(<StudioView />);
+    await screen.findByRole("img", { name: "Composed preview" });
+    fireEvent.click(screen.getByRole("button", { name: "Use the moving Silk backdrop" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use the Lagoon colours" }));
+    fireEvent.click(screen.getByRole("button", { name: /^3D tilt/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Tilt the video: Lean back" }));
+
+    fireEvent.click(screen.getByRole("tab", { name: "Show Motion controls" }));
+    expect(await screen.findByRole("button", { name: "Use the Water click effect" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Use the Shockwave click effect" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Calm" }));
+
+    await waitFor(() => {
+      const scene = readStudioProject(window.localStorage, recording.id)?.scene;
+      expect(scene?.scene.background).toMatchObject({ kind: "animated", id: "silk", colors: ["#04202b", "#0b7285", "#3fc1b0", "#d6fff3"] });
+      expect(scene?.tilt.preset).toBe("back");
+      expect(scene?.click.effect).toBe("shockwave");
+      expect(scene?.zoom).toMatchObject({ feel: "calm", transitionSeconds: 0.9 });
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Show nothing on click" }));
+    expect(screen.queryByRole("slider", { name: "Reach" })).toBeNull();
+  });
+
   it("keeps a composition per recording", async () => {
     render(<StudioView />);
     await screen.findByRole("img", { name: "Composed preview" });
@@ -246,13 +277,23 @@ describe("StudioView", () => {
     expect(await screen.findByText("That image could not be used as a background")).toBeVisible();
   });
 
-  it("lists the background images shared with Showcase", async () => {
+  it("lists the background images shared with the image side", async () => {
     backgrounds.loadBackgroundLibrary.mockResolvedValueOnce([dunes]);
     render(<StudioView />);
     const thumbnail = await screen.findByRole("button", { name: "Use dunes.jpg as the background" });
     expect(thumbnail).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(thumbnail);
     expect(thumbnail).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("says when the mockup image is gone, and keeps it in the project", async () => {
+    const scene = defaultVideoScene(10);
+    const mockup = newMockup({ path: "D:/desk.png", name: "desk.png", width: 1600, height: 900 }, null);
+    saveStudioProject(window.localStorage, "rec-1", newStudioProject(recording, { ...scene, frame: { ...scene.frame, frameEnabled: true, mockup } }));
+    render(<StudioView />);
+    expect(await screen.findByText("Mockup image unavailable. Choose it again.")).toBeVisible();
+    expect(screen.getByRole("img", { name: "Composed preview" })).toBeInTheDocument();
+    expect(readStudioProject(window.localStorage, "rec-1")?.scene.frame.mockup).toEqual(mockup);
   });
 
   it("offers both export formats", async () => {

@@ -13,8 +13,9 @@ const actions: readonly { action: CompletionActionId; label: string }[] = [
   { action: "copy", label: "Copy" },
   { action: "copy-and-save", label: "Copy & Save" },
   { action: "save", label: "Save" },
+  { action: "pile", label: "Add to pile" },
   { action: "pin", label: "Pin" },
-  { action: "showcase", label: "Save & Showcase" },
+  { action: "showcase", label: "Save & open in Studio" },
 ];
 
 function handlers(onAction: (id: CompletionActionId) => void, canReadText = false): CompletionHandlers {
@@ -22,6 +23,7 @@ function handlers(onAction: (id: CompletionActionId) => void, canReadText = fals
     copyShortcut: "C",
     copyAndSaveShortcut: "A",
     saveShortcut: "S",
+    pileShortcut: "Q",
     disabled: false,
     canReadText,
     onAction,

@@ -74,4 +74,31 @@ describe("ContextControls", () => {
     renderControls("pencil");
     expect(screen.queryByRole("radiogroup", { name: "Line style" })).toBeNull();
   });
+
+  it("drops the visible size label when stacked but keeps its accessible name", () => {
+    const props = {
+      activeTool: "line" as const,
+      palette: defaultSnaphubSettings.palette,
+      showStyleControls: true,
+      style: defaultAnnotationStyle,
+      tools: [],
+      onStyleChange: vi.fn(),
+      onToolSelect: vi.fn(),
+    };
+    const view = render(<ContextControls {...props} />);
+    expect(screen.getByText("Size")).toBeVisible();
+    view.rerender(<ContextControls {...props} layout="stack" />);
+    expect(screen.queryByText("Size")).toBeNull();
+    expect(screen.getByRole("slider", { name: "Tool size" })).toBeVisible();
+  });
+
+  it("offers only a dim slider for the spotlight", () => {
+    const onStyleChange = renderControls("spotlight");
+    const slider = screen.getByRole("slider", { name: "Spotlight dim" });
+    expect(slider).toHaveValue("60");
+    expect(screen.queryByRole("radiogroup", { name: "Annotation color" })).toBeNull();
+    expect(screen.queryByRole("slider", { name: "Tool size" })).toBeNull();
+    fireEvent.change(slider, { target: { value: "80" } });
+    expect(onStyleChange).toHaveBeenCalledWith(expect.objectContaining({ spotlightDim: 80 }));
+  });
 });

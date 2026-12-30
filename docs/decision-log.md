@@ -1,5 +1,37 @@
 # Decision Log
 
+## 2026-12-26 - Motion camera timing
+
+- **Confirmed:** the camera move in a shot follows the length of the shot and can be set in seconds, as can the glide between shots. Implemented; a check in the running app is pending.
+- **Confirmed:** films saved before this keep their timing exactly. "Use smoother timing" changes a whole film at once and can be undone.
+- **Provisional:** by default the move starts after 10% of the shot and fills 87% of what is left; a glide takes 1.8 seconds.
+
+## 2026-12-25 - Device mockups, Motion and AI control
+
+- **Confirmed:** Studio puts images and video on devices CapKit draws itself: six unbranded ones and ten real models without logos. A note says the makers did not approve them.
+- **Confirmed:** Studio also takes the user's own mockup image. CapKit finds a see-through screen or asks for its four corners, keeps only the path, and never changes the file.
+- **Confirmed:** photo mockups and 3D device models are optional downloads, only with licences that allow it. The list is fixed in the app, a file is fetched only when the user chooses it, and nothing about the user is sent. Seven Burst photos and four 3D models are implemented.
+- **Confirmed:** Motion is its own sidebar section after Studio, with editable templates and a full timeline. Implemented; its films have no sound for now.
+- **Confirmed:** AI control runs only while CapKit is open and only on this computer. It is off until turned on, asks before each screenshot or recording, and never changes, overwrites or deletes the user's files. Implemented; exports go to an `AI exports` folder inside the save folder, and downloads need approval too.
+- **Think Later:** captions, editing by transcript, and removing the camera background.
+
+## 2026-12-25 - Showcase and the video editor become one Studio
+
+- **Confirmed:** Studio is one section with an Image / Video switch and shared style settings. Only video has a timeline. The sidebar is Screenshots, Screen record, Studio, Settings.
+- **Confirmed:** the capture action is called Save & open in Studio. It still runs only on request, so the direct capture workflow is unchanged.
+- **Superseded:** the 2026-07 navigation decision that kept Showcase image-only and Studio separate, and the later layout with Studio inside Record.
+
+## 2026-12-24 - Context menu capture layout, and Spotlight dims its surroundings
+
+- **Confirmed:** the capture toolbar gains a third layout, Context menu. It opens on right-click only, so left-click keeps moving, drawing and placing text. Nothing is visible around the selection while it is closed, except a hint until its first use.
+- **Confirmed:** the menu also opens by itself once per capture, when the area is ready. It does not follow the pointer or reappear when the pointer stops, because it would cover the image being drawn on.
+- **Confirmed:** Settings can turn off the automatic menu, which suits small screenshots, and can hide the menu's style options. Both are on by default.
+- **Confirmed:** with a drawing tool selected, the cursor is a small crosshair with the tool's icon. This refines the earlier decision that one configured cursor stays active inside the frame; Select still uses it.
+- **Confirmed:** Start with (Settings, all layouts) selects the last used tool (default), Select, or a favourite once the area is ready.
+- **Confirmed:** the user picks the menu's look in Settings: Icon panel (default) or List with submenus.
+- **Confirmed:** Spotlight keeps its area clear and dims the rest of the selection, starting at 60% and adjustable. This replaces the accent-coloured rectangle.
+- **Confirmed:** one tray click opens the dashboard, including after a background start.
+
 ## 2026-12-08 - Editable cursor and a single-track Studio timeline
 
 - **Confirmed:** Editable cursor is the default. A raw MP4 opens with mixed system and mic audio. Studio preview and export render the editable pointer; System cursor mode includes the Windows pointer in the raw file.

@@ -1,5 +1,8 @@
+mod ai;
 mod domain;
 mod error;
+mod mcp;
+mod pile;
 mod platform;
 mod services;
 
@@ -7,7 +10,10 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     str::FromStr,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -23,12 +29,15 @@ use error::SnaphubError;
 use platform::StartupBackend;
 use platform::plugin_startup::PluginStartup;
 use platform::xcap_backend::{XcapPlatformBackend, display_bounds};
+use services::ai_control::AiControl;
 use services::browser_link::{
     BrowserLinkService, BrowserLinkStatusDto, InspectResultDto, InspectTarget, PairingCodeDto,
     SensitiveMatchDto,
 };
 use services::capture::CaptureService;
 use services::notes::{DeliverNoteRequest, DeliveryDto, NoteSummaryDto, NotesStore};
+use services::packs::{self, PackItemDto, PackProgressDto, PackStore};
+use services::pile::PileService;
 use services::recording::RecordingService;
 use services::scrolling::stitch_vertical;
 use services::updates::{
@@ -107,6 +116,7 @@ struct ShortcutSettingsDto {
     capture_and_save: String,
     on_screen_toggle: String,
     record_toggle: String,
+    pile_capture: String,
 }
 
 #[derive(Clone)]
@@ -117,6 +127,7 @@ struct RegisteredShortcuts {
     capture_and_save: Shortcut,
     on_screen_toggle: Shortcut,
     record_toggle: Shortcut,
+    pile_capture: Shortcut,
 }
 
 #[derive(Clone, Copy)]
@@ -126,6 +137,7 @@ enum ShortcutAction {
     Save,
     OnScreen,
     RecordToggle,
+    Pile,
 }
 
 struct ShortcutConfiguration(Mutex<RegisteredShortcuts>);
@@ -283,15 +295,29 @@ fn dashboard_supports_glass() -> bool {
     }
 }
 
+/// Set by the first `show_dashboard` call: someone asked to see the dashboard.
+static DASHBOARD_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+/// Set while the dashboard exists only because an AI app needed its page. Nobody asked to see it,
+/// so it stays hidden and is closed again when the AI app is done.
+static DASHBOARD_FOR_AI: AtomicBool = AtomicBool::new(false);
+
+/// A sign-in launch keeps only its own startup window hidden. Once the dashboard has been asked
+/// for (tray, second launch, Showcase), a page that reports ready must appear, otherwise the
+/// first tray click builds a window that stays invisible and a second click is needed.
+fn dashboard_stays_hidden(launched_in_background: bool, requested: bool) -> bool {
+    launched_in_background && !requested
+}
+
 #[tauri::command]
-fn dashboard_ready(
-    app: AppHandle,
-    pending: tauri::State<'_, PendingShowcase>,
-) -> Result<(), SnaphubError> {
-    // A capture sent to Showcase is an explicit request to see the dashboard,
-    // even in a session that started hidden at sign-in.
-    let showcase_requested = pending.0.lock().is_ok_and(|slot| slot.is_some());
-    if launched_in_background() && !showcase_requested {
+fn dashboard_ready(app: AppHandle) -> Result<(), SnaphubError> {
+    if DASHBOARD_FOR_AI.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    if dashboard_stays_hidden(
+        launched_in_background(),
+        DASHBOARD_REQUESTED.load(Ordering::SeqCst),
+    ) {
         return Ok(());
     }
     show_dashboard(&app)
@@ -436,6 +462,9 @@ async fn complete_capture(
     let action = request.action;
     let worker_app = app.clone();
     let mut result = tauri::async_runtime::spawn_blocking(move || {
+        if matches!(request.action, CompletionAction::Pile) {
+            worker_app.state::<PileService>().ensure_room()?;
+        }
         worker_app.state::<CaptureService>().complete(&request)
     })
     .await
@@ -457,12 +486,10 @@ async fn complete_capture(
         emit_capture_saved(&app, path);
     }
     let hide_warning = hide_capture_window_with_recovery(&app);
-    let pin_result = if matches!(action, CompletionAction::Pin)
-        && let Some(path) = result.output_path.as_deref()
-    {
-        create_pin_window(&app, path)
-    } else {
-        Ok(())
+    let window_result = match (action, result.output_path.as_deref()) {
+        (CompletionAction::Pin, Some(path)) => create_pin_window(&app, path),
+        (CompletionAction::Pile, Some(path)) => pile::add_shot(&app, PathBuf::from(path)).await,
+        _ => Ok(()),
     };
     apply_post_commit_cleanup(
         &mut result,
@@ -470,7 +497,12 @@ async fn complete_capture(
         app.state::<CaptureService>()
             .finalize_committed(&session_id),
     );
-    pin_result?;
+    // The overlay is already gone, so an error would only leave its page waiting.
+    if let Err(error) = window_result {
+        eprintln!("SH-CAPTURE-WINDOW-001: {error}");
+        result.cleanup_warning =
+            merge_cleanup_warning(result.cleanup_warning.take(), Some(error.to_string()));
+    }
     Ok(result)
 }
 
@@ -507,13 +539,16 @@ async fn retry_capture_save(
 }
 
 #[tauri::command]
-fn pick_capture_color(
+async fn pick_capture_color(
     window: WebviewWindow,
-    service: tauri::State<'_, CaptureService>,
+    app: AppHandle,
     request: PickColorRequest,
 ) -> Result<PickedColorDto, SnaphubError> {
     ensure_capture_window(&window)?;
-    service.pick_color(&request)
+    // Copying can wait for another app, so not on the main thread.
+    tauri::async_runtime::spawn_blocking(move || app.state::<CaptureService>().pick_color(&request))
+        .await
+        .map_err(|error| SnaphubError::Capture(error.to_string()))?
 }
 
 #[tauri::command]
@@ -612,13 +647,14 @@ fn pinned_capture_path(
 }
 
 #[tauri::command]
-fn copy_pinned_capture(
-    service: tauri::State<'_, CaptureService>,
-    registry: tauri::State<'_, PinnedCaptureRegistry>,
-    label: String,
-) -> Result<(), SnaphubError> {
-    let path = pinned_path_for_label(&registry, &label)?;
-    service.copy_image_path(Path::new(&path))
+async fn copy_pinned_capture(app: AppHandle, label: String) -> Result<(), SnaphubError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = pinned_path_for_label(&app.state::<PinnedCaptureRegistry>(), &label)?;
+        app.state::<CaptureService>()
+            .copy_image_path(Path::new(&path))
+    })
+    .await
+    .map_err(|error| SnaphubError::Export(error.to_string()))?
 }
 
 #[tauri::command]
@@ -826,15 +862,26 @@ fn start_saved_capture_drag(
     path: String,
 ) -> Result<(), SnaphubError> {
     let validated = service.validated_saved_capture(Path::new(&path))?;
+    let preview = service.drag_preview_path(&validated);
+    drag_file_out(&window, validated, preview).map(drop)
+}
+
+/// Starts a native file drag from `window`, copying `file` wherever it is dropped.
+/// Starts a native drag. The receiver hears when it is over: Windows holds the main thread until then.
+fn drag_file_out(
+    window: &WebviewWindow,
+    file: PathBuf,
+    preview: PathBuf,
+) -> Result<std::sync::mpsc::Receiver<()>, SnaphubError> {
     #[cfg(target_os = "windows")]
     {
-        let preview = service.drag_preview_path(&validated);
+        let (ended, end) = std::sync::mpsc::channel();
         let dragged = window.clone();
         window
             .run_on_main_thread(move || {
                 let result = drag::start_drag(
                     &dragged,
-                    drag::DragItem::Files(vec![validated]),
+                    drag::DragItem::Files(vec![file]),
                     drag::Image::File(preview),
                     |_result, _position| {},
                     drag::Options {
@@ -845,14 +892,16 @@ fn start_saved_capture_drag(
                 if let Err(error) = result {
                     eprintln!("SH-DRAG-001: {error}");
                 }
+                let _ = ended.send(());
             })
+            .map(|()| end)
             .map_err(|error| SnaphubError::Window(error.to_string()))
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (window, validated);
+        let _ = (window, file, preview);
         Err(SnaphubError::Window(
-            "Dragging captures is not implemented on this platform".into(),
+            "Dragging files is not implemented on this platform".into(),
         ))
     }
 }
@@ -975,35 +1024,8 @@ fn notes_start_drag(
             "This note has no screenshot to drag".into(),
         ));
     }
-    #[cfg(target_os = "windows")]
-    {
-        let preview = service.drag_preview_path(&image);
-        let dragged = window.clone();
-        window
-            .run_on_main_thread(move || {
-                let result = drag::start_drag(
-                    &dragged,
-                    drag::DragItem::Files(vec![exported]),
-                    drag::Image::File(preview),
-                    |_result, _position| {},
-                    drag::Options {
-                        skip_animatation_on_cancel_or_failure: false,
-                        mode: drag::DragMode::Copy,
-                    },
-                );
-                if let Err(error) = result {
-                    eprintln!("SH-DRAG-001: {error}");
-                }
-            })
-            .map_err(|error| SnaphubError::Window(error.to_string()))
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = (window, service, exported);
-        Err(SnaphubError::Window(
-            "Dragging notes is not implemented on this platform".into(),
-        ))
-    }
+    let preview = service.drag_preview_path(&image);
+    drag_file_out(&window, exported, preview).map(drop)
 }
 
 /// Grants the webview read access to images the user explicitly picked from disk.
@@ -1185,6 +1207,11 @@ async fn complete_scrolling_capture(
                 "Notes are available only for a selected region".into(),
             ));
         }
+        CompletionAction::Pile => {
+            return Err(SnaphubError::Capture(
+                "The pile is available only for a selected region".into(),
+            ));
+        }
         CompletionAction::Pin => {
             let image = image::open(&source)
                 .map_err(SnaphubError::export)?
@@ -1257,12 +1284,14 @@ impl RegisteredShortcuts {
         let capture_and_save = parse_shortcut(&settings.capture_and_save)?;
         let on_screen_toggle = parse_shortcut(&settings.on_screen_toggle)?;
         let record_toggle = parse_shortcut(&settings.record_toggle)?;
+        let pile_capture = parse_shortcut(&settings.pile_capture)?;
         let shortcuts = [
             capture,
             capture_and_copy,
             capture_and_save,
             on_screen_toggle,
             record_toggle,
+            pile_capture,
         ];
         let has_duplicate = shortcuts
             .iter()
@@ -1280,16 +1309,18 @@ impl RegisteredShortcuts {
             capture_and_save,
             on_screen_toggle,
             record_toggle,
+            pile_capture,
         })
     }
 
-    fn shortcuts(&self) -> [Shortcut; 5] {
+    fn shortcuts(&self) -> [Shortcut; 6] {
         [
             self.capture,
             self.capture_and_copy,
             self.capture_and_save,
             self.on_screen_toggle,
             self.record_toggle,
+            self.pile_capture,
         ]
     }
 
@@ -1304,6 +1335,8 @@ impl RegisteredShortcuts {
             Some(ShortcutAction::OnScreen)
         } else if shortcut == &self.record_toggle {
             Some(ShortcutAction::RecordToggle)
+        } else if shortcut == &self.pile_capture {
+            Some(ShortcutAction::Pile)
         } else {
             None
         }
@@ -1326,6 +1359,7 @@ fn default_shortcuts() -> ShortcutSettingsDto {
         capture_and_save: "Alt+Shift+D".into(),
         on_screen_toggle: "Alt+Shift+A".into(),
         record_toggle: "Alt+Shift+R".into(),
+        pile_capture: "Alt+Shift+T".into(),
     }
 }
 
@@ -1809,14 +1843,61 @@ fn emit_capture_request(app: &AppHandle) {
 
 /// Builds a WebView window: never call from a synchronous command or an event handler on Windows (deadlock). Use an async command or spawn_blocking.
 fn show_dashboard(app: &AppHandle) -> Result<(), SnaphubError> {
-    if let Some(window) = app.get_webview_window("dashboard") {
-        window
-            .show()
-            .map_err(|error| SnaphubError::Window(error.to_string()))?;
-        let _ = window.set_focus();
+    DASHBOARD_REQUESTED.store(true, Ordering::SeqCst);
+    DASHBOARD_FOR_AI.store(false, Ordering::SeqCst);
+    if reveal_dashboard(app)? {
         return Ok(());
     }
+    match build_dashboard(app) {
+        Ok(()) => Ok(()),
+        // An AI app's request can build the same window at the same moment.
+        Err(error) => match reveal_dashboard(app) {
+            Ok(true) => Ok(()),
+            _ => Err(error),
+        },
+    }
+}
 
+/// Shows the dashboard if it exists, and says whether it does.
+fn reveal_dashboard(app: &AppHandle) -> Result<bool, SnaphubError> {
+    let Some(window) = app.get_webview_window("dashboard") else {
+        return Ok(false);
+    };
+    window
+        .show()
+        .map_err(|error| SnaphubError::Window(error.to_string()))?;
+    let _ = window.set_focus();
+    Ok(true)
+}
+
+/// Opens the dashboard's page without showing it, for an AI app's request while it is closed.
+///
+/// Builds a WebView window: the same threading rule as `show_dashboard` applies.
+pub(crate) fn open_dashboard_unseen(app: &AppHandle) -> Result<(), SnaphubError> {
+    if app.get_webview_window("dashboard").is_some() {
+        return Ok(());
+    }
+    DASHBOARD_FOR_AI.store(true, Ordering::SeqCst);
+    build_dashboard(app).or_else(|error| {
+        if app.get_webview_window("dashboard").is_some() {
+            return Ok(());
+        }
+        DASHBOARD_FOR_AI.store(false, Ordering::SeqCst);
+        Err(error)
+    })
+}
+
+/// Closes a dashboard that `open_dashboard_unseen` made and nobody has asked to see since.
+pub(crate) fn close_unseen_dashboard(app: &AppHandle) {
+    if DASHBOARD_FOR_AI.swap(false, Ordering::SeqCst)
+        && let Some(window) = app.get_webview_window("dashboard")
+        && let Err(error) = window.destroy()
+    {
+        eprintln!("SH-DASHBOARD-003: {error}");
+    }
+}
+
+fn build_dashboard(app: &AppHandle) -> Result<(), SnaphubError> {
     // Closing destroys the dashboard to keep the resident process small, so this rebuild must
     // match the first launch exactly: same config entry (undecorated, transparent, hidden until
     // the page is ready) and the same glass. A hand-written builder drifted from tauri.conf.json
@@ -1945,6 +2026,7 @@ async fn stop_recording(app: AppHandle) -> Result<RecordingArtifactsDto, Snaphub
     let _ = app
         .asset_protocol_scope()
         .allow_directory(&artifacts.directory, false);
+    ai::recording_ended();
     let _ = app.emit("snaphub://recording-stopped", artifacts.clone());
     Ok(artifacts)
 }
@@ -1954,7 +2036,9 @@ async fn cancel_recording(app: AppHandle) -> Result<(), SnaphubError> {
     tauri::async_runtime::spawn_blocking(move || app.state::<RecordingService>().cancel())
         .await
         .map_err(|error| SnaphubError::Record(format!("Recording worker failed: {error}")))
-        .and_then(|result| result)
+        .and_then(|result| result)?;
+    ai::recording_ended();
+    Ok(())
 }
 
 /// Where new screen recordings are saved. The folder is opted into the asset
@@ -2071,6 +2155,54 @@ fn ensure_studio(window: &tauri::WebviewWindow) -> Result<(), SnaphubError> {
 }
 
 #[tauri::command]
+fn studio_packs(
+    window: tauri::WebviewWindow,
+    store: tauri::State<'_, PackStore>,
+) -> Result<Vec<PackItemDto>, SnaphubError> {
+    ensure_studio(&window)?;
+    Ok(store.list())
+}
+
+#[tauri::command]
+async fn download_studio_pack(
+    window: tauri::WebviewWindow,
+    store: tauri::State<'_, PackStore>,
+    id: String,
+) -> Result<PackItemDto, SnaphubError> {
+    ensure_studio(&window)?;
+    store
+        .download(&id, |percent| {
+            let progress = PackProgressDto {
+                id: id.clone(),
+                percent,
+            };
+            let _ = window.emit_to(window.label(), packs::PROGRESS_EVENT, progress);
+        })
+        .await
+}
+
+#[tauri::command]
+fn cancel_studio_pack(
+    window: tauri::WebviewWindow,
+    store: tauri::State<'_, PackStore>,
+    id: String,
+) -> Result<(), SnaphubError> {
+    ensure_studio(&window)?;
+    store.cancel(&id);
+    Ok(())
+}
+
+#[tauri::command]
+fn remove_studio_pack(
+    window: tauri::WebviewWindow,
+    store: tauri::State<'_, PackStore>,
+    id: String,
+) -> Result<PackItemDto, SnaphubError> {
+    ensure_studio(&window)?;
+    store.remove(&id)
+}
+
+#[tauri::command]
 fn begin_studio_export(
     window: tauri::WebviewWindow,
     service: tauri::State<'_, services::studio::StudioExport>,
@@ -2141,7 +2273,7 @@ async fn finish_studio_export(
     app: AppHandle,
     id: String,
     #[cfg(target_os = "windows")] mut audio: Option<platform::windows_recorder::mux::AudioPlan>,
-) -> Result<u64, SnaphubError> {
+) -> Result<services::studio::ExportedFile, SnaphubError> {
     ensure_studio(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
         app.state::<services::studio::StudioExport>()
@@ -3073,6 +3205,11 @@ fn fit_recorder(
     Ok(())
 }
 
+/// Runs the helper an AI app starts, instead of the app.
+pub fn run_mcp() -> ! {
+    mcp::run()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let backend = Arc::new(XcapPlatformBackend::default());
@@ -3117,6 +3254,7 @@ pub fn run() {
                         .and_then(|configuration| configuration.action_for(received));
                     match action {
                         Some(ShortcutAction::Capture) => emit_capture_request(app),
+                        Some(ShortcutAction::Pile) => pile::toggle(app),
                         Some(ShortcutAction::Copy) => {
                             run_quick_capture(app, CompletionAction::Copy);
                         }
@@ -3131,9 +3269,12 @@ pub fn run() {
                 })
                 .build(),
         )
+        .manage(pile::PileTray::new(backend.clone()))
+        .manage(PileService::new(services::capture::pile_directory()))
         .manage(CaptureService::new(backend))
         .manage(recording_service())
         .manage(services::studio::StudioExport::default())
+        .manage(ai::Approval::default())
         .manage(ShortcutConfiguration(Mutex::new(shortcuts)))
         .manage(PinnedCaptureRegistry(Mutex::new(HashMap::new())))
         .manage(RecordRegionRegistry(Mutex::new(None)))
@@ -3210,6 +3351,10 @@ pub fn run() {
             list_recording_sources,
             list_audio_devices,
             import_studio_video,
+            studio_packs,
+            download_studio_pack,
+            cancel_studio_pack,
+            remove_studio_pack,
             begin_studio_export,
             write_studio_export,
             studio_export_size,
@@ -3248,9 +3393,47 @@ pub fn run() {
             open_camera_privacy_settings,
             get_startup_state,
             set_startup_enabled,
-            open_startup_settings
+            open_startup_settings,
+            pile::pile_open,
+            pile::pile_show,
+            pile::pile_watch_copies,
+            pile::pile_view,
+            pile::pile_view_open,
+            pile::pile_view_show,
+            pile::pile_view_close,
+            pile::pile_select,
+            pile::pile_drop,
+            pile::pile_hide,
+            pile::pile_remove,
+            pile::pile_drag,
+            pile::pile_close,
+            pile::pile_undo_close,
+            pile::pile_finish,
+            pile::pile_dismiss,
+            ai::ai_status,
+            ai::ai_set_enabled,
+            ai::ai_ready,
+            ai::ai_respond,
+            ai::ai_progress,
+            ai::ai_show_dashboard,
+            ai::ai_open_media,
+            ai::ai_list_folder,
+            ai::ai_save_image,
+            ai::ai_begin_export,
+            ai::ai_download_pack,
+            ai::ai_screens,
+            ai::ai_take_screenshot,
+            ai::ai_start_recording,
+            ai::ai_stop_recording,
+            ai::ai_pause_recording
         ])
         .setup(move |app| {
+            // Pasting from the pile needs its files until now; a new run starts empty.
+            let pile_app = app.handle().clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                pile_app.state::<PileService>().clear_files();
+            });
+
             // Developer tools: the browser link reads its settings now and listens only when on.
             let link = BrowserLinkService::new(
                 app.handle().clone(),
@@ -3265,6 +3448,19 @@ pub fn run() {
             app.state::<CaptureService>()
                 .set_notes_images_directory(notes.images_directory());
             app.manage(notes);
+
+            // AI control: reads its switch now and listens only when it is on.
+            let control = AiControl::new(
+                Box::new(ai::DashboardHost(app.handle().clone())),
+                app.path().app_config_dir()?.join("ai-control.json"),
+            );
+            app.manage(control.clone());
+            tauri::async_runtime::spawn(async move { control.resume().await });
+
+            // Optional Studio downloads. Nothing is created or fetched until one is chosen.
+            app.manage(PackStore::new(
+                app.path().app_local_data_dir()?.join("packs"),
+            ));
 
             if let Some(window) = app.get_webview_window("dashboard") {
                 apply_dashboard_glass(&window);
@@ -3404,6 +3600,10 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() == "dashboard" && matches!(event, tauri::WindowEvent::Destroyed) {
+                DASHBOARD_FOR_AI.store(false, Ordering::SeqCst);
+                window.app_handle().state::<AiControl>().page_gone();
+            }
             if window.label() == "capture"
                 && let tauri::WindowEvent::CloseRequested { api, .. } = event
             {
@@ -3417,6 +3617,12 @@ pub fn run() {
                 if let Err(error) = close_on_screen_mode(window.app_handle()) {
                     eprintln!("SH-ONSCREEN-CLOSE-002: {error}");
                 }
+            }
+            if pile::is_tray(window.label())
+                && let tauri::WindowEvent::CloseRequested { api, .. } = event
+            {
+                api.prevent_close();
+                pile::close_requested(window.app_handle());
             }
             if window.label().starts_with("pin-")
                 && let tauri::WindowEvent::CloseRequested { api, .. } = event
@@ -3478,8 +3684,19 @@ mod shortcut_tests {
             capture_and_save: "Alt+Shift+D".into(),
             on_screen_toggle: "Alt+Shift+A".into(),
             record_toggle: "Alt+Shift+R".into(),
+            pile_capture: "Alt+Shift+T".into(),
         });
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn maps_the_pile_shortcut() {
+        let parsed = RegisteredShortcuts::parse(default_shortcuts()).unwrap();
+        assert!(parsed.shortcuts().contains(&parsed.pile_capture));
+        assert!(matches!(
+            parsed.action_for(&parsed.pile_capture),
+            Some(ShortcutAction::Pile)
+        ));
     }
 
     #[test]
@@ -3871,6 +4088,13 @@ mod recorder_layout_tests {
 
 #[cfg(test)]
 mod window_config_tests {
+    #[test]
+    fn a_background_launch_hides_only_the_dashboard_nobody_asked_for() {
+        assert!(super::dashboard_stays_hidden(true, false));
+        assert!(!super::dashboard_stays_hidden(true, true));
+        assert!(!super::dashboard_stays_hidden(false, false));
+    }
+
     #[test]
     fn capture_window_disables_the_undecorated_shadow() {
         let config = serde_json::from_str::<serde_json::Value>(include_str!("../tauri.conf.json"))

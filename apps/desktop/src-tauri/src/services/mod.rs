@@ -1,8 +1,12 @@
+pub mod ai_control;
+pub mod ai_files;
 pub mod browser_link;
 pub mod capture;
 pub mod media;
 pub mod notes;
+pub mod packs;
 pub mod paths;
+pub mod pile;
 pub mod recording;
 pub mod scrolling;
 pub mod studio;

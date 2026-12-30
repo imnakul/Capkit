@@ -28,7 +28,8 @@
 - **Implemented:** Selection resize handles and click-drag movement after selection.
 - **Implemented:** Hover highlighting and click selection for windows.
 - **Implemented:** Optional Windows UI Automation inner-control detection where the target exposes semantic accessibility rectangles, plus a bounded screenshot-only visual-region fallback for browser buttons, cards, and other stable rectangular surfaces.
-- **Implemented:** Toggleable crosshair, dimensions, magnifier, snapping, window detection, overlay tint, and custom capture cursor.
+- **Implemented:** Toggleable crosshair, dimensions, magnifier, snapping, window detection, overlay tint, and custom capture cursor with the selected tool's icon.
+- **Implemented:** Start with: the last used tool, Select, or a favourite is selected once the area is ready.
 - **Implemented:** Adaptive contextual toolbar placement near the selected frame, including edge clamping/flipping.
 - **Partial:** Mixed-DPI hardware, HDR/SDR, cross-monitor selection, elevated applications, browser DOM/CSS semantic labels, and custom canvas region fidelity still need physical validation. The visual fallback intentionally returns geometry, not live DOM/CSS metadata.
 
@@ -44,6 +45,7 @@ The editor is in-place: the selected pixels remain the immutable source while an
 - **Implemented:** Undo and redo with typed scene history.
 - **Implemented:** Individual toolbar mode with per-tool toggles.
 - **Implemented:** Group toolbar mode with ordered rows, drag/reorder, default-first tool semantics, add/remove row, and disabled-tool pool.
+- **Implemented:** Context menu toolbar mode: every tool and action in a menu that opens once by itself (optional), then on right-click, with optional style controls, as an icon panel or a list with submenus.
 - **Implemented:** Hover-revealed submenus, options-first ordering, separated color rings, size control, submenu edge flipping, and smooth toolbar/subtoolbar motion.
 - **Implemented:** Copy, Copy & Save, Save, Pin, Cancel, scrolling capture, and keyboard `C`/`A`/`S` selected-region completion actions. The combined action renders once for identical clipboard/PNG pixels and retains a save-only retry after a post-copy file failure.
 
@@ -57,7 +59,7 @@ The editor is in-place: the selected pixels remain the immutable source while an
 - **Implemented:** CapKit filename generation for normal, scrolling, pinned, and direct-save workflows.
 - **Implemented:** Always-on-top pinned capture windows with drag handle movement, resize, rotate, opacity, lock, copy, save, Escape/button close, taskbar close routing, and temporary-file cleanup.
 - **Partial:** Pin duplication and packaged-build pin lifecycle still require physical validation.
-- **Implemented:** Dashboard local workspace indexes explicitly saved images, shows the save path and file count, caches thumbnails, opens the folder, opens images with the Windows default handler/Open With, and supports View, Showcase, disabled Cloud upload, and confirmed Delete context actions.
+- **Implemented:** Dashboard local workspace indexes explicitly saved images, shows the save path and file count, caches thumbnails, opens the folder, opens images with the Windows default handler/Open With, and supports View, Open in Studio, disabled Cloud upload, and confirmed Delete context actions.
 - **Implemented:** Clipboard-only captures are not indexed.
 
 ## Scrolling capture
@@ -80,27 +82,47 @@ The editor is in-place: the selected pixels remain the immutable source while an
 - **Implemented:** Settings for drawing color, stroke size, spotlight size, cursor preset, unique number-key shortcuts, live/frozen behavior, and drawing persistence.
 - **Partial:** Physical latency, accessibility, and broad application compatibility remain validation work.
 
-## Showcase and visual asset studio
+## Studio: images
 
-- **Implemented:** Full-width Showcase workspace with saved-capture selection.
-- **Implemented:** Background enable/disable, solid colors, gradients, wallpapers, custom colors, independent top/right/bottom/left padding, linked padding, roundedness, frames, glass/browser/device treatments, shadows, image effects, title/note layers, local preset save/reset, and export composition.
+- **Implemented:** Full-width image side of Studio with saved-capture selection and still frames of the moving backdrops.
+- **Implemented:** Background enable/disable, solid colors, gradients, wallpapers, custom colors, independent top/right/bottom/left padding, linked padding, roundedness, frames, glass/browser treatments, shadows, image effects, title/note layers, local preset save/reset, and export composition.
 - **Implemented:** Image dragging, zoom, four-direction positioning, tilt, and perspective/depth controls.
+- **Implemented:** Device mockups for images and video: six unbranded devices, ten real models, colours, upright or sideways, fill or show all, screen reflection and a browser address. A check in the running app is pending.
+- **Implemented:** Your own mockup image for images and video: a see-through screen is found by itself, otherwise four corners are placed by hand; fill, show all or stretch, in front or behind, with perspective. A check in the running app is pending.
+- **Implemented:** Seven photo mockups as optional downloads from Burst, with the screens already placed. Fetched only when chosen; nothing about the user is sent. A check in the running app is pending.
 - **Partial:** The full Studio roadmap and broad export fidelity still need manual validation.
 
-## Recording and Studio
+## Recording and Studio: video
 
 - **Implemented:** Display, window, and region recording sources.
 - **Implemented:** Countdown, single-row draggable floating dock exclusion from the recording, H.264 Media Foundation capture, 24/30/60 fps plus a Native rate following the display refresh rate, system-audio and microphone AAC sidecars, cursor/click track, pause/resume, and recording status.
-- **Implemented:** Studio trim, shared Showcase treatment, cursor smoothing, automatic zoom-on-click keyframes, webcam recorded as its own circle/square/rounded track with free placement, MP4 WebCodecs export, and GIF export.
+- **Implemented:** Studio trim, image styling shared with the image side, cursor smoothing, automatic zoom-on-click keyframes, webcam recorded as its own circle/square/rounded track with free placement, MP4 WebCodecs export, and GIF export.
 - **Implemented:** Recordings save under `Videos\CapKit` by default, configurable with choose/open/reset in Settings.
 - **Partial:** Packaged WebView2 `VideoEncoder` availability and real export playback/audio-sync acceptance remain manual checks.
+
+## Motion
+
+- **Implemented:** Its own dashboard section after Studio, loaded only when opened, with a "New" label until the first visit. A check in the running app is pending.
+- **Implemented:** Ten templates made of editable shots: change, add, remove, reorder and time them, with undo. "Animate in Motion" starts from a screenshot, a recording or the current Studio design, and offers "Update from Studio" when that design changes. A check in the running app is pending.
+- **Implemented:** Camera timing. The move to the focus area, and Rise, fill most of the shot by default and flow into a slow settle without a stop. "Starts after", "Move lasts" and "Glide length" set them in seconds. Films saved earlier keep their timing until "Use smoother timing" is chosen. A check in the running app is pending.
+- **Implemented:** Camera angles, zoom and focus on one part, depth blur, titles, and a keyframe timeline that works by mouse and keyboard. A warning appears when a zoom would look blurry. A check in the running app is pending.
+- **Implemented:** 3D phone, tablet, laptop and monitor as optional downloads (3.7 MB together). Without a graphics card, Motion says so and shows a simple version. A check in the running app is pending.
+- **Implemented:** MP4 and GIF export without sound, with progress and cancel. A large GIF shows its estimated size and suggests MP4. A check in the running app is pending.
+
+## AI control
+
+- **Implemented:** A switch in Settings → Developer, off by default, with the setup text for Claude Code and other AI apps and the names of connected apps.
+- **Implemented:** AI apps can look at pictures and MP4 videos anywhere on this computer, edit Studio pictures, Studio videos and Motion films, preview frames, and export new files to `AI exports`. Originals are never changed.
+- **Implemented:** Windows asks before each screenshot, recording and download. A check in the running app is pending.
+- **Implemented:** AI edits to an open project appear in it and can be undone. An edit made from an older state is refused, so the user's change stays.
+- **Implemented:** A recording started by an AI app shows the normal recorder controls, and either side can stop it. A check in the running app is pending.
 
 ## Settings and shortcuts
 
 - **Implemented:** Global shortcuts for Start Capture, Capture & Copy, Capture & Save, and Screen Draw.
 - **Implemented:** In-capture `C`, `A`, and `S` shortcuts with deterministic legacy repair and case-insensitive conflict rejection across Copy, Copy & Save, and Save.
 - **Implemented:** Screen Draw number-key shortcut configuration.
-- **Implemented:** Quick colors (up to five), custom colors, default color/size, theme accent, light/dark appearance, toolbar Individual/Group composition, detection toggles, overlay tint, save location, startup behavior, cursor preview/size, and reset controls.
+- **Implemented:** Quick colors (up to five), custom colors, default color/size, theme accent, light/dark appearance, toolbar Individual/Group/Context menu composition, detection toggles, overlay tint, save location, startup behavior, cursor preview/size, and reset controls.
 - **Implemented:** Settings values are Zod-validated and stored locally.
 
 ## Privacy, storage, and performance behavior
@@ -125,8 +147,8 @@ The editor is in-place: the selected pixels remain the immutable source while an
 3. Capture a region, draw each annotation, select/move/delete an annotation, then test Copy, Copy & Save, Save, Pin, and Escape.
 4. Test Automatic, Manual, and Always ask scrolling capture on a long browser page.
 5. Toggle Screen Draw, hold the presentation laser, place text, use Spotlight, Clear, Undo, and Redo.
-6. Open Dashboard and Showcase, verify saved-capture indexing, folder opening, context actions, frames, backgrounds, padding, transforms, and export.
-7. Record a short clip, open Studio, trim, apply a Showcase treatment, and validate MP4/GIF playback.
+6. Open Dashboard and Studio, verify saved-capture indexing, folder opening, context actions, frames, backgrounds, padding, transforms, and export.
+7. Record a short clip, press Edit, trim, apply a style in Studio, and validate MP4/GIF playback.
 
 ## Source of truth
 

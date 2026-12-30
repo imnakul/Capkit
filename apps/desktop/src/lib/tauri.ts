@@ -7,6 +7,7 @@ import type { AnnotationScene } from "../domain/annotations";
 import { sceneForExport } from "../domain/annotationExport";
 import type { SnaphubSettings } from "../domain/settings";
 import { updateStatusSchema, type UpdateStatus } from "../domain/updates";
+import { svgPath } from "./svgPicture";
 import {
   mediaFileSchema,
   mediaFolderSchema,
@@ -78,6 +79,7 @@ const registeredGlobalShortcutsSchema = z.object({
   captureAndSave: z.string().min(1),
   onScreenToggle: z.string().min(1),
   recordToggle: z.string().min(1),
+  pileCapture: z.string().min(1),
 });
 
 export type CompletionResult = z.infer<typeof completionResultSchema>;
@@ -94,6 +96,7 @@ export async function updateGlobalShortcuts(
       captureAndSave: shortcuts.captureAndSave,
       onScreenToggle: shortcuts.onScreenToggle,
       recordToggle: shortcuts.recordToggle,
+      pileCapture: shortcuts.pileCapture,
     },
   });
   return {
@@ -433,6 +436,10 @@ export function savedCaptureToMedia(capture: SavedCapture): MediaItem {
   };
 }
 
+function mediaSrc(path: string): string {
+  return convertFileSrc(svgPath(path));
+}
+
 /**
  * Registers images the user picked from anywhere on disk and returns them with
  * renderable asset URLs. Outside the desktop shell this resolves to nothing —
@@ -441,7 +448,7 @@ export function savedCaptureToMedia(capture: SavedCapture): MediaItem {
 export async function importMediaFiles(paths: readonly string[]): Promise<readonly MediaItem[]> {
   if (!isTauri()) return [];
   const raw: unknown = await invoke("import_media_files", { paths });
-  return toMediaItems(z.array(mediaFileSchema).parse(raw), convertFileSrc);
+  return toMediaItems(z.array(mediaFileSchema).parse(raw), mediaSrc);
 }
 
 /** Lists the images inside an attached background folder, newest first. */
@@ -449,7 +456,40 @@ export async function listFolderImages(directory: string): Promise<MediaFolder> 
   if (!isTauri()) return { path: directory, name: directory, images: [] };
   const raw: unknown = await invoke("list_folder_images", { directory });
   const parsed = mediaFolderSchema.parse(raw);
-  return { path: parsed.path, name: parsed.name, images: toMediaItems(parsed.images, convertFileSrc) };
+  return { path: parsed.path, name: parsed.name, images: toMediaItems(parsed.images, mediaSrc) };
+}
+
+const packItemSchema = z.object({ id: z.string(), path: z.string().nullable() });
+const packProgressSchema = z.object({ id: z.string(), percent: z.number().min(0).max(100) });
+
+export type PackItem = z.infer<typeof packItemSchema>;
+export type PackProgress = z.infer<typeof packProgressSchema>;
+
+/** Studio's optional downloads, and which of them are on this computer. */
+export async function listStudioPacks(): Promise<readonly PackItem[]> {
+  if (!isTauri()) return [];
+  return z.array(packItemSchema).parse(await invoke("studio_packs"));
+}
+
+/** Downloads one file from the list built into CapKit. */
+export async function downloadStudioPack(id: string): Promise<PackItem> {
+  return packItemSchema.parse(await invoke("download_studio_pack", { id }));
+}
+
+export async function cancelStudioPack(id: string): Promise<void> {
+  await invoke("cancel_studio_pack", { id });
+}
+
+export async function removeStudioPack(id: string): Promise<PackItem> {
+  return packItemSchema.parse(await invoke("remove_studio_pack", { id }));
+}
+
+export async function listenForPackProgress(handler: (progress: PackProgress) => void): Promise<UnlistenFn> {
+  if (!isTauri()) return () => undefined;
+  return listen<unknown>("capkit://pack-progress", (event) => {
+    const parsed = packProgressSchema.safeParse(event.payload);
+    if (parsed.success) handler(parsed.data);
+  });
 }
 
 export function describeInvokeError(error: unknown, fallback: string): string {
@@ -501,7 +541,7 @@ function toDisplayLocalTargets(
 
 export async function listenForCaptureRequest(callback: () => void): Promise<UnlistenFn> {
   if (!isTauri()) return () => undefined;
-  return listen("snaphub://capture-requested", callback);
+  return listen<unknown>("snaphub://capture-requested", () => callback());
 }
 
 function preloadImage(source: string): Promise<void> {

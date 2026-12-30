@@ -18,7 +18,7 @@ export function UpdateNotice({ controller }: { controller: UpdateController }): 
   return (
     <div
       aria-busy={busy}
-      className="mb-2 rounded-md border border-content/10 bg-content/4 px-2.5 py-2 text-[12px]"
+      className="surface-panel transition-movement mb-2 rounded-panel px-2.5 py-2 text-label starting:translate-y-1 starting:opacity-0"
       role="status"
     >
       <div className="flex items-center gap-2">

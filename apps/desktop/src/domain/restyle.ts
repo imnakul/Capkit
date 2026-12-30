@@ -57,6 +57,8 @@ function applyKey(annotation: Annotation, style: AnnotationStyle, key: StyleKey)
       return applyLineStyle(annotation, style, key);
     }
     case "spotlight":
+      // Its only setting, the dim, is shared by every spotlight and changed through the scene.
+      return annotation;
     case "blur":
     case "pixelate":
     case "blackout":

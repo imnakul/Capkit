@@ -1,89 +1,67 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
-  formatDuration, recordingLibrarySchema, recordingLibraryStorageKey, type RecordingArtifacts,
+  formatDuration, type RecordingArtifacts,
 } from "../../domain/recording";
-import { fitRatioBox, mergeMediaItems, stageAspectRatio, type Look, type MediaItem, type Size } from "../../domain/showcase";
+import { fitRatioBox, frameForLook, mergeMediaItems, shownMockup, stageAspectRatio, type Look, type MediaItem, type Size } from "../../domain/showcase";
 import {
-  appendClip, clipDuration, defaultTransitionSeconds, moveClip, newStudioProject, patchClip,
-  positionClips, readStudioProject, relinkClip, removeClip, saveStudioProject, splitClip, visibleZooms,
+  appendClip, clipDuration, defaultTransitionSeconds, moveClip, patchClip,
+  positionClips, relinkClip, removeClip, saveStudioProject, splitClip, visibleZooms,
   type StudioClip, type StudioProject, type ZoomBlock,
 } from "../../domain/studioProject";
 import {
-  cameraRect, defaultVideoScene, storedVideoScenesSchema, videoSceneStorageKey,
+  cameraRect,
   type AudioMix, type CameraLayout, type CursorStyle, type VideoScene, type ZoomSettings,
 } from "../../domain/videoScene";
 import { loadBackgroundLibrary, pickBackgroundImage, rememberBackgroundImage } from "../../lib/backgroundLibrary";
-import { SIZE_TARGETS, exportSummary, parseSizeTarget, targetBytesFor, type SizeTarget } from "../../lib/exportSize";
+import { SIZE_TARGETS, exportSummary, targetBytesFor, type SizeTarget } from "../../lib/exportSize";
+import { projectsChangedEvent, registerLive } from "../../lib/liveEditors";
+import { useMockupFile } from "../../lib/mockupLibrary";
+import { studioVideoSeed, type ReadDesign } from "../../lib/motionMedia";
+import { spaceTogglesPlayback } from "../../lib/playbackKeys";
+import { addToRecordingLibrary, readRecordingLibrary } from "../../lib/recordingLibrary";
 import { pickStudioVideo } from "../../lib/recordingTauri";
-import { exportStudio } from "../../lib/studioExport";
+import { loadStudioDraft } from "../../lib/studioDraft";
+import { chooseStudioDestination, exportStudio } from "../../lib/studioExport";
 import { clipMotion, StudioMediaPool } from "../../lib/studioMedia";
 import { describeInvokeError } from "../../lib/tauri";
-import { videoBounds } from "../../lib/videoCompositor";
+import { boxOnStage, pointInWindow, videoView, visibleArea } from "../../lib/videoCompositor";
 import { canEncodeVideo } from "../../lib/videoExport";
 import { type KeystrokeSettings } from "../../domain/keystrokes";
 import { clampFocus } from "../../domain/zoomKeyframes";
 import { SelectPointer, Download, Film, Palette, Pause, Play, Speaker } from "../icons";
 import { Button } from "../ui/Button";
-import { CollapsibleSection, Slider, Toggle } from "./showcase/primitives";
+import { CollapsibleSection } from "../ui/CollapsibleSection";
+import { EmptyState } from "../ui/EmptyState";
+import { Toggle } from "../ui/fields";
+import { Notice } from "../ui/Notice";
+import { PanelTabs } from "../ui/PanelTabs";
+import { Select } from "../ui/Select";
+import { Slider } from "../ui/Slider";
 import { AudioPanel, MotionPanel, StagePanel } from "./studio/StudioPanels";
 import { Timeline } from "./studio/Timeline";
 
 type PanelTab = "stage" | "motion" | "audio";
 
-const panelTabs: readonly { id: PanelTab; label: string; icon: typeof Palette }[] = [
-  { id: "stage", label: "Stage", icon: Palette },
-  { id: "motion", label: "Motion", icon: SelectPointer },
-  { id: "audio", label: "Audio", icon: Speaker },
+const panelTabs: readonly { id: PanelTab; label: string; ariaLabel: string; icon: React.ReactNode }[] = [
+  { id: "stage", label: "Stage", ariaLabel: "Show Stage controls", icon: <Palette aria-hidden="true" size={14} /> },
+  { id: "motion", label: "Motion", ariaLabel: "Show Motion controls", icon: <SelectPointer aria-hidden="true" size={14} /> },
+  { id: "audio", label: "Audio", ariaLabel: "Show Audio controls", icon: <Speaker aria-hidden="true" size={14} /> },
 ];
 
-/** Elements where Space must keep its native meaning (typing, opening a list, activating a focused control). */
-const NATIVE_SPACE = "input:not([type=range]), textarea, select, [contenteditable=''], [contenteditable=true], [role=textbox], [role=combobox]";
-const ACTIVATES_ON_SPACE = "button, [role=button], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=menuitem], a[href], summary";
+type StudioViewProps = {
+  initialRecording?: RecordingArtifacts | null;
+  onExportingChange?: (exporting: boolean) => void;
+  /** Hands over a way to read the open design, or null while there is none. */
+  onDesignChange?: (read: ReadDesign | null) => void;
+};
 
-export function spaceTogglesPlayback(target: Element): boolean {
-  if (target.closest(NATIVE_SPACE) !== null) return false;
-  const control = target.closest(ACTIVATES_ON_SPACE);
-  if (control === null) return true;
-  try {
-    return !control.matches(":focus-visible");
-  } catch {
-    // An engine without :focus-visible: never steal Space from a focused control.
-    return false;
-  }
-}
-
-function readLibrary(): readonly RecordingArtifacts[] {
-  const raw = window.localStorage.getItem(recordingLibraryStorageKey);
-  if (raw === null) return [];
-  try {
-    const parsed = recordingLibrarySchema.safeParse(JSON.parse(raw) as unknown);
-    return parsed.success ? parsed.data : [];
-  } catch {
-    return [];
-  }
-}
-
-const selectClass = "h-7 rounded-md border border-content/15 bg-content/4 px-1.5 text-[12px] text-content outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:opacity-50";
-
-function loadDraft(source: RecordingArtifacts): StudioProject {
-  const stored = readStudioProject(window.localStorage, source.id);
-  if (stored !== null) return stored;
-  let scene = defaultVideoScene(source.durationSeconds);
-  try {
-    const raw = window.localStorage.getItem(videoSceneStorageKey);
-    const legacy = raw === null ? null : storedVideoScenesSchema.safeParse(JSON.parse(raw) as unknown);
-    if (legacy?.success === true) scene = legacy.data[source.id] ?? scene;
-  } catch {
-    // A corrupt legacy preference must not prevent opening the original clip.
-  }
-  return newStudioProject(source, scene);
-}
-
-export function StudioView({ initialRecording = null }: { initialRecording?: RecordingArtifacts | null }): React.JSX.Element {
-  const [library, setLibrary] = useState<readonly RecordingArtifacts[]>(readLibrary);
+/** The video side of Studio. */
+export function StudioView({ initialRecording = null, onExportingChange, onDesignChange }: StudioViewProps): React.JSX.Element {
+  const [library, setLibrary] = useState<readonly RecordingArtifacts[]>(readRecordingLibrary);
   const [draft, setDraft] = useState<{ id: string; project: StudioProject } | null>(() => {
     const source = initialRecording ?? library.at(0);
-    return source === undefined ? null : { id: source.id, project: loadDraft(source) };
+    return source === undefined ? null : { id: source.id, project: loadStudioDraft(source) };
   });
   const [clipId, setClipId] = useState<string | null>(null);
   const [zoomId, setZoomId] = useState<string | null>(null);
@@ -100,6 +78,7 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
   const [mediaRevision, refreshMedia] = useState(0);
   const [backgroundImages, setBackgroundImages] = useState<readonly MediaItem[]>([]);
   const [pickingImage, setPickingImage] = useState(false);
+  const [effectsMissing, setEffectsMissing] = useState(false);
   const [failedBackground, setFailedBackground] = useState<string | null>(null);
   const [pool] = useState(() => new StudioMediaPool(
     () => refreshMedia((current) => current + 1),
@@ -135,10 +114,63 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
     return { width: Math.max(2, Math.round(box.width)), height: Math.max(2, Math.round(box.height)) };
   }, [areaSize, ratio]);
 
+  const mockup = scene === null ? null : shownMockup(scene.frame);
+  const mockupFile = useMockupFile(mockup?.path ?? null);
+  const mockupMissing = mockupFile?.status === "missing";
+  // The focus box is drawn over a flat picture, so the tilt waits while a zoom is placed.
+  const flat = !playing && activeZoom !== undefined;
+  const previewProject = useMemo(() => {
+    if (project === null) return null;
+    let shown = project;
+    if (flat && shown.scene.tilt.preset !== "none") {
+      shown = { ...shown, scene: { ...shown.scene, tilt: { ...shown.scene.tilt, preset: "none" } } };
+    }
+    // A mockup file that is gone leaves the plain recording; the project still remembers it.
+    if (mockupMissing) shown = { ...shown, scene: { ...shown.scene, frame: { ...shown.scene.frame, mockup: null } } };
+    return shown;
+  }, [flat, mockupMissing, project]);
+
   useEffect(() => {
     void canEncodeVideo().then(setEncodeReady);
     return (): void => { exportAbort.current?.abort(); pool.close(); };
   }, [pool]);
+
+  useEffect(() => {
+    onExportingChange?.(exporting);
+    return (): void => onExportingChange?.(false);
+  }, [exporting, onExportingChange]);
+
+  useEffect(() => {
+    onDesignChange?.(draft === null ? null : (): ReturnType<ReadDesign> => studioVideoSeed(draft.id, draft.project));
+  }, [draft, onDesignChange]);
+  useEffect(() => (): void => onDesignChange?.(null), [onDesignChange]);
+
+  // AI control edits the open project through these.
+  const live = useRef({ project, exporting });
+  live.current = { project, exporting };
+  const openId = draft?.id ?? null;
+  useEffect(() => {
+    const opened = live.current.project;
+    if (openId === null || opened === null) return;
+    return registerLive("video", {
+      id: openId,
+      read: () => live.current.project ?? opened,
+      apply: (next) => {
+        flushSync(() => {
+          setDraft({ id: openId, project: next });
+          setFailedBackground(null);
+        });
+        pool.resetBackground();
+      },
+      busy: () => live.current.exporting ? "The user is exporting this video. Try again when that has finished." : null,
+    });
+  }, [openId, pool]);
+
+  useEffect(() => {
+    const refresh = (): void => setLibrary(readRecordingLibrary());
+    window.addEventListener(projectsChangedEvent, refresh);
+    return (): void => window.removeEventListener(projectsChangedEvent, refresh);
+  }, []);
 
   const hasProject = project !== null;
   useEffect(() => {
@@ -187,14 +219,17 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
   /** Paints the preview; returns true while playback should hold for the media to catch up. */
   const draw = useCallback((at: number, play: boolean): boolean => {
     const canvas = canvasRef.current;
-    if (canvas === null || project === null) return false;
+    if (canvas === null || previewProject === null) return false;
     if (canvas.width !== stageBox.width || canvas.height !== stageBox.height) {
       canvas.width = stageBox.width;
       canvas.height = stageBox.height;
     }
     const context = canvas.getContext("2d", { alpha: false });
-    return context !== null && pool.render(context, project, clips, at, stageBox, play);
-  }, [clips, pool, project, stageBox]);
+    if (context === null) return false;
+    const hold = pool.render(context, previewProject, clips, at, stageBox, play);
+    setEffectsMissing(!pool.effectsAvailable);
+    return hold;
+  }, [clips, pool, previewProject, stageBox]);
 
   useEffect(() => {
     if (!playing && !exporting) {
@@ -294,7 +329,7 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
   }
 
   function applyLook(look: Look): void {
-    if (scene !== null) patch({ scene: { ...scene.scene, backgroundEnabled: true, ...look.scene }, frame: { ...scene.frame, ...look.frame } });
+    if (scene !== null) patch({ scene: { ...scene.scene, backgroundEnabled: true, ...look.scene }, frame: frameForLook(scene.frame, look) });
   }
 
   function updateFocused(next: Partial<StudioClip>): void {
@@ -381,11 +416,9 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
     try {
       const source = await pickStudioVideo();
       if (source === null) return;
-      const entries = [source, ...readLibrary()];
-      setLibrary(entries);
-      window.localStorage.setItem(recordingLibraryStorageKey, JSON.stringify(entries));
+      setLibrary(addToRecordingLibrary(source));
       if (draftId === null) {
-        setDraft((current) => current ?? { id: source.id, project: loadDraft(source) });
+        setDraft((current) => current ?? { id: source.id, project: loadStudioDraft(source) });
         seek(0);
         return;
       }
@@ -440,14 +473,10 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
     setZoomId(null);
   }
 
-  const bounds = scene === null ? null : videoBounds(scene, mediaSize, stageBox);
+  const view = previewProject === null ? null : videoView(previewProject.scene, mediaSize, stageBox);
   const focus = activeZoom === undefined ? null : clampFocus(activeZoom.cx, activeZoom.cy, activeZoom.scale);
-  const focusBox = bounds === null || focus === null || activeZoom === undefined ? null : {
-    left: `${String((bounds.x + bounds.width * (focus.cx - 0.5 / activeZoom.scale)) / stageBox.width * 100)}%`,
-    top: `${String((bounds.y + bounds.height * (focus.cy - 0.5 / activeZoom.scale)) / stageBox.height * 100)}%`,
-    width: `${String(bounds.width / activeZoom.scale / stageBox.width * 100)}%`,
-    height: `${String(bounds.height / activeZoom.scale / stageBox.height * 100)}%`,
-  };
+  const focusArea = view === null || focus === null || activeZoom === undefined ? null : visibleArea(view, { ...focus, scale: activeZoom.scale });
+  const focusShape = view === null || focusArea === null ? null : boxOnStage(view, focusArea);
 
   function handlePreviewDown(event: React.PointerEvent<HTMLCanvasElement>): void {
     if (event.button !== 0 || scene === null || exporting) return;
@@ -471,8 +500,10 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
     const rect = event.currentTarget.getBoundingClientRect();
     const x = (event.clientX - rect.left) / Math.max(1, rect.width) * stageBox.width;
     const y = (event.clientY - rect.top) / Math.max(1, rect.height) * stageBox.height;
-    if (drag === "zoom" && bounds !== null && activeZoom !== undefined) {
-      updateZoom(activeZoom, clampFocus((x - bounds.x) / bounds.width, (y - bounds.y) / bounds.height, activeZoom.scale));
+    if (drag === "zoom" && view !== null && activeZoom !== undefined) {
+      const at = pointInWindow(view, { x, y });
+      if (at === null) return;
+      updateZoom(activeZoom, clampFocus((at.x - view.media.x) / view.media.width, (at.y - view.media.y) / view.media.height, activeZoom.scale));
     } else if (drag !== "zoom") {
       patch({ camera: { ...scene.camera, position: { x: (x - drag.dx) / stageBox.width, y: (y - drag.dy) / stageBox.height } } });
     }
@@ -489,8 +520,10 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
     pool.close();
     try {
       const targetBytes = format === "mp4" ? targetBytesFor(sizeTarget) : null;
-      const result = await exportStudio({ project, format, targetBytes, signal: controller.signal, onProgress: setProgress });
-      if (result !== null) setStatus(exportSummary(result.dimensions, result.size, targetBytes));
+      const destination = await chooseStudioDestination(format);
+      if (destination === null) return;
+      const result = await exportStudio({ project, destination, format, targetBytes, signal: controller.signal, onProgress: setProgress });
+      setStatus(exportSummary(result.dimensions, result.size, targetBytes));
     } catch (error: unknown) {
       setStatus(controller.signal.aborted ? "Export cancelled" : describeInvokeError(error, "That export could not be produced"));
     } finally {
@@ -502,18 +535,18 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
 
   if (draft === null || focused === undefined || project === null || scene === null) {
     return (
-      <section aria-labelledby="studio-title" className="grid min-h-full place-items-center px-8 py-7 text-center">
-        <div className="max-w-sm">
-          <Film aria-hidden="true" className="mx-auto text-content/45" size={30} />
-          <h1 className="mt-3 text-[17px] font-semibold text-content" id="studio-title">
-            Nothing to edit yet
-          </h1>
-          <p className="mt-1.5 text-[13px] leading-5 text-content/60">
-            Make a recording from the Record section and it will appear here, ready to trim, style, and export.
+      <section aria-labelledby="studio-title" className="flex h-full flex-col p-2.5 xl:p-3">
+        <h1 className="sr-only" id="studio-title">
+          Studio
+        </h1>
+        <EmptyState action={<Button onClick={() => void importClip()}>Import MP4</Button>} className="flex-1" icon={Film} title="Nothing to edit yet">
+          Make a recording under Screen record and it will appear here, ready to trim, style and export.
+        </EmptyState>
+        {status === null ? null : (
+          <p className="mt-2 text-center text-label text-warning" role="status">
+            {status}
           </p>
-          <Button className="mt-3" onClick={() => void importClip()}>Import MP4</Button>
-          {status === null ? null : <p role="status" className="mt-2 text-[12px] text-warning">{status}</p>}
-        </div>
+        )}
       </section>
     );
   }
@@ -524,49 +557,40 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
         Studio
       </h1>
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_300px] gap-3">
-        <main aria-label="Studio preview" className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-content/10 bg-content/6">
+        <main aria-label="Studio preview" className="surface-panel flex min-h-0 min-w-0 flex-col overflow-hidden rounded-panel">
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-content/10 px-2.5 py-2">
-            <button
+            <Button
               aria-label={playing ? "Pause the preview" : "Play the preview"}
-              className="inline-flex items-center gap-1.5 rounded-md border border-content/15 bg-content/4 px-2.5 py-1.5 text-[12px] font-semibold text-content outline-none transition-colors duration-120 motion-reduce:transition-none hover:bg-content/4 focus-visible:ring-2 focus-visible:ring-accent/50"
-              type="button"
               onClick={togglePlay}
             >
               {playing ? <Pause aria-hidden="true" size={13} /> : <Play aria-hidden="true" size={13} />}
               {playing ? "Pause" : "Play"}
-            </button>
+            </Button>
 
-            <p aria-live="polite" className="min-w-0 flex-1 truncate text-[12px] text-content/60">
+            <p aria-live="polite" className="min-w-0 flex-1 truncate text-label text-content/60">
               {exporting ? `Rendering ${String(Math.round(progress * 100))}%` : (status ?? `${formatDuration(duration)} after trim`)}
             </p>
 
-            {missingIds.length > 0 ? <span className="text-[12px] text-warning" role="status">Relink or remove the missing clip.</span> : null}
-            {backgroundBroken ? <span className="text-[12px] text-warning" role="status">Background image unavailable. Choose it again.</span> : null}
+            {missingIds.length > 0 ? <span className="text-label text-warning" role="status">Relink or remove the missing clip.</span> : null}
+            {backgroundBroken ? <span className="text-label text-warning" role="status">Background image unavailable. Choose it again.</span> : null}
+            {mockupMissing ? <span className="text-label text-warning" role="status">{(mockup?.pack ?? null) === null ? "Mockup image unavailable. Choose it again." : "Mockup photo unavailable. Download it again."}</span> : null}
             {encodeReady === false ? (
-              <span className="text-[12px] text-warning">Video export unavailable in this build</span>
+              <span className="text-label text-warning">Video export unavailable in this build</span>
             ) : null}
-            <button
+            <Button
               aria-label="Export as GIF"
-              className="inline-flex items-center gap-1.5 rounded-md border border-content/15 bg-content/4 px-2.5 py-1.5 text-[12px] font-semibold text-content outline-none transition-colors duration-120 motion-reduce:transition-none hover:bg-content/4 focus-visible:ring-2 focus-visible:ring-accent/50 disabled:opacity-50"
               disabled={exporting || missingIds.length > 0}
-              type="button"
               onClick={() => void runExport("gif")}
             >
               GIF
-            </button>
-            <select
-              aria-label="MP4 export size"
-              className="h-7 rounded-md border border-content/15 bg-content/4 px-1.5 text-[12px] font-semibold text-content outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:opacity-50"
+            </Button>
+            <Select
               disabled={exporting || encodeReady === false}
+              label="MP4 export size"
+              options={SIZE_TARGETS.map((option) => ({ value: option.id, label: option.label }))}
               value={sizeTarget}
-              onChange={(event) => setSizeTarget(parseSizeTarget(event.currentTarget.value))}
-            >
-              {SIZE_TARGETS.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+              onChange={setSizeTarget}
+            />
             <Button
               aria-label="Export as MP4"
               variant="primary"
@@ -583,7 +607,7 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
             <div className="relative max-h-full max-w-full" style={{ width: stageBox.width }}>
               <canvas
                 aria-label="Composed preview"
-                className="block w-full rounded-md shadow-lg"
+                className="block w-full rounded-control"
                 ref={canvasRef}
                 role="img"
                 style={{ cursor: activeZoom === undefined ? (hasCameraTrack && scene.camera.show ? "grab" : undefined) : "crosshair" }}
@@ -592,27 +616,30 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
                 onPointerUp={() => { previewDrag.current = null; }}
                 onPointerCancel={() => { previewDrag.current = null; }}
               />
-              {focusBox === null ? null : (
-                <div aria-hidden="true" className="pointer-events-none absolute border-2 border-accent bg-accent/10" style={focusBox} />
+              {focusShape === null ? null : (
+                <svg aria-hidden="true" className="pointer-events-none absolute inset-0 size-full overflow-visible" preserveAspectRatio="none" viewBox={`0 0 ${String(stageBox.width)} ${String(stageBox.height)}`}>
+                  <polygon className="fill-accent/10 stroke-accent" points={focusShape.map((point) => `${String(point.x)},${String(point.y)}`).join(" ")} strokeWidth={2} vectorEffect="non-scaling-stroke" />
+                </svg>
               )}
             </div>
           </div>
 
           <div className="shrink-0 space-y-2 border-t border-content/10 px-2.5 py-2">
             <div className="flex flex-wrap items-center gap-1.5">
-              <select
-                aria-label="Add a recording"
-                className={selectClass}
+              <Select
+                className="max-w-44"
                 disabled={exporting}
+                label="Add a recording"
+                options={[
+                  { value: "", label: "Add recording" },
+                  ...library.map((item) => ({ value: item.id, label: `${formatDuration(item.durationSeconds)} · ${String(item.width)}×${String(item.height)}` })),
+                ]}
                 value=""
-                onChange={(event) => {
-                  const source = library.find((item) => item.id === event.currentTarget.value);
+                onChange={(id) => {
+                  const source = library.find((item) => item.id === id);
                   if (source !== undefined) append(source);
                 }}
-              >
-                <option value="">Add recording</option>
-                {library.map((item) => <option key={item.id} value={item.id}>{formatDuration(item.durationSeconds)} · {item.width}×{item.height}</option>)}
-              </select>
+              />
               <Button disabled={exporting} onClick={() => void importClip()}>Import MP4</Button>
               <Button disabled={exporting} onClick={split}>Split</Button>
               <Button disabled={exporting || clips.length < 2} onClick={removeFocused}>Remove clip</Button>
@@ -638,30 +665,18 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
           </div>
         </main>
 
-        <aside aria-label="Studio panel" className="flex min-h-0 flex-col rounded-lg border border-content/10 bg-content/4">
-          <div className="grid shrink-0 grid-cols-3 border-b border-content/10 px-1 pt-1" role="tablist">
-            {panelTabs.map((entry) => {
-              const Icon = entry.icon;
-              return (
-                <button
-                  aria-label={`Show ${entry.label} controls`}
-                  aria-selected={tab === entry.id}
-                  className="relative flex flex-col items-center gap-1 rounded-t-md px-1 py-2 text-[12px] font-semibold text-content/45 outline-none transition-colors duration-120 motion-reduce:transition-none hover:text-content focus-visible:ring-2 focus-visible:ring-accent/50 aria-selected:text-content"
-                  key={entry.id}
-                  role="tab"
-                  type="button"
-                  onClick={() => setTab(entry.id)}
-                >
-                  <Icon aria-hidden="true" size={15} />
-                  {entry.label}
-                  {tab === entry.id ? <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-accent" /> : null}
-                </button>
-              );
-            })}
+        <aside aria-label="Studio panel" className="surface-panel flex min-h-0 flex-col rounded-panel">
+          <div className="shrink-0 px-1 pt-1">
+            <PanelTabs active={tab} label="Studio panel sections" tabs={panelTabs} onSelect={setTab} />
           </div>
 
           <fieldset className="min-h-0 min-w-0 flex-1 overflow-y-auto border-0 p-2.5" disabled={exporting} role="tabpanel">
-            {tab === "stage" ? <StagePanel images={backgroundImages} pickingImage={pickingImage} scene={scene} onApplyLook={applyLook} onChooseImage={() => void chooseBackgroundImage()} onPatch={patch} /> : null}
+            {effectsMissing ? (
+              <Notice className="mb-2.5" tone="warning">
+                Studio can’t use this computer’s graphics card, so water, tilt and moving backdrops appear in their plain form, here and in exports.
+              </Notice>
+            ) : null}
+            {tab === "stage" ? <StagePanel mediaSize={mediaSize} images={backgroundImages} pickingImage={pickingImage} scene={scene} onApplyLook={applyLook} onChooseImage={() => void chooseBackgroundImage()} onPatch={patch} /> : null}
             {tab === "motion" ? (
               <div className="space-y-2.5">
                 {activeZoom === undefined ? null : (
@@ -681,6 +696,7 @@ export function StudioView({ initialRecording = null }: { initialRecording?: Rec
                   hasCursorTrack={track !== null}
                   keysRecorded={track?.keysRecorded ?? false}
                   scene={{ ...scene, zoom: { ...scene.zoom, enabled: focused.clip.autoZoom } }}
+                  onPatch={patch}
                   onPatchCamera={(next: Partial<CameraLayout>) => patch({ camera: { ...scene.camera, ...next } })}
                   onPatchCursor={(next: Partial<CursorStyle>) => patch({ cursor: { ...scene.cursor, ...next } })}
                   onPatchKeystrokes={(next: Partial<KeystrokeSettings>) => patch({ keystrokes: { ...scene.keystrokes, ...next } })}

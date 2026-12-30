@@ -1,5 +1,7 @@
 import {
   Add01Icon,
+  ArrowExpand01Icon,
+  ArrowShrink01Icon,
   ArrowUpRight01Icon,
   AspectRatioIcon,
   BlurIcon,
@@ -14,6 +16,7 @@ import {
   CropIcon,
   CurvyRightDirectionIcon,
   Cursor01Icon,
+  CursorMagicSelection02Icon,
   DashboardSquare02Icon,
   Delete02Icon,
   Download04Icon,
@@ -35,6 +38,7 @@ import {
   Image02Icon,
   ImageAdd02Icon,
   KeyboardIcon,
+  LaptopIcon,
   Layers02Icon,
   LayoutThreeRowIcon,
   ListViewIcon,
@@ -56,7 +60,11 @@ import {
   Redo03Icon,
   RefreshIcon,
   RotateClockwiseIcon,
+  Rotate360Icon,
   RotateLeft02Icon,
+  CubeIcon,
+  KeyframeAddIcon,
+  KeyframeIcon,
   SaveIcon,
   ScanIcon,
   ScrollVerticalIcon,
@@ -93,6 +101,20 @@ import type { ComponentType } from "react";
 export type CapkitIconProps = Omit<HugeiconsIconProps, "altIcon" | "icon">;
 export type CapkitIconComponent = ComponentType<CapkitIconProps>;
 
+const iconShapes = new WeakMap<CapkitIconComponent, IconSvgElement>();
+
+/** The icon's shapes as SVG markup, for places that can't hold a component, such as a cursor. */
+export function iconMarkup(icon: CapkitIconComponent): string {
+  return (iconShapes.get(icon) ?? [])
+    .map(([tag, attributes]) => {
+      const written = Object.entries(attributes)
+        .filter(([name]) => name !== "key" && name !== "stroke" && name !== "strokeWidth")
+        .map(([name, value]) => `${name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}="${String(value)}"`);
+      return `<${[tag, ...written].join(" ")}/>`;
+    })
+    .join("");
+}
+
 function createCapkitIcon(icon: IconSvgElement): CapkitIconComponent {
   function CapkitIcon({
     strokeWidth = 1.8,
@@ -109,6 +131,7 @@ function createCapkitIcon(icon: IconSvgElement): CapkitIconComponent {
     );
   }
 
+  iconShapes.set(CapkitIcon, icon);
   return CapkitIcon;
 }
 
@@ -124,6 +147,7 @@ export const Clipboard = createCapkitIcon(ClipboardIcon);
 export const Clock = createCapkitIcon(Clock03Icon);
 export const Computer = createCapkitIcon(ComputerIcon);
 export const Copy = createCapkitIcon(Copy01Icon);
+export const Cube = createCapkitIcon(CubeIcon);
 export const Crop = createCapkitIcon(CropIcon);
 export const CurvedArrow = createCapkitIcon(CurvyRightDirectionIcon);
 export const Dashboard = createCapkitIcon(DashboardSquare02Icon);
@@ -162,11 +186,16 @@ export const Highlighter = createCapkitIcon(HighlighterIcon);
 export const Image = createCapkitIcon(Image02Icon);
 export const ImageAdd = createCapkitIcon(ImageAdd02Icon);
 export const Keyboard = createCapkitIcon(KeyboardIcon);
+export const Keyframe = createCapkitIcon(KeyframeIcon);
+export const KeyframeAdd = createCapkitIcon(KeyframeAddIcon);
+export const Laptop = createCapkitIcon(LaptopIcon);
 export const Layers = createCapkitIcon(Layers02Icon);
 export const List = createCapkitIcon(ListViewIcon);
 export const Lock = createCapkitIcon(LockIcon);
 export const MagicWand = createCapkitIcon(MagicWand02Icon);
 export const Magnifier = createCapkitIcon(ZoomInAreaIcon);
+export const Enlarge = createCapkitIcon(ArrowExpand01Icon);
+export const Shrink = createCapkitIcon(ArrowShrink01Icon);
 export const Minus = createCapkitIcon(MinusSignIcon);
 export const Moon = createCapkitIcon(Moon02Icon);
 export const PaintBrush = createCapkitIcon(PaintBrush02Icon);
@@ -176,6 +205,7 @@ export const Pin = createCapkitIcon(PinIcon);
 export const Pixelate = createCapkitIcon(GridIcon);
 export const Presentation = createCapkitIcon(Presentation01Icon);
 export const PresentationPointer = createCapkitIcon(SplinePointerIcon);
+export const Motion = createCapkitIcon(Rotate360Icon);
 export const Mic = createCapkitIcon(Mic01Icon);
 export const Pause = createCapkitIcon(PauseIcon);
 export const Play = createCapkitIcon(PlayIcon);
@@ -193,6 +223,7 @@ export const Scan = createCapkitIcon(ScanIcon);
 export const SearchArea = createCapkitIcon(SearchAreaIcon);
 export const SecurityCheck = createCapkitIcon(SecurityCheckIcon);
 export const SelectPointer = createCapkitIcon(Cursor01Icon);
+export const MouseClick = createCapkitIcon(CursorMagicSelection02Icon);
 export const Settings = createCapkitIcon(Settings02Icon);
 export const Sliders = createCapkitIcon(SlidersHorizontalIcon);
 export const Smartphone = createCapkitIcon(SmartPhone01Icon);

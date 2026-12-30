@@ -35,6 +35,8 @@ export type AnnotationStyle = {
   opacity: number;
   fontFamily: string;
   fontSize: number;
+  /** How dark everything outside a spotlight gets, in percent. */
+  spotlightDim: number;
 };
 
 type AnnotationBase = {
@@ -77,6 +79,7 @@ export type RegionAnnotation = AnnotationBase & {
   kind: "spotlight" | "blur" | "pixelate" | "blackout";
   bounds: Rect;
   color: string;
+  /** Blur radius or pixel size; for a spotlight, how dark its surroundings get in percent. */
   intensity: number;
 };
 
@@ -120,6 +123,7 @@ export const defaultAnnotationStyle: AnnotationStyle = {
   opacity: 1,
   fontFamily: "Caveat Variable",
   fontSize: 24,
+  spotlightDim: 60,
 };
 
 export const emptyScene: AnnotationScene = { version: 1, elements: [] };
@@ -136,6 +140,8 @@ export type SceneAction =
   | { type: "add"; annotation: Annotation }
   | { type: "update"; annotation: Annotation; coalesceKey?: string }
   | { type: "delete"; annotationId: string }
+  /** All spotlights share one dim layer, so its strength changes on every one of them, as one undo step per slider drag. */
+  | { type: "dim-spotlights"; intensity: number }
   | { type: "replace"; scene: AnnotationScene }
   | { type: "undo" }
   | { type: "redo" }
@@ -148,6 +154,13 @@ export const initialSceneHistory: SceneHistory = {
   present: emptyScene,
   future: [],
 };
+
+const SPOTLIGHT_DIM_KEY = "spotlight-dim";
+
+/** The dim shared by every spotlight in the scene: the newest one's, or undefined without any. */
+export function sceneSpotlightDim(scene: AnnotationScene): number | undefined {
+  return scene.elements.findLast((element): element is RegionAnnotation => element.kind === "spotlight")?.intensity;
+}
 
 /** Maintains immutable scene history so every edit can be undone without touching source pixels. */
 export function sceneHistoryReducer(state: SceneHistory, action: SceneAction): SceneHistory {
@@ -186,6 +199,20 @@ export function sceneHistoryReducer(state: SceneHistory, action: SceneAction): S
         past: [...state.past, state.present],
         present: { version: 1, elements: nextElements },
         future: [],
+      };
+    }
+    case "dim-spotlights": {
+      const nextElements = state.present.elements.map((element) =>
+        element.kind === "spotlight" && element.intensity !== action.intensity
+          ? { ...element, intensity: action.intensity }
+          : element,
+      );
+      if (nextElements.every((element, index) => element === state.present.elements[index])) return state;
+      return {
+        past: state.lastEditKey === SPOTLIGHT_DIM_KEY ? state.past : [...state.past, state.present],
+        present: { version: 1, elements: nextElements },
+        future: [],
+        lastEditKey: SPOTLIGHT_DIM_KEY,
       };
     }
     case "replace":

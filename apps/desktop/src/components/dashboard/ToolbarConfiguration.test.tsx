@@ -31,6 +31,40 @@ describe("ToolbarConfiguration", () => {
     expect(pencil).not.toBeChecked();
   });
 
+  it("offers the context menu layout with its two looks and no toolbar placement", () => {
+    const view = render(<ControlledToolbar />);
+    expect(view.queryByRole("radio", { name: "Icon panel" })).toBeNull();
+    fireEvent.click(view.getByRole("radio", { name: "Use Context menu toolbar mode" }));
+    expect(view.getByRole("radio", { name: "Icon panel" })).toBeChecked();
+    fireEvent.click(view.getByRole("radio", { name: "List with submenus" }));
+    expect(view.getByRole("radio", { name: "List with submenus" })).toBeChecked();
+    expect(view.getByText("Each row is one group")).toBeVisible();
+    expect(view.queryByRole("radio", { name: /vertical/i })).toBeNull();
+  });
+
+  it("chooses what every capture starts with, in any layout", () => {
+    const view = render(<ControlledToolbar />);
+    const startWith = view.getByRole("combobox", { name: "Start with" });
+    expect(startWith).toHaveValue("last-used");
+    fireEvent.change(startWith, { target: { value: "arrow" } });
+    expect(startWith).toHaveValue("arrow");
+    expect(within(startWith).queryByRole("option", { name: "Undo" })).toBeNull();
+    fireEvent.click(view.getByRole("radio", { name: "Use Individual toolbar mode" }));
+    expect(view.getByRole("combobox", { name: "Start with" })).toHaveValue("arrow");
+  });
+
+  it("turns off the automatic menu and its style options, only in the Context menu layout", () => {
+    const view = render(<ControlledToolbar />);
+    expect(view.queryByRole("switch", { name: "Open the menu automatically" })).toBeNull();
+    fireEvent.click(view.getByRole("radio", { name: "Use Context menu toolbar mode" }));
+    for (const name of ["Open the menu automatically", "Show style options in the menu"]) {
+      const toggle = view.getByRole("switch", { name });
+      expect(toggle).toBeChecked();
+      fireEvent.click(toggle);
+      expect(toggle).not.toBeChecked();
+    }
+  });
+
   it("moves a tool across groups with pointer dragging", () => {
     const view = render(<ControlledToolbar />);
     const smartSelect = view.getByRole("button", { name: /Smart select, group default/ });

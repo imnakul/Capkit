@@ -2,9 +2,10 @@ import { useRef } from "react";
 import { formatDuration } from "../../../domain/recording";
 import { type PositionedClip, type ZoomBlock } from "../../../domain/studioProject";
 import { Button } from "../../ui/Button";
+import { RangeInput } from "../../ui/Slider";
 
 type Drag = (event: React.PointerEvent<HTMLElement>) => void;
-const handleClass = "absolute inset-y-0 z-10 w-2.5 touch-none cursor-ew-resize rounded border-2 border-accent bg-background-base/80 outline-none focus-visible:ring-2 focus-visible:ring-accent/50";
+const handleClass = "absolute inset-y-0 z-10 w-2.5 touch-none cursor-ew-resize rounded-inner border-2 border-accent bg-background-base/80 focus-ring";
 
 export function Timeline({
   clips, duration, time, selected, zooms, selectedZoom, disabled,
@@ -72,7 +73,7 @@ export function Timeline({
 
   return (
     <div aria-label="Timeline" className="space-y-1.5" role="group">
-      <div className="flex justify-between text-[11px] tabular-nums text-content/55">
+      <div className="flex justify-between text-caption tabular-nums text-content/60">
         <span>{formatDuration(time)} / {formatDuration(duration)}</span>
         <span>Trim {formatDuration(selected.clip.start)} – {formatDuration(selected.clip.end)}</span>
       </div>
@@ -85,7 +86,7 @@ export function Timeline({
         onLostPointerCapture={() => { drag.current = null; }}
       >
         <div
-          className="relative h-8 rounded-md border border-content/10 bg-content/8"
+          className="relative h-8 rounded-control border border-content/10 bg-content/8"
           onPointerDown={(event) => begin(event, (next) => onSeek(position(next.clientX)))}
         >
           {clips.map((entry, index) => (
@@ -104,7 +105,7 @@ export function Timeline({
             </div>
           ))}
         </div>
-        <div className="relative h-7 rounded-md border border-content/10 bg-content/4">
+        <div className="relative h-7 rounded-control border border-content/10 bg-content/4">
           {zooms.map((block) => {
             const start = Math.max(selected.start, block.start + origin);
             const end = Math.min(selected.end, block.end + origin);
@@ -112,7 +113,7 @@ export function Timeline({
               <button
                 aria-label={`Select zoom at ${formatDuration(start)}`}
                 aria-pressed={block.id === selectedZoom}
-                className="absolute inset-y-0 min-w-3 touch-none overflow-hidden rounded border border-accent/40 bg-accent/15 px-1 text-[11px] text-content focus-visible:ring-2 focus-visible:ring-accent/50 aria-pressed:bg-accent/30"
+                className="absolute inset-y-0 min-w-3 touch-none overflow-hidden rounded-inner border border-accent/40 bg-accent/15 px-1 text-caption text-content focus-ring aria-pressed:bg-accent/30"
                 disabled={disabled}
                 key={block.id}
                 style={{ left: `${String(percent(start))}%`, width: `${String(percent(end) - percent(start))}%` }}
@@ -137,17 +138,7 @@ export function Timeline({
         </div>
         <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 z-20 w-px bg-accent" style={{ left: `${String(percent(time))}%` }} />
       </div>
-      <input
-        aria-label="Playhead"
-        className="block h-2 w-full accent-accent disabled:opacity-50"
-        disabled={disabled}
-        min={0}
-        max={duration}
-        step={0.01}
-        type="range"
-        value={time}
-        onChange={(event) => onSeek(event.currentTarget.valueAsNumber)}
-      />
+      <RangeInput aria-label="Playhead" className="block w-full" disabled={disabled} max={duration} min={0} step={0.01} value={time} onChange={onSeek} />
     </div>
   );
 }

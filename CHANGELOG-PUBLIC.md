@@ -2,10 +2,46 @@
 
 User-facing changes only, grouped by date under Added / Improved / Fixed.
 
-## Unreleased
+## 0.9.0 — 2026-12-30
+
+### Added
+
+- Studio: click effects. Clicks can ripple like water, send a shockwave, light a spotlight or draw a double ring, with your colour, reach, strength and duration.
+- Studio: six moving backdrops with colour sets, your own colours, speed and grain.
+- Studio: tilt the video in 3D, pick a Calm, Natural or Snappy zoom, add camera blur, and magnify what's under the pointer.
+- Studio: new pointer shapes and colours. The pointer can press in on clicks, blur as it moves and hide when it's still.
+- Studio: put a screenshot or a video on a device. Choose a phone, tablet, laptop, monitor or browser window, or one of ten real models, with colours, a screen reflection and control over which part stays visible.
+- Studio: use your own mockup picture. Add any image with a screen in it, and CapKit finds the see-through screen or lets you mark its four corners. Works for screenshots and videos, also on screens seen at an angle.
+- Studio: put your screenshot or video on a photo of a real device. Seven photo mockups download the first time you use them, with the screen already placed.
+- Studio: use the flowing backdrops behind screenshots too.
+- Motion: a new section that turns screenshots and recordings into short films. Pick one of ten templates, then change the camera angles, zoom, focus, titles and timing of every shot.
+- Motion: the camera glides through the whole shot instead of rushing in and stopping. Set when it starts, how long the move lasts and how long a glide between shots takes. Films you already saved stay as they are until you choose "Use smoother timing".
+- Motion: a full timeline with keyframes when you want to control every move.
+- Motion: show your picture on a 3D phone, tablet, laptop or monitor. Each one downloads the first time you use it.
+- Motion: export to MP4 or GIF, without sound. "Animate in Motion" starts a film from a screenshot, a recording or your Studio design.
+- AI control: let Claude Code and other AI apps on this computer use CapKit. They can take screenshots, record, and make Studio pictures, videos and Motion films. It is off until you turn it on in Settings, asks before every capture, and never changes your originals.
+- Open SVG files in Studio and Motion, as pictures, backgrounds or mockups. They stay sharp, even small icons.
+- Pile: press Alt+Shift+T to open a small glass tray, and every image you copy or drop on it joins, including image files and SVGs from File Explorer. SVGs become sharp PNGs. Press Q in a screenshot to add that shot instead of copying or saving it. Tick the images you want, or take them all, then copy, save, or do both. The tray stays until you close it, and the shortcut hides it without losing anything. Enlarge it to scroll through the images in the middle of the screen, or drag one into another app.
+- Capture: a new Context menu layout. Nothing sits around your selection; a menu with every tool and action opens once you draw the area, and right-click brings it back. Choose an icon panel or a list with submenus in Settings, stop the menu from opening automatically, or hide its style options.
+- Capture: your last used tool is ready as soon as you draw the area. Prefer a favourite tool or Select? Choose it under Start with in Settings.
+- Capture: the cursor shows the icon of the tool you're drawing with.
+
+### Improved
+
+- Showcase and the video editor are now one Studio, with a switch between Image and Video. Your styles and drafts are kept.
+- Dashboard: one consistent glass look on every page. Buttons, sliders, menus, tabs and cards now match everywhere, including Studio.
+- Dashboard: smoother motion. Buttons respond to a press, menus grow from the pointer, and tabs and choices glide.
+- Dashboard: surfaces turn solid when Windows transparency effects are off or contrast is raised.
+- Capture: tool tooltips are frosted glass instead of solid black.
 
 ### Fixed
 
+- Copying waits up to a second when another app is using the clipboard, and names that app if it can't copy.
+- Copying a large screenshot no longer blocks copy and paste in other apps while it is prepared.
+- Pile: some copied images were refused or came out shifted by a few pixels.
+- Dialogs, colour pickers and copied ticks now animate instead of jumping into place.
+- Spotlight now keeps its area clear and dims everything around it, instead of drawing a coloured box. You can adjust how dark it gets.
+- One click on the tray icon opens CapKit, including the first time after Windows starts.
 - Studio: edits you make while an imported or relinked video is still copying are no longer lost.
 - Studio: dragging a trim handle back out now restores footage you trimmed from the start or end of the video.
 - Studio: crossfades no longer flash black while the next clip loads, and sound waits for the picture.

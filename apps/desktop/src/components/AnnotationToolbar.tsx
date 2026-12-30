@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { AnnotationStyle, ToolId } from "../domain/annotations";
 import type { CaptureToolbarToolId, SnaphubSettings } from "../domain/settings";
-import { SelectPointer, type CapkitIconComponent } from "./icons";
 import { ContextControls } from "./ContextControls";
 import type { RailItem } from "./captureActions";
-import { getToolbarTool, runToolbarTool, toolbarCatalog, type ToolbarToolDefinition } from "./toolbarCatalog";
+import { tooltipGlass } from "./glass";
+import { toolbarCatalog } from "./toolbarCatalog";
+import { useToolbarItems, type PrimaryItem } from "./useToolbarItems";
 
 type AnnotationToolbarProps = {
   activeTool: ToolId;
@@ -30,21 +31,6 @@ type AnnotationToolbarProps = {
   onOpenGroupChange: (groupIndex: number | null) => void;
 };
 
-type PrimaryItem = {
-  id: string;
-  groupIndex?: number;
-  /** The tool this button runs: the only one in individual mode, the group's current one in group mode. */
-  toolId?: CaptureToolbarToolId;
-  label: string;
-  icon: CapkitIconComponent;
-  active: boolean;
-  disabled: boolean;
-  shortcut?: string;
-  tools: readonly ToolbarToolDefinition[];
-  showStyleControls: boolean;
-  onSelect: () => void;
-};
-
 /** Renders either explicit tools or user-ordered groups while keeping Select recoverable. */
 export function AnnotationToolbar({
   activeTool,
@@ -68,169 +54,22 @@ export function AnnotationToolbar({
 }: AnnotationToolbarProps): React.JSX.Element {
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
-  function runTool(toolId: CaptureToolbarToolId): void {
-    runToolbarTool(toolId, { onToolChange, onScrollCapture, onUndo, onRedo });
-  }
-
-  const groups = toolbar.mode === "group" ? toolbar.groups : [];
-
-  // A tool picked by shortcut also becomes its group's remembered tool.
-  useEffect(() => {
-    groups.forEach((group, index) => {
-      const used = group.find((toolId) => getToolbarTool(toolId).annotationTool === activeTool);
-      if (used !== undefined && lastToolByGroup[index] !== used) onGroupToolUsed(index, used);
-    });
-  }, [activeTool, groups, lastToolByGroup, onGroupToolUsed]);
-
-  const items: PrimaryItem[] = [{
-    id: "select",
-    label: "Select",
-    icon: SelectPointer,
-    shortcut: "V",
-    active: activeTool === "select",
-    disabled: false,
-    tools: [],
-    showStyleControls: false,
-    onSelect: (): void => {
-      onToolChange("select");
-      onOpenGroupChange(null);
-    },
-  }];
-
-  if (toolbar.mode === "individual") {
-    for (const tool of toolbarCatalog) {
-      if (!toolbar.individual[tool.id] || toolbar.verticalTools.includes(tool.id)) continue;
-      const active = tool.annotationTool === activeTool;
-      items.push({
-        id: `tool-${tool.id}`,
-        toolId: tool.id,
-        label: tool.label,
-        icon: tool.icon,
-        ...(tool.shortcut === undefined ? {} : { shortcut: tool.shortcut }),
-        active,
-        disabled: tool.id === "undo" ? !canUndo : tool.id === "redo" ? !canRedo : false,
-        tools: [],
-        showStyleControls: tool.supportsStyle,
-        onSelect: () => runTool(tool.id),
-      });
-    }
-  } else {
-    groups.forEach((group, index) => {
-      const tools = group.map(getToolbarTool);
-      const remembered = lastToolByGroup[index];
-      const shown = tools.find((tool) => tool.id === remembered) ?? tools[0];
-      if (shown === undefined) return;
-      const opensRow = tools.length > 1 || tools.some((tool) => tool.supportsStyle);
-      items.push({
-        id: `group-${String(index)}`,
-        groupIndex: index,
-        toolId: shown.id,
-        label: `${shown.label} group`,
-        icon: shown.icon,
-        ...(shown.shortcut === undefined ? {} : { shortcut: shown.shortcut }),
-        active: tools.some((tool) => tool.annotationTool === activeTool),
-        disabled: false,
-        tools,
-        showStyleControls: tools.some((tool) => tool.supportsStyle),
-        onSelect: () => {
-          if (openGroupIndex === index) {
-            onOpenGroupChange(null);
-            return;
-          }
-          runTool(shown.id);
-          onGroupToolUsed(index, shown.id);
-          onOpenGroupChange(opensRow ? index : null);
-        },
-      });
-    });
-  }
-
-  // Tools and groups (not finishing actions, which have their own letters) take 1–9, then 0.
-  // A tool with its own key keeps it; the rest take the digits nobody claimed, in order.
-  const ownKeys = new Map<string, string>(Object.entries(toolbar.keys));
-  const claimed = new Set(ownKeys.values());
-  const freeNumberKeys = numberKeys.filter((key) => !claimed.has(key));
-  let nextNumber = 0;
-  for (const item of items.slice(1)) {
-    const own = item.toolId === undefined ? undefined : ownKeys.get(item.toolId);
-    const key = own ?? freeNumberKeys[nextNumber++];
-    if (key !== undefined) item.shortcut = key;
-  }
-
-  /** Own keys reach every enabled tool, including the ones behind a group and the ones in the side rail. */
-  const ownBindings: { key: string; disabled: boolean; run: () => void }[] = [];
-  if (toolbar.mode === "group") {
-    groups.forEach((group, index) => {
-      const opensRow = group.length > 1 || group.some((toolId) => getToolbarTool(toolId).supportsStyle);
-      for (const toolId of group) {
-        const key = ownKeys.get(toolId);
-        if (key === undefined) continue;
-        ownBindings.push({
-          key,
-          disabled: toolId === "undo" ? !canUndo : toolId === "redo" ? !canRedo : false,
-          run: () => {
-            runTool(toolId);
-            onGroupToolUsed(index, toolId);
-            onOpenGroupChange(opensRow ? index : null);
-          },
-        });
-      }
-    });
-  } else {
-    for (const tool of toolbarCatalog) {
-      const key = ownKeys.get(tool.id);
-      if (key === undefined || !toolbar.individual[tool.id]) continue;
-      ownBindings.push({
-        key,
-        disabled: tool.id === "undo" ? !canUndo : tool.id === "redo" ? !canRedo : false,
-        run: () => runTool(tool.id),
-      });
-    }
-  }
-  const shortcutBindings = useRef(ownBindings);
-  useEffect(() => {
-    shortcutBindings.current = ownBindings;
+  const { items, runTool } = useToolbarItems({
+    activeTool,
+    canUndo,
+    canRedo,
+    toolbar,
+    lastToolByGroup,
+    openGroupIndex,
+    actionItems,
+    keyboardEnabled,
+    onToolChange,
+    onUndo,
+    onRedo,
+    onScrollCapture,
+    onGroupToolUsed,
+    onOpenGroupChange,
   });
-
-  for (const action of actionItems) {
-    items.push({
-      id: action.id,
-      label: action.label,
-      icon: action.icon,
-      ...(action.shortcut === undefined ? {} : { shortcut: action.shortcut }),
-      active: false,
-      disabled: action.disabled ?? false,
-      tools: [],
-      showStyleControls: false,
-      onSelect: action.onSelect,
-    });
-  }
-
-  const shortcutItems = useRef(items);
-  useEffect(() => {
-    shortcutItems.current = items;
-  });
-
-  useEffect(() => {
-    if (!keyboardEnabled) return undefined;
-    function onKeyDown(event: KeyboardEvent): void {
-      if (event.defaultPrevented || event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
-      if (isTypingTarget(event.target)) return;
-      const key = event.key.toUpperCase();
-      const own = shortcutBindings.current.find((candidate) => candidate.key === key);
-      if (own !== undefined) {
-        event.preventDefault();
-        if (!own.disabled) own.run();
-        return;
-      }
-      const item = shortcutItems.current.find((candidate) => candidate.shortcut === key && !candidate.id.startsWith("action-"));
-      if (item === undefined || item.disabled) return;
-      event.preventDefault();
-      item.onSelect();
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return (): void => window.removeEventListener("keydown", onKeyDown);
-  }, [keyboardEnabled]);
 
   const activeIndex = items.findIndex((item) => item.active);
   const indicatorIndex = hoveredIndex ?? activeIndex;
@@ -244,7 +83,7 @@ export function AnnotationToolbar({
 
   return (
     <div
-      className={`flex rounded-2xl border border-white/12 bg-[#161815]/96 shadow-[0_18px_60px_rgba(0,0,0,0.45)] backdrop-blur-xl ${placement === "top" ? "flex-col-reverse" : "flex-col"}`}
+      className={`flex rounded-2xl border border-white/12 bg-[#161815]/96 shadow-[0_18px_60px_rgba(0,0,0,0.45)] ${placement === "top" ? "flex-col-reverse" : "flex-col"}`}
       data-placement={placement}
     >
       <div
@@ -293,7 +132,7 @@ export function AnnotationToolbar({
                   {item.shortcut}
                 </kbd>
               )}
-              <span className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-md border border-white/10 bg-stone-950 px-2 py-1 text-[10px] font-medium text-stone-100 shadow-xl group-hover:block group-focus-visible:block">
+              <span className={`pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-md px-2 py-1 text-[10px] font-medium text-stone-100 group-hover:block group-focus-visible:block ${tooltipGlass}`}>
                 {item.label}
                 {item.shortcut === undefined ? null : <kbd className="ml-2 text-stone-500">{item.shortcut}</kbd>}
               </span>
@@ -320,14 +159,6 @@ export function AnnotationToolbar({
       )}
     </div>
   );
-}
-
-const numberKeys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"] as const;
-
-function isTypingTarget(target: EventTarget | null): boolean {
-  return target instanceof HTMLInputElement
-    || target instanceof HTMLTextAreaElement
-    || (target instanceof HTMLElement && target.isContentEditable);
 }
 
 /** A style tool moved to the vertical rail still gets its colour and size row here. */

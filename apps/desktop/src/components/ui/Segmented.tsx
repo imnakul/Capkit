@@ -1,6 +1,7 @@
-import { useRef } from "react";
+import { rovingIndex } from "./rovingKeys";
+import { useIndicator } from "./useIndicator";
 
-type SegmentedOption<T extends string> = { value: T; label: string; icon?: React.ReactNode };
+type SegmentedOption<T extends string> = { value: T; label: string; icon?: React.ReactNode; ariaLabel?: string };
 
 type SegmentedProps<T extends string> = {
   label: string;
@@ -13,45 +14,46 @@ type SegmentedProps<T extends string> = {
 
 /**
  * Radio-group semantics: one tab stop, arrow keys move and select, Home/End jump.
- * The selected segment sits on `bg-content/8`.
+ * One highlight glides to the selected segment.
  */
 export function Segmented<T extends string>({ label, value, options, onChange, disabled = false }: SegmentedProps<T>): React.JSX.Element {
-  const refs = useRef(new Map<T, HTMLButtonElement>());
+  const { containerRef, register, items, box } = useIndicator<T>(value);
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>): void {
-    const index = options.findIndex((option) => option.value === value);
-    if (index === -1) return;
-    const offsets: Record<string, number> = {
-      ArrowRight: 1,
-      ArrowDown: 1,
-      ArrowLeft: -1,
-      ArrowUp: -1,
-      Home: -index,
-      End: options.length - 1 - index,
-    };
-    const offset = offsets[event.key];
-    if (offset === undefined) return;
-    event.preventDefault();
-    const next = options[(((index + offset) % options.length) + options.length) % options.length];
+    const index = rovingIndex(event.key, options.findIndex((option) => option.value === value), options.length);
+    const next = index === null ? undefined : options[index];
     if (next === undefined) return;
+    event.preventDefault();
     onChange(next.value);
-    refs.current.get(next.value)?.focus();
+    items.current.get(next.value)?.focus();
   }
 
   return (
-    <div aria-disabled={disabled} aria-label={label} className={`inline-flex gap-0.5 rounded-md bg-content/6 p-0.5 ${disabled ? "opacity-45" : ""}`} role="radiogroup" onKeyDown={handleKeyDown}>
+    <div
+      aria-disabled={disabled}
+      aria-label={label}
+      className={`relative inline-flex shrink-0 gap-0.5 rounded-control bg-content/6 p-0.5 ${disabled ? "opacity-45" : ""}`}
+      ref={containerRef}
+      role="radiogroup"
+      onKeyDown={handleKeyDown}
+    >
+      {box === null ? null : (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute left-0 top-0 rounded-inner bg-background-base/80 shadow-[inset_0_1px_0_var(--panel-light),0_1px_2px_rgb(0_0_0/18%)] transition-[transform,width] duration-settle ease-track dark:bg-content/15"
+          style={{ transform: `translate(${String(box.left)}px, ${String(box.top)}px)`, width: `${String(box.width)}px`, height: `${String(box.height)}px` }}
+        />
+      )}
       {options.map((option) => {
         const selected = option.value === value;
         return (
           <button
             aria-checked={selected}
-            className="inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-[12px] font-medium text-content/60 outline-none transition-colors duration-150 ease-track hover:text-content focus-visible:ring-2 focus-visible:ring-accent/50 aria-checked:bg-content/8 aria-checked:text-content motion-reduce:transition-none"
-            key={option.value}
-            ref={(node: HTMLButtonElement | null): void => {
-              if (node === null) refs.current.delete(option.value);
-              else refs.current.set(option.value, node);
-            }}
+            aria-label={option.ariaLabel}
+            className="focus-ring transition-control relative inline-flex h-6 items-center gap-1.5 rounded-inner px-2.5 text-label font-medium text-content/60 hover:text-content disabled:pointer-events-none aria-checked:text-content"
             disabled={disabled}
+            key={option.value}
+            ref={register(option.value)}
             role="radio"
             tabIndex={selected && !disabled ? 0 : -1}
             type="button"

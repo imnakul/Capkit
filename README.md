@@ -46,11 +46,11 @@ https://github.com/user-attachments/assets/a02efd10-bfd8-4d67-8276-d3a0c0d8bc7f
 
 <table>
   <tr>
-    <td width="50%"><img src=".github/assets/screenshots/showcase.png" alt="Showcase: a capture framed with a background, padding and shadow"></td>
+    <td width="50%"><img src=".github/assets/screenshots/showcase.png" alt="Studio: a capture framed with a background, padding and shadow"></td>
     <td width="50%"><img src=".github/assets/screenshots/record.png" alt="Record: the recordings list with Start recording"></td>
   </tr>
   <tr>
-    <td align="center"><b>Showcase</b>: frame a capture for sharing</td>
+    <td align="center"><b>Studio</b>: frame a capture for sharing</td>
     <td align="center"><b>Record</b>: record and edit your screen</td>
   </tr>
   <tr>
@@ -69,6 +69,7 @@ https://github.com/user-attachments/assets/a02efd10-bfd8-4d67-8276-d3a0c0d8bc7f
 - **Smart selection.** Drag a region, click a window, or click an individual button or panel inside an app. Resize and move the selection after drawing it.
 - **Precision aids.** Crosshair, live dimensions, a magnifier and snapping, each of which you can turn off.
 - **Scrolling capture.** Capture a whole long page automatically, or scroll by hand. CapKit stitches the frames and handles sticky headers.
+- **Pile.** `Alt+Shift+T` shows or hides a small glass tray that collects images you copy or drop on it, and `Q` in a capture adds that shot. Tick the ones you want, or take them all, to copy or save; enlarge the tray to browse, or drag one out.
 - **Direct shortcuts.** Separate shortcuts for Capture & Copy and Capture & Save when you don't need to edit.
 
 ### Edit in place
@@ -79,7 +80,7 @@ The selected area becomes the editor. Tools appear right beside it.
 - **Redaction that sticks.** Blur, pixelate and black out. Protected areas are permanently flattened into the exported image.
 - Select, move and delete anything you drew, with full undo and redo.
 - Finish with **Copy** (`C`), **Copy & Save** (`A`), **Save** (`S`) or **Pin**.
-- Arrange the toolbar your way: one row of tools, or grouped rows you order yourself.
+- Arrange the toolbar your way: one row of tools, grouped rows you order yourself, or a right-click menu with nothing around your selection.
 
 ### Pin
 
@@ -98,12 +99,23 @@ The selected area becomes the editor. Tools appear right beside it.
 - Native frame rate up to your monitor's refresh rate.
 - The cursor is recorded as its own track, so the editor can smooth it and zoom in automatically on clicks.
 - Record your webcam as its own track, then move and shape it in the editor.
-- Trim, apply a Showcase look, and export to MP4 or GIF.
+- Trim, apply a look in Studio, and export to MP4 or GIF.
 
-### Showcase
+### Studio
 
-- Turn a plain screenshot into something worth posting: backgrounds, gradients and wallpapers; padding, rounded corners and shadows; browser and device frames; tilt and perspective; titles and notes.
+- Turn a plain screenshot into something worth posting: backgrounds, gradients and wallpapers; padding, rounded corners and shadows; realistic phones, tablets, laptops, monitors and browser windows, or your own mockup picture; tilt and perspective; titles and notes.
 - Save your favourite looks as presets.
+
+### Motion
+
+- Turn screenshots and recordings into short films: start from a template, then change each shot's camera angle, zoom, focus and title.
+- Use keyframes when you want full control, and place your picture on a 3D phone, tablet, laptop or monitor.
+- Export to MP4 or GIF, without sound.
+
+### AI control (off by default)
+
+- Turn on **Settings → Developer → AI control** and copy the shown command into Claude Code or another AI app. It can then take screenshots, record, and make Studio pictures, videos and Motion films for you, with pictures and videos from anywhere on this computer.
+- It works while CapKit is open and only on this computer. CapKit asks you before every screenshot, recording and download, your originals stay untouched, and results are saved as new files in the `AI exports` folder next to your screenshots.
 
 ### Developer tools (Provisional, off by default)
 
@@ -113,7 +125,7 @@ The selected area becomes the editor. Tools appear right beside it.
 
 ### Private by design
 
-- Everything stays on your device. No account, sign-in, telemetry or network access is needed to capture, edit, record or export.
+- Everything stays on your device. No account, sign-in, telemetry or network access is needed to capture, edit, record or export. Studio's photo mockups and Motion's 3D devices are optional downloads, fetched only when you choose one. If you turn on AI control, the AI app you connect sees what it opens or captures, and handles it under its own terms.
 - CapKit idles in the tray and loads its capture, editing and recording tools only when you use them.
 
 ## Install

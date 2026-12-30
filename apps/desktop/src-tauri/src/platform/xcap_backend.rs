@@ -1,16 +1,28 @@
-use std::{borrow::Cow, collections::HashMap, sync::Mutex};
+use std::{collections::HashMap, sync::Mutex};
 
-use arboard::{Clipboard, ImageData};
 use xcap::{Monitor, Window};
 
 use crate::{
     domain::{DetectedTargetDto, DisplayDto, Point, RecognizedTextDto, Rect},
     error::SnaphubError,
     platform::{
-        CaptureBackend, CapturedDisplay, ClipboardBackend, PermissionBackend, PinnedWindowBackend,
-        ScrollingCaptureBackend, TargetDetectionBackend, TextRecognitionBackend, WebViewport,
+        CaptureBackend, CapturedDisplay, ClipboardBackend, ClipboardWatch, CopiedPictureBackend,
+        CopiedPictures, PermissionBackend, PinnedWindowBackend, ScrollingCaptureBackend,
+        TargetDetectionBackend, TextRecognitionBackend, WebViewport,
     },
 };
+
+#[cfg(not(target_os = "windows"))]
+use crate::platform::other_clipboard as clipboard;
+#[cfg(target_os = "windows")]
+use crate::platform::windows_clipboard as clipboard;
+
+/// CapKit's own windows that sit over the screen and are never a capture target.
+fn is_capture_surface(title: &str) -> bool {
+    ["CapKit Capture", "CapKit Pin", "CapKit Pile"]
+        .iter()
+        .any(|surface| title.starts_with(surface))
+}
 
 #[derive(Default)]
 pub struct XcapPlatformBackend {
@@ -118,6 +130,128 @@ pub fn display_bounds(display_id: &str) -> Result<Rect, SnaphubError> {
         .ok_or_else(|| SnaphubError::Window("The chosen display is unavailable".into()))
 }
 
+/// One screen, described without taking a picture of it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreenDto {
+    /// Counted from 1, left to right, then top to bottom.
+    pub number: usize,
+    #[serde(skip)]
+    pub id: String,
+    pub name: String,
+    /// Physical pixels on the desktop.
+    pub bounds: Rect,
+    pub scale: f64,
+    pub is_primary: bool,
+}
+
+/// A window an AI app asked for by a part of its title.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NamedWindow {
+    pub id: u32,
+    pub title: String,
+    pub bounds: Rect,
+    pub display_id: String,
+}
+
+pub fn screens() -> Result<Vec<ScreenDto>, SnaphubError> {
+    let mut found = Vec::new();
+    for monitor in Monitor::all().map_err(SnaphubError::capture)? {
+        let id = monitor.id().map_err(SnaphubError::capture)?.to_string();
+        found.push(ScreenDto {
+            number: 0,
+            bounds: display_bounds(&id)?,
+            id,
+            name: monitor.name().unwrap_or_else(|_| "Screen".into()),
+            scale: f64::from(monitor.scale_factor().unwrap_or(1.0)),
+            is_primary: monitor.is_primary().unwrap_or(false),
+        });
+    }
+    found.sort_by(|left, right| {
+        left.bounds
+            .x
+            .total_cmp(&right.bounds.x)
+            .then(left.bounds.y.total_cmp(&right.bounds.y))
+    });
+    for (index, screen) in found.iter_mut().enumerate() {
+        screen.number = index + 1;
+    }
+    Ok(found)
+}
+
+pub fn capture_screen(id: &str) -> Result<image::RgbaImage, SnaphubError> {
+    Monitor::all()
+        .map_err(SnaphubError::capture)?
+        .iter()
+        .find(|monitor| monitor.id().is_ok_and(|value| value.to_string() == id))
+        .ok_or_else(|| SnaphubError::Capture("That screen is no longer connected".into()))?
+        .capture_image()
+        .map_err(SnaphubError::capture)
+}
+
+/// The best window for `text`: an exact title first, then the frontmost title containing it.
+pub fn find_window(text: &str) -> Result<NamedWindow, SnaphubError> {
+    let wanted = text.trim().to_lowercase();
+    let mut partial = None;
+    for window in Window::all().map_err(SnaphubError::capture)? {
+        let title = window.title().unwrap_or_default();
+        let lower = title.to_lowercase();
+        if wanted.is_empty()
+            || !lower.contains(&wanted)
+            || title.starts_with("CapKit")
+            || window.is_minimized().unwrap_or(true)
+        {
+            continue;
+        }
+        let (Ok(id), Ok(x), Ok(y), Ok(width), Ok(height), Ok(Ok(display))) = (
+            window.id(),
+            window.x(),
+            window.y(),
+            window.width(),
+            window.height(),
+            window.current_monitor().map(|monitor| monitor.id()),
+        ) else {
+            continue;
+        };
+        if width < 2 || height < 2 {
+            continue;
+        }
+        let exact = lower.trim() == wanted;
+        let named = NamedWindow {
+            id,
+            title,
+            bounds: Rect {
+                x: f64::from(x),
+                y: f64::from(y),
+                width: f64::from(width),
+                height: f64::from(height),
+            },
+            display_id: display.to_string(),
+        };
+        if exact {
+            return Ok(named);
+        }
+        partial.get_or_insert(named);
+    }
+    partial.ok_or_else(|| {
+        SnaphubError::Capture(format!(
+            "No open window has “{}” in its title. It may be closed or minimised.",
+            text.trim()
+        ))
+    })
+}
+
+/// The window's own picture, so windows lying over it are not in it.
+pub fn capture_window(id: u32) -> Result<image::RgbaImage, SnaphubError> {
+    Window::all()
+        .map_err(SnaphubError::capture)?
+        .iter()
+        .find(|window| window.id().is_ok_and(|value| value == id))
+        .ok_or_else(|| SnaphubError::Capture("That window was closed".into()))?
+        .capture_image()
+        .map_err(SnaphubError::capture)
+}
+
 fn monitor_contains_point(monitor: &Monitor, point: Point) -> Result<bool, SnaphubError> {
     let bounds = Rect {
         x: f64::from(monitor.x().map_err(SnaphubError::capture)?),
@@ -151,7 +285,7 @@ impl TargetDetectionBackend for XcapPlatformBackend {
                 continue;
             }
             let title = window.title().unwrap_or_else(|_| "Window".into());
-            if title.starts_with("CapKit Capture") || title.starts_with("CapKit Pin") {
+            if is_capture_surface(&title) {
                 continue;
             }
             #[cfg(target_os = "windows")]
@@ -271,7 +405,7 @@ fn underlying_window_with_title_at(point: Point) -> Result<Option<(u32, String)>
             continue;
         }
         let title = window.title().unwrap_or_default();
-        if title.starts_with("CapKit Capture") || title.starts_with("CapKit Pin") {
+        if is_capture_surface(&title) {
             continue;
         }
         if window
@@ -299,29 +433,32 @@ fn underlying_window_with_title_at(point: Point) -> Result<Option<(u32, String)>
 
 impl ClipboardBackend for XcapPlatformBackend {
     fn copy_image(&self, image: &image::RgbaImage) -> Result<(), SnaphubError> {
-        let mut clipboard = Clipboard::new().map_err(SnaphubError::clipboard)?;
-        clipboard
-            .set_image(ImageData {
-                width: image.width() as usize,
-                height: image.height() as usize,
-                bytes: Cow::Owned(image.clone().into_raw()),
-            })
-            .map_err(SnaphubError::clipboard)
+        clipboard::copy_picture(image)
     }
 
     fn copy_text(&self, text: &str) -> Result<(), SnaphubError> {
-        let mut clipboard = Clipboard::new().map_err(SnaphubError::clipboard)?;
-        clipboard
-            .set_text(text.to_owned())
-            .map_err(SnaphubError::clipboard)
+        clipboard::copy_text(text)
     }
 
     fn copy_file(&self, path: &std::path::Path) -> Result<(), SnaphubError> {
-        let mut clipboard = Clipboard::new().map_err(SnaphubError::clipboard)?;
-        clipboard
-            .set()
-            .file_list(&[path])
-            .map_err(SnaphubError::clipboard)
+        clipboard::copy_files(&[path])
+    }
+
+    fn copy_files(&self, paths: &[std::path::PathBuf]) -> Result<(), SnaphubError> {
+        clipboard::copy_files(paths)
+    }
+}
+
+impl CopiedPictureBackend for XcapPlatformBackend {
+    fn watch_pictures(
+        &self,
+        on_picture: Box<dyn Fn() + Send>,
+    ) -> Result<Box<dyn ClipboardWatch>, SnaphubError> {
+        clipboard::watch_pictures(on_picture)
+    }
+
+    fn read_pictures(&self) -> Result<CopiedPictures, SnaphubError> {
+        clipboard::read_pictures()
     }
 }
 
