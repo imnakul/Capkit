@@ -156,6 +156,11 @@ html.dark {
   }
 }
 
+/* Behind see-through images. Mid greys, so black and white drawings both stand out in either theme. */
+@utility pile-clear {
+  background: repeating-conic-gradient(#858585 0 25%, #9b9b9b 0 50%) 0 0 / 16px 16px;
+}
+
 /* A new shot comes from the tray's bottom-right corner and turns into place. */
 @utility pile-card-enter {
   animation: pile-card-enter 460ms var(--ease-pile) backwards;

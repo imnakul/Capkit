@@ -3,6 +3,7 @@ import { useSnaphubSettings } from "../domain/settings";
 import { prefersReducedMotion } from "../lib/motion";
 import { canDrop, readDrop } from "../lib/pileDrop";
 import {
+  addCopiedDrawing,
   closePile,
   dismissPile,
   dragFromPile,
@@ -11,6 +12,7 @@ import {
   finishPile,
   hidePile,
   listenForPileChanges,
+  listenForPileDrawings,
   listenForPileNotices,
   listenForTrayMoves,
   moveTray,
@@ -27,6 +29,7 @@ import {
   type Pile,
   type PileAction,
 } from "../lib/pileTauri";
+import { drawSvg } from "../lib/svgPicture";
 import { describeInvokeError } from "../lib/tauri";
 import { Cancel, Enlarge, Grip, Tick } from "./icons";
 import { PileCardControls } from "./PileCardControls";
@@ -144,6 +147,31 @@ export function PileTray(): React.JSX.Element {
     let disposed = false;
     let stopListening: (() => void) | undefined;
     void listenForPileNotices(setError)
+      .then((stop) => {
+        if (disposed) stop();
+        else stopListening = stop;
+      })
+      .catch(() => undefined);
+    return (): void => {
+      disposed = true;
+      stopListening?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    let disposed = false;
+    let stopListening: (() => void) | undefined;
+    // One after the other, so several copied together join in order.
+    let queue = Promise.resolve();
+    void listenForPileDrawings(({ name, svg }) => {
+      queue = queue.then(async () => {
+        try {
+          await addCopiedDrawing(name, await drawSvg(new Blob([svg]), name));
+        } catch (reason: unknown) {
+          setError(describeInvokeError(reason, "The copied image could not be added"));
+        }
+      });
+    })
       .then((stop) => {
         if (disposed) stop();
         else stopListening = stop;
@@ -394,7 +422,7 @@ export function PileTray(): React.JSX.Element {
                     >
                       <img
                         alt=""
-                        className="size-full rounded-inner bg-background-base object-contain shadow-lg ring-1 ring-content/15"
+                        className={`size-full rounded-inner object-contain shadow-lg ring-1 ring-content/15 ${item.clear ? "pile-clear" : "bg-background-base"}`}
                         draggable
                         src={pileImageUrl(item)}
                         onDragStart={(event) => {

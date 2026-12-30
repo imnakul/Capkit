@@ -44,6 +44,9 @@ const VIEWER_PREFIX: &str = "pileview-";
 const CHANGED: &str = "capkit://pile-changed";
 const VIEW: &str = "capkit://pile-view";
 const NOTICE: &str = "capkit://pile-notice";
+const DRAWING: &str = "capkit://pile-drawing";
+/// A copied SVG larger than this is refused: it travels to the page as text.
+const DRAWING_LIMIT: u64 = 20 * 1024 * 1024;
 /// A dropped file larger than this is refused instead of being read.
 const DROP_LIMIT: usize = 100 * 1024 * 1024;
 
@@ -52,6 +55,13 @@ struct OpenTray {
     shown: bool,
     /// Where the tray was when the shortcut hid it.
     tucked: Option<TrayPosition>,
+}
+
+/// A copied SVG for the tray's page to draw.
+#[derive(Debug, Clone, Serialize)]
+struct DrawingDto {
+    name: String,
+    svg: String,
 }
 
 /// One request to show an image large. `turn` tells the page a new request from a repeated one.
@@ -471,9 +481,16 @@ pub(crate) async fn pile_drop(
     if bytes.len() > DROP_LIMIT {
         return Err(SnaphubError::Pile(format!("{name} is larger than 100 MB")));
     }
+    // Something copied joins only an open pile; something dropped opens it again.
+    let copied = request.headers().contains_key("x-capkit-copied");
     let bytes = bytes.clone();
     on_worker(move || {
-        app.state::<PileService>().add_dropped(&name, &bytes)?;
+        let pile = app.state::<PileService>();
+        if !copied {
+            pile.add_dropped(&name, &bytes)?;
+        } else if !pile.add_copied_drawing(&name, &bytes)? {
+            return Ok(());
+        }
         present(&app)
     })
     .await
@@ -658,6 +675,9 @@ fn collect_copied(app: &AppHandle) {
                             if added.full {
                                 notify(&app, pile.ensure_room());
                             }
+                            for path in &added.drawings {
+                                notify(&app, send_drawing(&app, path));
+                            }
                         })
                         .map(|added| added.count > 0),
                 });
@@ -674,6 +694,26 @@ fn collect_copied(app: &AppHandle) {
             }
         }
     });
+}
+
+/// Hands a copied SVG to the tray, which draws it and sends it back as a picture.
+fn send_drawing(app: &AppHandle, path: &std::path::Path) -> Result<(), SnaphubError> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let unreadable = |_| SnaphubError::Pile(format!("CapKit can't open {name} as an image"));
+    if std::fs::metadata(path).map_err(unreadable)?.len() > DRAWING_LIMIT {
+        return Err(SnaphubError::Pile(format!("{name} is larger than 20 MB")));
+    }
+    let svg = std::fs::read_to_string(path).map_err(unreadable)?;
+    let drawing = DrawingDto {
+        name: name.clone().into_owned(),
+        svg,
+    };
+    app.emit_filter(
+        DRAWING,
+        drawing,
+        |target| matches!(target, tauri::EventTarget::WebviewWindow { label } if is_tray(label)),
+    )
+    .map_err(|error| SnaphubError::Pile(error.to_string()))
 }
 
 /// Tells the tray why something didn't join.

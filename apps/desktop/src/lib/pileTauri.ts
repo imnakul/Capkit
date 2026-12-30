@@ -22,6 +22,8 @@ const pileSchema = z.object({
       height: z.number().int().positive(),
       /** Ticked: Copy and Save act on the ticked images, or on all without any. */
       selected: z.boolean(),
+      /** Parts of it are see-through, so it needs a background it stands out from. */
+      clear: z.boolean(),
     }),
   ),
   canUndo: z.boolean(),
@@ -47,6 +49,9 @@ const finishedPileSchema = z.object({
   pile: pileSchema,
 });
 export type FinishedPile = z.infer<typeof finishedPileSchema>;
+
+const pileDrawingSchema = z.object({ name: z.string().min(1), svg: z.string() });
+export type PileDrawing = z.infer<typeof pileDrawingSchema>;
 
 const trayPositionSchema = z.object({ x: z.number().int(), y: z.number().int() });
 export type TrayPosition = z.infer<typeof trayPositionSchema>;
@@ -90,6 +95,11 @@ export async function selectInPile(ids: readonly string[], selected: boolean): P
 /** Adds one dropped image. The tray hears about it like any other change. */
 export async function dropIntoPile(name: string, bytes: Uint8Array): Promise<void> {
   await invoke("pile_drop", bytes, { headers: { "x-capkit-name": asciiJson(name) } });
+}
+
+/** Adds a drawn SVG that was copied in File Explorer, unless the pile closed meanwhile. */
+export async function addCopiedDrawing(name: string, png: Uint8Array): Promise<void> {
+  await invoke("pile_drop", png, { headers: { "x-capkit-name": asciiJson(name), "x-capkit-copied": "true" } });
 }
 
 /** Hides the tray and keeps its images. */
@@ -136,6 +146,15 @@ export async function listenForPileViews(handler: (view: PileView) => void): Pro
   if (!isTauri()) return () => undefined;
   return listen<unknown>("capkit://pile-view", (event) => {
     const parsed = pileViewSchema.safeParse(event.payload);
+    if (parsed.success) handler(parsed.data);
+  });
+}
+
+/** An SVG was copied in File Explorer. Only a page can draw it. */
+export async function listenForPileDrawings(handler: (drawing: PileDrawing) => void): Promise<UnlistenFn> {
+  if (!isTauri()) return () => undefined;
+  return listen<unknown>("capkit://pile-drawing", (event) => {
+    const parsed = pileDrawingSchema.safeParse(event.payload);
     if (parsed.success) handler(parsed.data);
   });
 }

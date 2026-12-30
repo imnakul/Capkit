@@ -5,11 +5,18 @@ import { defaultSnaphubSettings, saveSnaphubSettings } from "../domain/settings"
 import type { Pile } from "../lib/pileTauri";
 import { PileTray } from "./PileTray";
 
+vi.mock("../lib/svgPicture", async (original) => ({
+  ...(await original<typeof import("../lib/svgPicture")>()),
+  drawSvg: (_svg: Blob | string, name: string): Promise<Uint8Array> =>
+    name.startsWith("broken") ? Promise.reject(new Error(`CapKit can't open ${name} as an image`)) : Promise.resolve(new Uint8Array([9])),
+}));
+
 type Handler = (event: { payload: unknown }) => void;
 const tauri = vi.hoisted(() => ({
   invoke: vi.fn<(command: string, args?: unknown, options?: unknown) => Promise<unknown>>(),
   changed: null as Handler | null,
   notice: null as Handler | null,
+  drawing: null as Handler | null,
   moved: null as Handler | null,
   setPosition: vi.fn<(position: unknown) => Promise<void>>(),
   startDragging: vi.fn<() => Promise<void>>(),
@@ -24,6 +31,7 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: (name: string, handler: Handler): Promise<() => void> => {
     if (name === "capkit://pile-changed") tauri.changed = handler;
     if (name === "capkit://pile-notice") tauri.notice = handler;
+    if (name === "capkit://pile-drawing") tauri.drawing = handler;
     return Promise.resolve(() => undefined);
   },
 }));
@@ -40,7 +48,7 @@ vi.mock("@tauri-apps/api/window", () => ({
 }));
 
 function pileOf(revision: number, ids: readonly string[], canUndo = false, open = ids.length > 0, ticked: readonly string[] = []): Pile {
-  return { revision, canUndo, open, hidden: false, items: ids.map((id) => ({ id, path: `C:/pile/${id}-full.png`, previewPath: `C:/pile/${id}.png`, width: 800, height: 600, selected: ticked.includes(id) })) };
+  return { revision, canUndo, open, hidden: false, items: ids.map((id) => ({ id, path: `C:/pile/${id}-full.png`, previewPath: `C:/pile/${id}.png`, width: 800, height: 600, selected: ticked.includes(id), clear: false })) };
 }
 
 const replies: Record<string, () => Promise<unknown>> = {};
@@ -218,6 +226,25 @@ describe("PileTray", () => {
     vi.useRealTimers();
     drop();
     await waitFor(() => expect(calls("pile_drop")).toHaveLength(1));
+  });
+
+  it("draws copied SVG files and names the one that can't join", async () => {
+    await openTray();
+    act(() => {
+      tauri.drawing?.({ payload: { name: "broken.svg", svg: "<svg" } });
+      tauri.drawing?.({ payload: { name: "logo.svg", svg: "<svg/>" } });
+    });
+    await waitFor(() => expect(calls("pile_drop")).toEqual([new Uint8Array([9])]));
+    expect(tauri.invoke.mock.calls.find(([name]) => name === "pile_drop")?.[2]).toEqual({ headers: { "x-capkit-name": '"logo.svg"', "x-capkit-copied": "true" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("broken.svg");
+  });
+
+  it("puts see-through images on a background they stand out from", async () => {
+    await openTray(["a", "b"]);
+    const pile = pileOf(2, ["a", "b"]);
+    change({ ...pile, items: pile.items.map((item) => ({ ...item, clear: item.id === "a" })) });
+    expect(button("Open image 1 of 2").firstElementChild).toHaveClass("pile-clear");
+    expect(button("Open image 2 of 2").firstElementChild).not.toHaveClass("pile-clear");
   });
 
   it("says when a copied image can't join", async () => {

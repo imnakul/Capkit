@@ -1,5 +1,7 @@
 /** What was dropped on the pile, from File Explorer or a browser. */
 
+import { drawSvg, isSvg } from "./svgPicture";
+
 export type DroppedImage = { name: string; read: () => Promise<Uint8Array> };
 export type Dropped = {
   images: readonly DroppedImage[];
@@ -9,6 +11,7 @@ export type Dropped = {
 
 /** The same limit as DROP_LIMIT in pile.rs, checked before the file is read. */
 const sizeLimit = 100 * 1024 * 1024;
+const dataSvg = /^data:image\/svg\+xml[;,]/i;
 const dataImage = /^data:image\/([a-z0-9.+-]+);base64,(.+)$/is;
 
 /** Checked while something hovers, when only the kinds of content are known. */
@@ -31,6 +34,7 @@ export function readDrop(data: DataTransfer): Dropped {
 
 async function readFile(file: File): Promise<Uint8Array> {
   if (file.size > sizeLimit) throw new Error(`${file.name} is larger than 100 MB`);
+  if (isSvg(file.name, file.type)) return drawSvg(file, file.name);
   try {
     return new Uint8Array(await file.arrayBuffer());
   } catch {
@@ -45,6 +49,8 @@ function embeddedImage(text: string): DroppedImage | null {
   const source = text.startsWith("data:")
     ? text.trim()
     : new DOMParser().parseFromString(text, "text/html").querySelector("img")?.getAttribute("src") ?? "";
+  // Often plain text instead of base64, so the browser reads it.
+  if (dataSvg.test(source)) return { name: "Image.svg", read: () => drawSvg(source, "Image.svg") };
   const [, type, content] = dataImage.exec(source) ?? [];
   if (type === undefined || content === undefined) return null;
   return {

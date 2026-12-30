@@ -33,6 +33,8 @@ pub struct PileItem {
     pub saved: Option<PathBuf>,
     /// Ticked by the user. Copy and Save act on the ticked images, or on all without any.
     selected: bool,
+    /// Parts of it are see-through.
+    clear: bool,
     width: u32,
     height: u32,
     /// Another app may still read the file, so it stays until the next start.
@@ -55,13 +57,17 @@ pub struct PileItemDto {
     width: u32,
     height: u32,
     selected: bool,
+    /// See-through, so the page puts it on a background it stands out from.
+    clear: bool,
 }
 
 /// How many copied files joined, and whether the limit kept others out.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AddedFiles {
     pub count: usize,
     pub full: bool,
+    /// SVG files. The tray's page has to draw them before they can join.
+    pub drawings: Vec<PathBuf>,
 }
 
 /// What the tray shows. `revision` lets it ignore an update that arrives late.
@@ -135,6 +141,7 @@ impl PileService {
                     width: item.width,
                     height: item.height,
                     selected: item.selected,
+                    clear: item.clear,
                 })
                 .collect(),
             can_undo: !state.closed.is_empty(),
@@ -228,11 +235,7 @@ impl PileService {
     /// Adds an image file dropped on the tray, opening the pile again if it was just closed.
     pub fn add_dropped(&self, name: &str, bytes: &[u8]) -> Result<(), SnaphubError> {
         self.ensure_room()?;
-        let image = decode_image(ImageReader::new(Cursor::new(bytes)))
-            .map_err(|_| SnaphubError::Pile(format!("CapKit can't open {name} as an image")))?;
-        let title = Path::new(name)
-            .file_stem()
-            .map(|stem| stem.to_string_lossy().into_owned());
+        let (image, title) = read_named(name, bytes)?;
         let item = self.write_item(image, title)?;
         let directory = item.path.parent().map(Path::to_path_buf);
         self.join(item).inspect_err(|_| {
@@ -267,13 +270,15 @@ impl PileService {
     /// Adds the images among files copied in another app, up to the limit, and
     /// tells how many joined. Files that aren't readable images are skipped.
     pub fn add_copied_files(&self, paths: &[PathBuf]) -> Result<AddedFiles, SnaphubError> {
-        let images: Vec<&PathBuf> = paths.iter().filter(|path| is_image_file(path)).collect();
-        if images.is_empty() || !self.claim_copy(files_fingerprint(&images))? {
-            return Ok(AddedFiles {
-                count: 0,
-                full: false,
-            });
+        let known: Vec<&PathBuf> = paths
+            .iter()
+            .filter(|path| is_image_file(path) || is_drawing(path))
+            .collect();
+        if known.is_empty() || !self.claim_copy(files_fingerprint(&known))? {
+            return Ok(AddedFiles::default());
         }
+        let (drawings, images): (Vec<&PathBuf>, Vec<&PathBuf>) =
+            known.into_iter().partition(|path| is_drawing(path));
         let mut count = 0;
         for path in images {
             let Ok(image) = read_image_file(path) else {
@@ -286,7 +291,11 @@ impl PileService {
                 Ok(true) => count += 1,
                 Ok(false) => {
                     let full = self.ensure_room().is_err();
-                    return Ok(AddedFiles { count, full });
+                    return Ok(AddedFiles {
+                        count,
+                        full,
+                        ..AddedFiles::default()
+                    });
                 }
                 Err(error) => {
                     self.release_copy();
@@ -294,7 +303,19 @@ impl PileService {
                 }
             }
         }
-        Ok(AddedFiles { count, full: false })
+        Ok(AddedFiles {
+            count,
+            full: false,
+            // One more than fits, so the user still hears that the pile is full.
+            drawings: drawings.into_iter().take(PILE_LIMIT + 1).cloned().collect(),
+        })
+    }
+
+    /// Adds a copied SVG after the page drew it. `false` when the pile closed meanwhile.
+    pub fn add_copied_drawing(&self, name: &str, png: &[u8]) -> Result<bool, SnaphubError> {
+        self.ensure_room()?;
+        let (image, title) = read_named(name, png)?;
+        self.store_copy(image, title)
     }
 
     /// `true` when this copy should join. Claimed before the slow work, because
@@ -464,6 +485,7 @@ fn ensure_room(state: &PileState) -> Result<(), SnaphubError> {
 
 fn new_item(path: PathBuf, image: RgbaImage, title: Option<String>) -> PileItem {
     let (width, height) = image.dimensions();
+    let clear = is_clear(&image);
     let preview = write_preview(&path, image).unwrap_or_else(|| path.clone());
     PileItem {
         id: uuid::Uuid::new_v4().to_string(),
@@ -472,6 +494,7 @@ fn new_item(path: PathBuf, image: RgbaImage, title: Option<String>) -> PileItem 
         title,
         saved: None,
         selected: false,
+        clear,
         width,
         height,
         shared: false,
@@ -489,6 +512,27 @@ fn write_preview(path: &Path, image: RgbaImage) -> Option<PathBuf> {
         .save_with_format(&preview, image::ImageFormat::Png)
         .ok()?;
     Some(preview)
+}
+
+/// More than a rounded corner or a soft edge.
+fn is_clear(image: &RgbaImage) -> bool {
+    let clear = image.pixels().filter(|pixel| pixel.0[3] < 255).count();
+    clear > image.pixels().len() / 20
+}
+
+/// The image in a file's bytes, and its title from the file's name.
+fn read_named(name: &str, bytes: &[u8]) -> Result<(RgbaImage, Option<String>), SnaphubError> {
+    let image = decode_image(ImageReader::new(Cursor::new(bytes)))
+        .map_err(|_| SnaphubError::Pile(format!("CapKit can't open {name} as an image")))?;
+    let title = Path::new(name)
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned());
+    Ok((image, title))
+}
+
+fn is_drawing(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"))
 }
 
 /// The formats this build can decode.
@@ -623,7 +667,8 @@ mod tests {
             pile.0.add_copied_files(&paths).unwrap(),
             AddedFiles {
                 count: 0,
-                full: false
+                full: false,
+                ..AddedFiles::default()
             }
         );
         pile.0.open().unwrap();
@@ -631,21 +676,24 @@ mod tests {
             pile.0.add_copied_files(&paths[1..2]).unwrap(),
             AddedFiles {
                 count: 0,
-                full: false
+                full: false,
+                ..AddedFiles::default()
             }
         );
         assert_eq!(
             pile.0.add_copied_files(&paths).unwrap(),
             AddedFiles {
                 count: 2,
-                full: false
+                full: false,
+                ..AddedFiles::default()
             }
         );
         assert_eq!(
             pile.0.add_copied_files(&paths).unwrap(),
             AddedFiles {
                 count: 0,
-                full: false
+                full: false,
+                ..AddedFiles::default()
             }
         );
         let items = pile.0.items().unwrap();
@@ -653,6 +701,51 @@ mod tests {
         pile.0.close().unwrap();
         pile.0.forget_closed().unwrap();
         assert!(file("first.png").exists());
+    }
+
+    #[test]
+    fn copied_svg_files_wait_until_they_are_drawn() {
+        let pile = TestPile::new();
+        pile.0.open().unwrap();
+        let paths = ["logo.SVG", "notes.txt"].map(PathBuf::from);
+        let added = pile.0.add_copied_files(&paths).unwrap();
+        assert_eq!((added.count, added.full), (0, false));
+        assert_eq!(added.drawings, paths[..1]);
+        assert_eq!(
+            pile.0.add_copied_files(&paths).unwrap(),
+            AddedFiles::default()
+        );
+
+        let mut png = Cursor::new(Vec::new());
+        picture(1)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        assert!(
+            pile.0
+                .add_copied_drawing("logo.SVG", png.get_ref())
+                .unwrap()
+        );
+        assert_eq!(pile.0.items().unwrap()[0].title.as_deref(), Some("logo"));
+        pile.0.close().unwrap();
+        // Closing wins over a drawing that finishes late, and Undo still works.
+        assert!(
+            !pile
+                .0
+                .add_copied_drawing("logo.SVG", png.get_ref())
+                .unwrap()
+        );
+        assert!(pile.0.snapshot().unwrap().can_undo);
+    }
+
+    #[test]
+    fn only_clearly_see_through_images_are_marked() {
+        let mut image = RgbaImage::from_pixel(10, 10, image::Rgba([0, 0, 0, 255]));
+        for x in 0..5 {
+            image.put_pixel(x, 0, image::Rgba([0, 0, 0, 0]));
+        }
+        assert!(!is_clear(&image));
+        image.put_pixel(5, 0, image::Rgba([0, 0, 0, 0]));
+        assert!(is_clear(&image));
     }
 
     #[test]
@@ -671,7 +764,8 @@ mod tests {
             pile.0.add_copied_files(&paths).unwrap(),
             AddedFiles {
                 count: 1,
-                full: true
+                full: true,
+                ..AddedFiles::default()
             }
         );
         assert_eq!(pile.ids().len(), PILE_LIMIT);

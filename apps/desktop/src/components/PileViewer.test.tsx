@@ -29,7 +29,7 @@ function pileOf(revision: number, ids: readonly string[], change: Partial<Pile> 
     canUndo: false,
     open: true,
     hidden: false,
-    items: ids.map((id) => ({ id, path: `${id}.png`, previewPath: `${id}-small.png`, width: 800, height: 600, selected: ticked.includes(id) })),
+    items: ids.map((id) => ({ id, path: `${id}.png`, previewPath: `${id}-small.png`, width: 800, height: 600, selected: ticked.includes(id), clear: false })),
     ...change,
   };
 }

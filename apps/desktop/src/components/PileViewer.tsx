@@ -56,14 +56,14 @@ type RowImageProps = { item: PileItem; name: string; isNear: boolean; isCurrent:
 /** The small preview at once, with the full image over it when that has loaded. */
 function RowImage({ item, name, isNear, isCurrent }: RowImageProps): React.JSX.Element {
   const [state, setState] = useState<"loading" | "loaded" | "failed">("loading");
-  const shared = "absolute inset-0 size-full rounded-inner object-scale-down";
+  const shared = `absolute inset-0 size-full rounded-inner object-scale-down ${item.clear ? "pile-clear" : "bg-background-base"}`;
   return (
     <>
-      <img alt={isCurrent ? `Pile ${name}` : ""} className={`${shared} bg-background-base shadow-lg ring-1 ring-content/15`} draggable={false} src={pileImageUrl(item)} />
+      <img alt={isCurrent ? `Pile ${name}` : ""} className={`${shared} shadow-lg ring-1 ring-content/15`} draggable={false} src={pileImageUrl(item)} />
       {isNear && state !== "failed" ? (
         <img
           alt=""
-          className={`${shared} transition-control bg-background-base ${state === "loaded" ? "opacity-100" : "opacity-0"}`}
+          className={`${shared} transition-control ${state === "loaded" ? "opacity-100" : "opacity-0"}`}
           data-full={item.id}
           decoding="async"
           draggable={false}
