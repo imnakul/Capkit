@@ -9,9 +9,13 @@ use crate::{
     error::SnaphubError,
 };
 
+#[cfg(not(target_os = "windows"))]
+pub(crate) mod other_clipboard;
 pub(crate) mod plugin_startup;
 #[cfg(target_os = "windows")]
 pub(crate) mod windows_clipboard;
+#[cfg(target_os = "windows")]
+mod windows_clipboard_picture;
 #[cfg(target_os = "windows")]
 pub(crate) mod windows_display;
 #[cfg(target_os = "windows")]

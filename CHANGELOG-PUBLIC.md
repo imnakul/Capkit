@@ -33,6 +33,9 @@ User-facing changes only, grouped by date under Added / Improved / Fixed.
 
 ### Fixed
 
+- Copying waits up to a second when another app is using the clipboard, and names that app if it can't copy.
+- Copying a large screenshot no longer blocks copy and paste in other apps while it is prepared.
+- Pile: some copied images were refused or came out shifted by a few pixels.
 - Dialogs, colour pickers and copied ticks now animate instead of jumping into place.
 
 ## 0.9.0 — 2026-12-24

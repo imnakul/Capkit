@@ -1,6 +1,5 @@
-use std::{borrow::Cow, collections::HashMap, sync::Mutex};
+use std::{collections::HashMap, sync::Mutex};
 
-use arboard::{Clipboard, ImageData};
 use xcap::{Monitor, Window};
 
 use crate::{
@@ -12,6 +11,11 @@ use crate::{
         TargetDetectionBackend, TextRecognitionBackend, WebViewport,
     },
 };
+
+#[cfg(not(target_os = "windows"))]
+use crate::platform::other_clipboard as clipboard;
+#[cfg(target_os = "windows")]
+use crate::platform::windows_clipboard as clipboard;
 
 /// CapKit's own windows that sit over the screen and are never a capture target.
 fn is_capture_surface(title: &str) -> bool {
@@ -427,45 +431,21 @@ fn underlying_window_with_title_at(point: Point) -> Result<Option<(u32, String)>
     Ok(None)
 }
 
-/// Every copy CapKit makes goes through here, so the pile never collects one.
-fn own_copy(
-    copy: impl FnOnce(&mut Clipboard) -> Result<(), arboard::Error>,
-) -> Result<(), SnaphubError> {
-    let copy = || -> Result<(), SnaphubError> {
-        let mut clipboard = Clipboard::new().map_err(SnaphubError::clipboard)?;
-        copy(&mut clipboard).map_err(SnaphubError::clipboard)
-    };
-    #[cfg(target_os = "windows")]
-    {
-        crate::platform::windows_clipboard::as_own_copy(copy)
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        copy()
-    }
-}
-
 impl ClipboardBackend for XcapPlatformBackend {
     fn copy_image(&self, image: &image::RgbaImage) -> Result<(), SnaphubError> {
-        own_copy(|clipboard| {
-            clipboard.set_image(ImageData {
-                width: image.width() as usize,
-                height: image.height() as usize,
-                bytes: Cow::Borrowed(image.as_raw()),
-            })
-        })
+        clipboard::copy_picture(image)
     }
 
     fn copy_text(&self, text: &str) -> Result<(), SnaphubError> {
-        own_copy(|clipboard| clipboard.set_text(text.to_owned()))
+        clipboard::copy_text(text)
     }
 
     fn copy_file(&self, path: &std::path::Path) -> Result<(), SnaphubError> {
-        own_copy(|clipboard| clipboard.set().file_list(&[path]))
+        clipboard::copy_files(&[path])
     }
 
     fn copy_files(&self, paths: &[std::path::PathBuf]) -> Result<(), SnaphubError> {
-        own_copy(|clipboard| clipboard.set().file_list(paths))
+        clipboard::copy_files(paths)
     }
 }
 
@@ -474,34 +454,11 @@ impl CopiedPictureBackend for XcapPlatformBackend {
         &self,
         on_picture: Box<dyn Fn() + Send>,
     ) -> Result<Box<dyn ClipboardWatch>, SnaphubError> {
-        #[cfg(target_os = "windows")]
-        {
-            crate::platform::windows_clipboard::watch_pictures(on_picture)
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            let _ = on_picture;
-            Err(SnaphubError::Clipboard(
-                "Copied images can't be noticed on this platform".into(),
-            ))
-        }
+        clipboard::watch_pictures(on_picture)
     }
 
     fn read_pictures(&self) -> Result<CopiedPictures, SnaphubError> {
-        let mut clipboard = Clipboard::new().map_err(SnaphubError::clipboard)?;
-        // Files first: Explorer's list names every image, a picture beside it only one.
-        if let Ok(files) = clipboard.get().file_list()
-            && !files.is_empty()
-        {
-            return Ok(CopiedPictures::Files(files));
-        }
-        let picture = clipboard.get_image().map_err(SnaphubError::clipboard)?;
-        let width = u32::try_from(picture.width).map_err(SnaphubError::clipboard)?;
-        let height = u32::try_from(picture.height).map_err(SnaphubError::clipboard)?;
-        image::RgbaImage::from_raw(width, height, picture.bytes.into_owned())
-            .filter(|image| image.width() > 0 && image.height() > 0)
-            .map(CopiedPictures::Picture)
-            .ok_or_else(|| SnaphubError::Clipboard("The copied image is damaged".into()))
+        clipboard::read_pictures()
     }
 }
 

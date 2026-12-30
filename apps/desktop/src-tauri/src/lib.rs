@@ -539,13 +539,16 @@ async fn retry_capture_save(
 }
 
 #[tauri::command]
-fn pick_capture_color(
+async fn pick_capture_color(
     window: WebviewWindow,
-    service: tauri::State<'_, CaptureService>,
+    app: AppHandle,
     request: PickColorRequest,
 ) -> Result<PickedColorDto, SnaphubError> {
     ensure_capture_window(&window)?;
-    service.pick_color(&request)
+    // Copying can wait for another app, so not on the main thread.
+    tauri::async_runtime::spawn_blocking(move || app.state::<CaptureService>().pick_color(&request))
+        .await
+        .map_err(|error| SnaphubError::Capture(error.to_string()))?
 }
 
 #[tauri::command]
@@ -644,13 +647,14 @@ fn pinned_capture_path(
 }
 
 #[tauri::command]
-fn copy_pinned_capture(
-    service: tauri::State<'_, CaptureService>,
-    registry: tauri::State<'_, PinnedCaptureRegistry>,
-    label: String,
-) -> Result<(), SnaphubError> {
-    let path = pinned_path_for_label(&registry, &label)?;
-    service.copy_image_path(Path::new(&path))
+async fn copy_pinned_capture(app: AppHandle, label: String) -> Result<(), SnaphubError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = pinned_path_for_label(&app.state::<PinnedCaptureRegistry>(), &label)?;
+        app.state::<CaptureService>()
+            .copy_image_path(Path::new(&path))
+    })
+    .await
+    .map_err(|error| SnaphubError::Export(error.to_string()))?
 }
 
 #[tauri::command]
