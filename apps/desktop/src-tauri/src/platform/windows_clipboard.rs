@@ -419,7 +419,7 @@ mod tests {
     fn screenshot() -> RgbaImage {
         RgbaImage::from_fn(2560, 1440, |x, y| {
             let detail = if y % 24 < 12 {
-                (x * 7 ^ y * 13) as u8
+                ((x * 7) ^ (y * 13)) as u8
             } else {
                 240
             };

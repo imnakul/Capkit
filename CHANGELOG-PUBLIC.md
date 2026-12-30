@@ -2,7 +2,7 @@
 
 User-facing changes only, grouped by date under Added / Improved / Fixed.
 
-## Unreleased
+## 0.9.0 — 2026-12-30
 
 ### Added
 
@@ -20,9 +20,11 @@ User-facing changes only, grouped by date under Added / Improved / Fixed.
 - Motion: show your picture on a 3D phone, tablet, laptop or monitor. Each one downloads the first time you use it.
 - Motion: export to MP4 or GIF, without sound. "Animate in Motion" starts a film from a screenshot, a recording or your Studio design.
 - AI control: let Claude Code and other AI apps on this computer use CapKit. They can take screenshots, record, and make Studio pictures, videos and Motion films. It is off until you turn it on in Settings, asks before every capture, and never changes your originals.
-
 - Open SVG files in Studio and Motion, as pictures, backgrounds or mockups. They stay sharp, even small icons.
 - Pile: press Alt+Shift+T to open a small glass tray, and every image you copy or drop on it joins, including image files and SVGs from File Explorer. SVGs become sharp PNGs. Press Q in a screenshot to add that shot instead of copying or saving it. Tick the images you want, or take them all, then copy, save, or do both. The tray stays until you close it, and the shortcut hides it without losing anything. Enlarge it to scroll through the images in the middle of the screen, or drag one into another app.
+- Capture: a new Context menu layout. Nothing sits around your selection; a menu with every tool and action opens once you draw the area, and right-click brings it back. Choose an icon panel or a list with submenus in Settings, stop the menu from opening automatically, or hide its style options.
+- Capture: your last used tool is ready as soon as you draw the area. Prefer a favourite tool or Select? Choose it under Start with in Settings.
+- Capture: the cursor shows the icon of the tool you're drawing with.
 
 ### Improved
 
@@ -30,6 +32,7 @@ User-facing changes only, grouped by date under Added / Improved / Fixed.
 - Dashboard: one consistent glass look on every page. Buttons, sliders, menus, tabs and cards now match everywhere, including Studio.
 - Dashboard: smoother motion. Buttons respond to a press, menus grow from the pointer, and tabs and choices glide.
 - Dashboard: surfaces turn solid when Windows transparency effects are off or contrast is raised.
+- Capture: tool tooltips are frosted glass instead of solid black.
 
 ### Fixed
 
@@ -37,21 +40,6 @@ User-facing changes only, grouped by date under Added / Improved / Fixed.
 - Copying a large screenshot no longer blocks copy and paste in other apps while it is prepared.
 - Pile: some copied images were refused or came out shifted by a few pixels.
 - Dialogs, colour pickers and copied ticks now animate instead of jumping into place.
-
-## 0.9.0 — 2026-12-24
-
-### Added
-
-- Capture: a new Context menu layout. Nothing sits around your selection; a menu with every tool and action opens once you draw the area, and right-click brings it back. Choose an icon panel or a list with submenus in Settings, stop the menu from opening automatically, or hide its style options.
-- Capture: your last used tool is ready as soon as you draw the area. Prefer a favourite tool or Select? Choose it under Start with in Settings.
-- Capture: the cursor shows the icon of the tool you're drawing with.
-
-### Improved
-
-- Capture: tool tooltips are frosted glass instead of solid black.
-
-### Fixed
-
 - Spotlight now keeps its area clear and dims everything around it, instead of drawing a coloured box. You can adjust how dark it gets.
 - One click on the tray icon opens CapKit, including the first time after Windows starts.
 - Studio: edits you make while an imported or relinked video is still copying are no longer lost.
