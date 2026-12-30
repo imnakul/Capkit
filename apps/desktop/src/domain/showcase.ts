@@ -13,7 +13,7 @@ import { animatedBackgroundSchema, animatedFallbackCss } from "./animatedBackgro
  */
 
 /** Image extensions the webview can render straight from the asset protocol. */
-export const supportedMediaExtensions = ["png", "jpg", "jpeg", "bmp", "webp", "gif", "avif"] as const;
+export const supportedMediaExtensions = ["png", "jpg", "jpeg", "bmp", "webp", "gif", "avif", "svg"] as const;
 
 /** Largest fraction a single crop edge may remove, so at least 10% of each axis survives. */
 export const maxCropInset = 0.45;

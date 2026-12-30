@@ -8,6 +8,7 @@ import { announceProjects } from "../lib/liveEditors";
 import { openMotionFiles, recordingMedia, reopenMedia } from "../lib/motionMedia";
 import { addToRecordingLibrary, readRecordingLibrary } from "../lib/recordingLibrary";
 import { importStudioVideo } from "../lib/recordingTauri";
+import { svgPath } from "../lib/svgPicture";
 import { importMediaFiles } from "../lib/tauri";
 import type { AiCall } from "./call";
 import { AiError } from "./patch";
@@ -23,7 +24,7 @@ export function findRecording(reference: string): RecordingArtifacts | null {
 }
 
 export function mediaItem(media: AiMedia): MediaItem {
-  return { path: media.path, fileName: media.name, sizeBytes: Math.round(media.sizeBytes), modifiedAt: media.modifiedAt, url: convertFileSrc(media.path) };
+  return { path: media.path, fileName: media.name, sizeBytes: Math.round(media.sizeBytes), modifiedAt: media.modifiedAt, url: convertFileSrc(svgPath(media.path)) };
 }
 
 async function importVideo(media: AiMedia): Promise<RecordingArtifacts> {

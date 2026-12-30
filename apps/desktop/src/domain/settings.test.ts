@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  captureModeShortcutConflict,
+  defaultShortcutsBeside,
   defaultSnaphubSettings,
   parsePersistedSnaphubSettings,
   snaphubSettingsSchema,
@@ -119,12 +121,39 @@ describe("Snaphub settings", () => {
   it("adds the pile shortcut and setting to settings saved before the pile", () => {
     const parsed = savedBeforePile({});
     expect(parsed?.shortcuts.pileCapture).toBe("Alt+Shift+T");
-    expect(parsed?.pile.includeCopiedImages).toBe(true);
+    expect(parsed?.pile).toEqual({ includeCopiedImages: true, keepOpen: true });
+    const saved: unknown = { ...defaultSnaphubSettings, pile: { includeCopiedImages: false } };
+    expect(parsePersistedSnaphubSettings(saved)?.pile).toEqual({ includeCopiedImages: false, keepOpen: true });
   });
 
   it("gives the pile a free shortcut when its default is already taken", () => {
     const parsed = savedBeforePile({ capture: "Shift+Alt+T", recordToggle: "Alt+Shift+Y" });
     expect(parsed?.shortcuts).toMatchObject({ capture: "Shift+Alt+T", recordToggle: "Alt+Shift+Y", pileCapture: "Alt+Shift+P" });
+  });
+
+  it.each([
+    ["nothing saved", {}, {}, "Q"],
+    ["their own key", { captureModePile: "p" }, {}, "P"],
+    ["no key, on purpose", { captureModePile: "" }, {}, ""],
+    ["Q already copying", { captureModeCopy: "Q" }, {}, ""],
+    ["Q already a tool", {}, { rectangle: "Q" }, ""],
+  ])("settles the pile's key and keeps every other choice: %s", (_name, shortcuts, keys, expected) => {
+    const parsed = parsePersistedSnaphubSettings(JSON.parse(JSON.stringify({
+      ...defaultSnaphubSettings,
+      shortcuts: { ...defaultSnaphubSettings.shortcuts, captureModePile: undefined, ...shortcuts },
+      toolbar: { ...defaultSnaphubSettings.toolbar, keys },
+    })));
+    expect(parsed?.shortcuts).toMatchObject({ ...shortcuts, captureModePile: expected });
+    expect(parsed?.toolbar.keys).toMatchObject(keys);
+  });
+
+  it("refuses a pile key that a tool uses, and leaves it out of a reset", () => {
+    const keys = { rectangle: "Q" };
+    const settings = { ...defaultSnaphubSettings, toolbar: { ...defaultSnaphubSettings.toolbar, keys } };
+    expect(captureModeShortcutConflict("captureModePile", "Q", settings)).toMatch(/already used by a tool/);
+    expect(captureModeShortcutConflict("captureModePile", "P", settings)).toBeNull();
+    expect(defaultShortcutsBeside(keys).captureModePile).toBe("");
+    expect(defaultShortcutsBeside({}).captureModePile).toBe("Q");
   });
 
   it("repairs invalid and duplicate persisted completion keys deterministically", () => {
@@ -195,6 +224,8 @@ describe("Snaphub settings", () => {
   });
 
   it.each([
+    ["captureModePile", "C", "captureModeCopy"],
+    ["captureModeCopy", "Q", "captureModePile"],
     ["captureModeCopy", "A", "captureModeCopyAndSave"],
     ["captureModeSave", "a", "captureModeCopy"],
     ["captureModeCopyAndSave", "s", "captureModeSave"],
@@ -241,7 +272,7 @@ describe("toolbar placement", () => {
     );
     const parsed = snaphubSettingsSchema.parse({ ...defaultSnaphubSettings, toolbar: olderToolbar });
     expect(parsed.toolbar.verticalTools).toEqual([]);
-    expect(Object.values(parsed.toolbar.actions)).toHaveLength(7);
+    expect(Object.values(parsed.toolbar.actions)).toHaveLength(8);
     expect(Object.values(parsed.toolbar.actions).every((action) => action.enabled && action.placement === "vertical")).toBe(true);
   });
 

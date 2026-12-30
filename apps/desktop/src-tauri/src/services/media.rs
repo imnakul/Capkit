@@ -8,7 +8,7 @@ use crate::{
 };
 
 /// Extensions the webview can render directly through the asset protocol.
-const SUPPORTED_EXTENSIONS: [&str; 7] = ["png", "jpg", "jpeg", "bmp", "webp", "gif", "avif"];
+const SUPPORTED_EXTENSIONS: [&str; 8] = ["png", "jpg", "jpeg", "bmp", "webp", "gif", "avif", "svg"];
 
 /// Highest number of images a single attached folder contributes to the picker.
 const MAX_FOLDER_IMAGES: usize = 300;

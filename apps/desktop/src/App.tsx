@@ -40,7 +40,6 @@ import {
 import type {
   CaptureSession,
   ColorFormat,
-  CaptureMode,
   CompletionAction,
   DetectedTarget,
   Point,
@@ -112,10 +111,7 @@ function isPreparingCaptureSession(
   );
 }
 
-const captureHint: Record<CaptureMode, string> = {
-  capture: "Hover to preview targets / drag to draw a rectangle / I copies a colour",
-  pile: "Pile: drag or click to add a shot / Esc cancels",
-};
+const captureHint = "Hover to preview targets / drag to draw a rectangle / I copies a colour";
 
 const viewportBounds = (display: CaptureSession["display"] | null): Rect => ({
   x: 0,
@@ -159,7 +155,7 @@ export function App(): React.JSX.Element {
   const [hoverTarget, setHoverTarget] = useState<DetectedTarget | null>(null);
   const [targets, setTargets] = useState<readonly DetectedTarget[]>([]);
   const [isDraftingSelection, setIsDraftingSelection] = useState(false);
-  const [message, setMessage] = useState(captureHint.capture);
+  const [message, setMessage] = useState(captureHint);
   const smartSelect = useSmartSelect({
     session,
     selection,
@@ -188,7 +184,6 @@ export function App(): React.JSX.Element {
   const completionInFlight = useRef(false);
   const sessionGeneration = useRef(0);
   const activeSessionId = useRef<string | null>(null);
-  const captureMode = useRef<CaptureMode>("capture");
   const backdropReadyResolver = useRef<{
     sessionId: string;
     resolve: () => void;
@@ -280,9 +275,8 @@ export function App(): React.JSX.Element {
     noteRetry.current = null;
   }
 
-  const startSession = useCallback(async (mode: CaptureMode = "capture"): Promise<void> => {
+  const startSession = useCallback(async (): Promise<void> => {
     if (activationState.current !== "idle") return;
-    captureMode.current = mode;
     const timingStartedAt = import.meta.env.DEV ? performance.now() : null;
     let timingAfterRequest: number | null = null;
     let timingAfterReady: number | null = null;
@@ -330,7 +324,7 @@ export function App(): React.JSX.Element {
       void getBrowserLinkStatus()
         .then((status) => setDeveloperTools(status.enabled))
         .catch(() => setDeveloperTools(false));
-      setMessage(captureHint[mode]);
+      setMessage(captureHint);
       let readyTimeout: number | undefined;
       await Promise.race([
         backdropReady,
@@ -390,8 +384,8 @@ export function App(): React.JSX.Element {
     let disposed = false;
     let unlisten: (() => void) | undefined;
 
-    void listenForCaptureRequest((mode) => {
-      if (!disposed) void startSession(mode);
+    void listenForCaptureRequest(() => {
+      if (!disposed) void startSession();
     }).then((stop) => {
       if (disposed) stop();
       else unlisten = stop;
@@ -628,22 +622,7 @@ export function App(): React.JSX.Element {
     });
     if (completedInteraction.kind !== "select") return;
     const { drawn, candidate } = completedInteraction;
-    const area = drawn !== null && isUsableSelection(drawn) ? drawn : candidate;
-    if (area === null) return;
-    if (captureMode.current === "pile") void addToPile(area, pointer(event));
-    else beginEditing(pointer(event));
-  }
-
-  /** Pile mode has no editing step. If the shot can't join, it stays open like any other capture. */
-  async function addToPile(area: Rect, point: Point): Promise<void> {
-    const sessionId = activeSessionId.current;
-    captureMode.current = "capture";
-    // Still drafting: no toolbars flash up before the overlay goes away.
-    setIsDraftingSelection(true);
-    await handleComplete("pile", "none", clampRect(area, viewportBounds(session?.display ?? null)));
-    if (sessionId === null || activeSessionId.current !== sessionId) return;
-    setIsDraftingSelection(false);
-    beginEditing(point);
+    if (candidate !== null || (drawn !== null && isUsableSelection(drawn))) beginEditing(pointer(event));
   }
 
   function handleAnnotation(annotation: Annotation): void {
@@ -811,10 +790,10 @@ export function App(): React.JSX.Element {
   }, [handleCancel]);
 
   const handleComplete = useCallback(
-    async (action: CompletionAction, followUp: "none" | "showcase" = "none", area: Rect | null = selection): Promise<void> => {
+    async (action: CompletionAction, followUp: "none" | "showcase" = "none"): Promise<void> => {
       if (
         session === null
-        || area === null
+        || selection === null
         || busy
         || scrollingCapture !== null
         || completionState.phase !== "idle"
@@ -838,7 +817,7 @@ export function App(): React.JSX.Element {
         const result = await completeCapture(
           action,
           sessionId,
-          area,
+          selection,
           history.present,
         );
         if (
@@ -1317,12 +1296,12 @@ export function App(): React.JSX.Element {
         && !busy
         && completionState.phase === "idle";
       const key = event.key.toUpperCase();
-      const { captureModeCopy, captureModeSave, captureModeCopyAndSave } = settingsRef.current.shortcuts;
+      const { captureModeCopy, captureModeSave, captureModeCopyAndSave, captureModePile } = settingsRef.current.shortcuts;
       const colorFormat = busy || scrollingCapture !== null || event.repeat
         ? null
         : eyedropperFormat(
           event,
-          [captureModeCopy, captureModeSave, captureModeCopyAndSave],
+          [captureModeCopy, captureModeSave, captureModeCopyAndSave, captureModePile],
           selectedCompletionReady,
         );
       if (colorFormat !== null) {
@@ -1349,6 +1328,10 @@ export function App(): React.JSX.Element {
       ) {
         event.preventDefault();
         finishCapture("save");
+      } else if (selectedCompletionReady && hasNoModifiers && !event.repeat && key === captureModePile) {
+        event.preventDefault();
+        setCaptureMenu(null);
+        void handleComplete("pile");
       } else if (selectedCompletionReady && developerTools && hasNoModifiers && key === "N") {
         event.preventDefault();
         pickTool("note");
@@ -1433,6 +1416,7 @@ export function App(): React.JSX.Element {
     copyShortcut: settings.shortcuts.captureModeCopy,
     copyAndSaveShortcut: settings.shortcuts.captureModeCopyAndSave,
     saveShortcut: settings.shortcuts.captureModeSave,
+    pileShortcut: settings.shortcuts.captureModePile,
     disabled: completionState.phase !== "idle",
     canReadText,
     onAction: (id: CompletionActionId): void => {

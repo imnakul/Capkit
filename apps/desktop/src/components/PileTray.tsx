@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSnaphubSettings } from "../domain/settings";
 import { prefersReducedMotion } from "../lib/motion";
+import { canDrop, readDrop } from "../lib/pileDrop";
 import {
+  addCopiedDrawing,
   closePile,
   dismissPile,
   dragFromPile,
   dragTray,
+  dropIntoPile,
   finishPile,
+  hidePile,
   listenForPileChanges,
+  listenForPileDrawings,
+  listenForPileNotices,
   listenForTrayMoves,
   moveTray,
   openPile,
@@ -15,37 +21,34 @@ import {
   removeFromPile,
   savedTrayPosition,
   saveTrayPosition,
+  selectInPile,
   showPile,
   undoClosePile,
+  viewPileImage,
   watchCopiedImages,
   type Pile,
   type PileAction,
 } from "../lib/pileTauri";
+import { drawSvg } from "../lib/svgPicture";
 import { describeInvokeError } from "../lib/tauri";
-import { completionActionCatalog } from "./captureActions";
-import { Cancel, Grip, Tick } from "./icons";
+import { Cancel, Enlarge, Grip, Tick } from "./icons";
+import { PileCardControls } from "./PileCardControls";
+import { countImages, pileActions, resultText, workingText } from "./pileActions";
 import { pileLayout, stageSize } from "./pileLayout";
 import { Button } from "./ui/Button";
 import { IconButton } from "./ui/IconButton";
 
 const undoTime = 5_000;
 const successTime = 900;
-const noteTime = 2_500;
+const noteTime = 2_000;
+/** A dropped image can arrive just after the drag has ended. */
+const ownDropTime = 500;
 /** The tray still appears if a preview never finishes loading. */
 const previewTimeout = 1_500;
 
-const actionText: Record<PileAction, { working: string; done: string }> = {
-  copy: { working: "Copying…", done: "Copied" },
-  save: { working: "Saving…", done: "Saved" },
-  "copy-and-save": { working: "Copying and saving…", done: "Copied and saved" },
-};
-const pileActions = (["copy", "save", "copy-and-save"] as const).flatMap((id) => {
-  const definition = completionActionCatalog.find((candidate) => candidate.id === id);
-  return definition === undefined ? [] : [{ id, label: definition.label, icon: definition.icon }];
-});
-
-function countImages(count: number): string {
-  return count === 1 ? "1 image" : `${String(count)} images`;
+function emptyHint(includeCopiedImages: boolean, pileKey: string): string {
+  const shot = pileKey === "" ? "choose Add to pile in a screenshot" : `press ${pileKey} in a screenshot`;
+  return `${includeCopiedImages ? "Copy or drop an image" : "Drop an image here"}, or ${shot}`;
 }
 
 async function previewReady(pile: Pile): Promise<void> {
@@ -72,12 +75,27 @@ export function PileTray(): React.JSX.Element {
   const [hasKeyboardFocus, setHasKeyboardFocus] = useState(false);
   /** Images the tray arrived with; only later ones fly in by themselves. */
   const [firstIds, setFirstIds] = useState<ReadonlySet<string>>(new Set());
+  const [isDropTarget, setIsDropTarget] = useState(false);
+  /** The tray's own image is being dragged, so dropping it back adds nothing. */
+  const isDraggingOut = useRef(false);
+  const latest = useRef<Pile | null>(null);
   const isPlacedByUser = useRef(false);
   const stage = useRef<HTMLDivElement>(null);
   const includeCopiedImages = settings.pile.includeCopiedImages;
 
   const accept = useCallback((next: Pile): void => {
-    setPile((current) => (current !== null && current.revision > next.revision ? current : next));
+    const current = latest.current;
+    if (current !== null && current.revision > next.revision) return;
+    latest.current = next;
+    setPile(next);
+    if (next.hidden) {
+      // The tray's own slide is not a place the user chose.
+      isPlacedByUser.current = false;
+      setSuccess(null);
+      setError(null);
+    }
+    // Copied or saved in the large view: show that it worked before leaving.
+    if (!next.open && !next.canUndo && (current?.items.length ?? 0) > 0) setSuccess("Done");
   }, []);
 
   const attempt = useCallback(async (work: () => Promise<void>, fallback: string): Promise<void> => {
@@ -126,6 +144,46 @@ export function PileTray(): React.JSX.Element {
   }, [accept]);
 
   useEffect(() => {
+    let disposed = false;
+    let stopListening: (() => void) | undefined;
+    void listenForPileNotices(setError)
+      .then((stop) => {
+        if (disposed) stop();
+        else stopListening = stop;
+      })
+      .catch(() => undefined);
+    return (): void => {
+      disposed = true;
+      stopListening?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    let disposed = false;
+    let stopListening: (() => void) | undefined;
+    // One after the other, so several copied together join in order.
+    let queue = Promise.resolve();
+    void listenForPileDrawings(({ name, svg }) => {
+      queue = queue.then(async () => {
+        try {
+          await addCopiedDrawing(name, await drawSvg(new Blob([svg]), name));
+        } catch (reason: unknown) {
+          setError(describeInvokeError(reason, "The copied image could not be added"));
+        }
+      });
+    })
+      .then((stop) => {
+        if (disposed) stop();
+        else stopListening = stop;
+      })
+      .catch(() => undefined);
+    return (): void => {
+      disposed = true;
+      stopListening?.();
+    };
+  }, []);
+
+  useEffect(() => {
     void watchCopiedImages(includeCopiedImages).catch((reason: unknown) => {
       setError(describeInvokeError(reason, "Copied images can't be added right now"));
     });
@@ -156,12 +214,14 @@ export function PileTray(): React.JSX.Element {
   }, []);
 
   const count = pile?.items.length ?? 0;
+  const ticked = pile?.items.filter((item) => item.selected).length ?? 0;
+  const newest = pile?.items.at(-1);
   const canUndo = pile?.canUndo ?? false;
-  const isClosed = pile !== null && count === 0;
+  const isClosed = pile !== null && !pile.open;
 
-  // An empty tray leaves by itself: after the tick, or when the time to undo is over.
+  // A closed tray leaves by itself: after the tick, or when the time to undo is over.
   useEffect(() => {
-    // The pile empties a moment before its action reports back; the tick comes first.
+    // The pile closes a moment before its action reports back; the tick comes first.
     if (!isClosed || working !== null || (success === null && canUndo && (isTrayPointed || hasKeyboardFocus))) return;
     const wait = success !== null ? successTime : canUndo ? undoTime : 0;
     const timer = window.setTimeout(() => {
@@ -171,12 +231,12 @@ export function PileTray(): React.JSX.Element {
     return (): void => window.clearTimeout(timer);
   }, [attempt, canUndo, hasKeyboardFocus, isClosed, isTrayPointed, success, working]);
 
-  // With images left (they joined while the others were saved), the result is only a short note.
+  // With images left, the result is only a short note.
   useEffect(() => {
-    if (success === null || count === 0) return;
+    if (success === null || isClosed) return;
     const timer = window.setTimeout(() => setSuccess(null), noteTime);
     return (): void => window.clearTimeout(timer);
-  }, [count, success]);
+  }, [isClosed, success]);
 
   const isSpread = isPointed || hasKeyboardFocus;
   useEffect(() => {
@@ -191,15 +251,66 @@ export function PileTray(): React.JSX.Element {
     setWorking(action);
     setSuccess(null);
     void attempt(async () => {
-      const finished = await finishPile(action);
-      setSuccess(`${actionText[action].done} ${countImages(finished.count)}`);
+      const finished = await finishPile(action, settings.pile.keepOpen);
       accept(finished.pile);
+      setSuccess(resultText(action, finished));
     }, "The pile could not be saved or copied").finally(() => setWorking(null));
   }
 
   function close(): void {
     setSuccess(null);
     void attempt(async () => accept(await closePile()), "The pile could not be closed");
+  }
+
+  function hide(): void {
+    void attempt(hidePile, "The pile could not be hidden");
+  }
+
+  function view(id: string): void {
+    void attempt(() => viewPileImage(id), "The image could not be opened");
+  }
+
+  function tick(id: string, selected: boolean): void {
+    setSuccess(null);
+    void attempt(async () => accept(await selectInPile([id], selected)), "The image could not be selected");
+  }
+
+  function dragOut(id: string): void {
+    isDraggingOut.current = true;
+    void attempt(() => dragFromPile(id), "The image could not be dragged").finally(() => {
+      window.setTimeout(() => {
+        isDraggingOut.current = false;
+      }, ownDropTime);
+    });
+  }
+
+  function hover(event: React.DragEvent): void {
+    // Also when refused: otherwise the page would open whatever is dropped on it.
+    event.preventDefault();
+    const isWelcome = !isDraggingOut.current && canDrop(event.dataTransfer.types);
+    event.dataTransfer.dropEffect = isWelcome ? "copy" : "none";
+    setIsDropTarget(isWelcome);
+  }
+
+  function drop(event: React.DragEvent): void {
+    event.preventDefault();
+    setIsDropTarget(false);
+    if (isDraggingOut.current) return;
+    const { images, isLinkOnly } = readDrop(event.dataTransfer);
+    setSuccess(null);
+    void attempt(async () => {
+      if (isLinkOnly) throw new Error("That site shares only a link. Copy the image instead");
+      // One unreadable file doesn't keep the others out.
+      let problem: { reason: unknown } | null = null;
+      for (const image of images) {
+        try {
+          await dropIntoPile(image.name, await image.read());
+        } catch (reason: unknown) {
+          problem ??= { reason };
+        }
+      }
+      if (problem !== null) throw problem.reason;
+    }, "The image could not be added");
   }
 
   function remove(id: string, index: number): void {
@@ -227,7 +338,7 @@ export function PileTray(): React.JSX.Element {
     void attempt(() => moveTray(move[0], move[1]), "The pile could not be moved");
   }
 
-  const status = working !== null ? actionText[working].working : success ?? (isClosed && canUndo ? "Pile closed" : "");
+  const status = working !== null ? workingText[working] : success ?? (canUndo ? (isClosed ? "Pile closed" : "Image removed") : "");
 
   return (
     <main
@@ -238,12 +349,17 @@ export function PileTray(): React.JSX.Element {
       }}
       onFocus={(event) => setHasKeyboardFocus(event.target.matches(":focus-visible"))}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && count > 0 && working === null) close();
+        if (event.key === "Escape" && pile?.open === true && working === null) hide();
       }}
+      onDragLeave={(event) => {
+        if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setIsDropTarget(false);
+      }}
+      onDragOver={hover}
+      onDrop={drop}
       onPointerEnter={() => setIsTrayPointed(true)}
       onPointerLeave={() => setIsTrayPointed(false)}
     >
-      <header className="flex h-10 shrink-0 items-center justify-between px-1.5">
+      <header className="grid h-10 shrink-0 grid-cols-[1fr_auto_1fr] items-center px-1.5">
         <IconButton
           className="cursor-grab active:cursor-grabbing"
           label="Move pile"
@@ -258,10 +374,17 @@ export function PileTray(): React.JSX.Element {
         >
           <Grip aria-hidden="true" size={16} />
         </IconButton>
-        <span className="text-label font-medium tabular-nums text-content/80">{count === 0 ? "" : countImages(count)}</span>
-        <IconButton disabled={count === 0 || working !== null} label="Close pile" onClick={close}>
-          <Cancel aria-hidden="true" size={16} />
-        </IconButton>
+        <span className="text-label font-medium tabular-nums text-content/80">{ticked > 0 ? `${String(ticked)} selected` : count > 0 ? countImages(count) : pile?.open === true ? "Pile" : ""}</span>
+        <div className="flex justify-end">
+          {newest === undefined ? null : (
+            <IconButton label="Enlarge pile" onClick={() => view(newest.id)}>
+              <Enlarge aria-hidden="true" size={16} />
+            </IconButton>
+          )}
+          <IconButton disabled={pile?.open !== true || working !== null} label="Close pile" title="Close and empty the pile" onClick={close}>
+            <Cancel aria-hidden="true" size={16} />
+          </IconButton>
+        </div>
       </header>
 
       <div
@@ -290,41 +413,46 @@ export function PileTray(): React.JSX.Element {
                   }}
                 >
                   <div className={`group relative size-full ${firstIds.has(card.id) ? "" : "pile-card-enter"}`}>
-                    <img
-                      alt={`Pile ${name}`}
-                      className="size-full cursor-grab rounded-inner bg-background-base object-contain shadow-lg ring-1 ring-content/15"
-                      draggable
-                      src={pileImageUrl(item)}
-                      title="Drag into another app"
-                      onDragStart={(event) => {
-                        event.preventDefault();
-                        void attempt(() => dragFromPile(card.id), "The image could not be dragged");
-                      }}
-                    />
                     <button
-                      aria-label={`Remove ${name}`}
-                      className="focus-ring transition-control absolute right-1 top-1 grid size-6 origin-top-right place-items-center rounded-full bg-scrim text-white opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
-                      data-remove={card.id}
-                      disabled={working !== null}
-                      style={{ scale: 1 / card.scale }}
-                      title="Remove"
+                      aria-label={`Open ${name}`}
+                      className="focus-ring block size-full cursor-zoom-in rounded-inner"
+                      title="Click to open, drag into another app"
                       type="button"
-                      onClick={() => remove(card.id, index)}
+                      onClick={() => view(card.id)}
                     >
-                      <Cancel aria-hidden="true" size={12} />
+                      <img
+                        alt=""
+                        className={`size-full rounded-inner object-contain shadow-lg ring-1 ring-content/15 ${item.clear ? "pile-clear" : "bg-background-base"}`}
+                        draggable
+                        src={pileImageUrl(item)}
+                        onDragStart={(event) => {
+                          event.preventDefault();
+                          dragOut(card.id);
+                        }}
+                      />
                     </button>
+                    <PileCardControls
+                      disabled={working !== null}
+                      id={card.id}
+                      isTicked={item.selected}
+                      name={name}
+                      scale={card.scale}
+                      showTick={ticked > 0}
+                      onRemove={() => remove(card.id, index)}
+                      onTick={(selected) => tick(card.id, selected)}
+                    />
                   </div>
                 </li>
               );
             })}
           </ul>
-        ) : isClosed ? (
-          <div className="grid size-full place-content-center justify-items-center gap-3 text-body">
-            {success !== null ? (
+        ) : pile !== null ? (
+          <div className="grid size-full place-content-center justify-items-center gap-3 px-6 text-center text-body">
+            {isClosed && success !== null ? (
               <span className="grid size-10 place-items-center rounded-full bg-accent text-accent-ink"><Tick aria-hidden="true" size={20} /></span>
             ) : null}
-            <span aria-hidden="true">{status}</span>
-            {success === null && canUndo ? (
+            {isClosed ? <span aria-hidden="true">{status}</span> : <p className="text-content/80">{emptyHint(includeCopiedImages, settings.shortcuts.captureModePile)}</p>}
+            {canUndo && (success === null || !isClosed) ? (
               <Button onClick={() => void attempt(async () => accept(await undoClosePile()), "The pile could not be restored")}>Undo</Button>
             ) : null}
           </div>
@@ -334,7 +462,7 @@ export function PileTray(): React.JSX.Element {
       <footer className="flex min-h-0 flex-1 items-center justify-center gap-2 px-3">
         {count > 0 && error === null && success === null && working === null ? (
           pileActions.map(({ id, label, icon: Icon }) => (
-            <IconButton className="w-12" key={id} label={label} size="medium" variant="outlined" onClick={() => finish(id)}>
+            <IconButton className="w-12" key={id} label={label} size="medium" title={`${label} ${countImages(ticked > 0 ? ticked : count)}`} variant="outlined" onClick={() => finish(id)}>
               <Icon aria-hidden="true" size={16} />
             </IconButton>
           ))
@@ -347,6 +475,11 @@ export function PileTray(): React.JSX.Element {
           <span aria-hidden="true" className="text-label text-content/80">{status}</span>
         ) : null}
       </footer>
+      {isDropTarget ? (
+        <div className="pointer-events-none absolute inset-1.5 z-50 grid place-items-center rounded-panel border-2 border-dashed border-accent bg-background-base/85 text-body font-medium">
+          Drop to add
+        </div>
+      ) : null}
       <p className="sr-only" role="status">{status}</p>
     </main>
   );

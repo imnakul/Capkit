@@ -1,5 +1,7 @@
 import {
   Add01Icon,
+  ArrowExpand01Icon,
+  ArrowShrink01Icon,
   ArrowUpRight01Icon,
   AspectRatioIcon,
   BlurIcon,
@@ -192,6 +194,8 @@ export const List = createCapkitIcon(ListViewIcon);
 export const Lock = createCapkitIcon(LockIcon);
 export const MagicWand = createCapkitIcon(MagicWand02Icon);
 export const Magnifier = createCapkitIcon(ZoomInAreaIcon);
+export const Enlarge = createCapkitIcon(ArrowExpand01Icon);
+export const Shrink = createCapkitIcon(ArrowShrink01Icon);
 export const Minus = createCapkitIcon(MinusSignIcon);
 export const Moon = createCapkitIcon(Moon02Icon);
 export const PaintBrush = createCapkitIcon(PaintBrush02Icon);

@@ -471,7 +471,7 @@
         "path": {
           "type": "string",
           "minLength": 1,
-          "description": "Full path of a png, jpg, webp, bmp, gif or avif file."
+          "description": "Full path of a png, jpg, webp, bmp, gif, avif or svg file."
         }
       },
       "required": [

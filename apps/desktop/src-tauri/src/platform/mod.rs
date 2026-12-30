@@ -9,9 +9,13 @@ use crate::{
     error::SnaphubError,
 };
 
+#[cfg(not(target_os = "windows"))]
+pub(crate) mod other_clipboard;
 pub(crate) mod plugin_startup;
 #[cfg(target_os = "windows")]
 pub(crate) mod windows_clipboard;
+#[cfg(target_os = "windows")]
+mod windows_clipboard_picture;
 #[cfg(target_os = "windows")]
 pub(crate) mod windows_display;
 #[cfg(target_os = "windows")]
@@ -76,14 +80,20 @@ pub trait ClipboardBackend: Send + Sync {
 /// Keeps a clipboard watch running; dropping it ends the watch.
 pub trait ClipboardWatch: Send {}
 
+/// What another app put on the clipboard: a picture, or files that may be images.
+pub enum CopiedPictures {
+    Picture(RgbaImage),
+    Files(Vec<std::path::PathBuf>),
+}
+
 /// Pictures copied in other apps.
 pub trait CopiedPictureBackend: Send + Sync {
-    /// Calls `on_picture` for each picture another app copies. CapKit's own copies don't count.
+    /// Calls `on_picture` for each picture, or list of files, another app copies. CapKit's own copies don't count.
     fn watch_pictures(
         &self,
         on_picture: Box<dyn Fn() + Send>,
     ) -> Result<Box<dyn ClipboardWatch>, SnaphubError>;
-    fn read_picture(&self) -> Result<RgbaImage, SnaphubError>;
+    fn read_pictures(&self) -> Result<CopiedPictures, SnaphubError>;
 }
 
 /// Optical character recognition of captured pixels.

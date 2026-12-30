@@ -7,6 +7,7 @@ import {
   type MediaItem,
   type ShowcaseLibrary,
 } from "../domain/showcase";
+import { pictureBitmap } from "./svgPicture";
 import { importMediaFiles, listFolderImages } from "./tauri";
 
 /**
@@ -86,14 +87,14 @@ export async function pickBackgroundImage(): Promise<MediaItem | null> {
  *
  * The bytes are fetched rather than drawn from an `<img>`: an asset-protocol
  * image taints the canvas, and a tainted canvas cannot feed the video encoder.
- * A blob decoded through `createImageBitmap` stays readable.
+ * A fetched blob stays readable once decoded.
  *
  * @throws when the file is missing or is not a decodable image.
  */
 export async function decodeBackgroundImage(url: string): Promise<ImageBitmap> {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Background image request failed (${String(response.status)})`);
-  const bitmap = await createImageBitmap(await response.blob());
+  const bitmap = await pictureBitmap(await response.blob(), url);
   const scale = Math.min(1, BACKGROUND_MAX_EDGE / Math.max(bitmap.width, bitmap.height));
   if (scale >= 1) return bitmap;
   try {

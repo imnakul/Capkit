@@ -66,9 +66,6 @@ export const completionActionSchema = z.enum([
 ]);
 export type CompletionAction = z.infer<typeof completionActionSchema>;
 
-/** What happens to the shot: the user chooses, or it goes straight to the pile. */
-export const captureModeSchema = z.enum(["capture", "pile"]);
-export type CaptureMode = z.infer<typeof captureModeSchema>;
 
 export const colorFormatSchema = z.enum(["hex", "rgb"]);
 export type ColorFormat = z.infer<typeof colorFormatSchema>;

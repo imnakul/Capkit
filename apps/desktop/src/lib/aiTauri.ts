@@ -1,4 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { asciiJson } from "./asciiJson";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { z } from "zod";
 import {
@@ -81,11 +82,6 @@ export async function aiOpenMedia(request: string, path: string): Promise<AiMedi
 
 export async function aiListFolder(request: string, folder: string): Promise<AiFolder> {
   return aiFolderSchema.parse(await invoke("ai_list_folder", { request, folder }));
-}
-
-/** Request headers only carry plain ASCII. */
-function asciiJson(text: string): string {
-  return JSON.stringify(text).replace(/[^\x20-\x7e]/g, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
 /** Saves a picture under a new name in the user's own folder. Returns where it went. */

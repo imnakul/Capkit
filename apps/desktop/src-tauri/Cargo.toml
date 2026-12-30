@@ -14,10 +14,9 @@ tauri-build = { version = "2.6.3", features = [] }
 
 [dependencies]
 ab_glyph = "0.2.32"
-arboard = "3.6.1"
 chrono = { version = "0.4.45", features = ["serde"] }
 dirs = "6.0.0"
-image = { version = "0.25.10", default-features = false, features = ["bmp", "jpeg", "png"] }
+image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 # Only `drawing` (incl. `draw_text_mut`) and `rect` are used, so the default
 # `fft` (rustfft) and `rayon` features are dropped. Note this does not stop
 # `image/default` being unified in: `xcap`'s `image` feature still requires it.
@@ -49,7 +48,13 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 # AI control: the MCP side of `capkit-desktop.exe --mcp`. Server and stdio only.
 rmcp = { version = "3.17.0", default-features = false, features = ["server", "transport-io"] }
 
+[target.'cfg(not(target_os = "windows"))'.dependencies]
+arboard = "3.6.1"
+
 [target.'cfg(target_os = "windows")'.dependencies]
+# Raw clipboard calls. `arboard` compresses pictures with the clipboard open,
+# which blocks copy and paste in every app meanwhile.
+clipboard-win = { version = "=5.4.1", features = ["std"] }
 drag = "=2.1.1"
 windows = { version = "0.62.2", features = [
   "Foundation", "Globalization", "Graphics_Imaging", "Storage", "Storage_Streams",

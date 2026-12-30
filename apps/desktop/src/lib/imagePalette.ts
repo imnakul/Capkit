@@ -1,4 +1,5 @@
 import { paletteFromPixels } from "../domain/showcase";
+import { pictureBitmap } from "./svgPicture";
 
 /** Edge length of the square every source is downscaled into before sampling. */
 const sampleSize = 32;
@@ -21,7 +22,7 @@ export async function readImagePalette(url: string): Promise<readonly string[]> 
   try {
     const response = await fetch(url);
     const blob = await response.blob();
-    const bitmap = await createImageBitmap(blob);
+    const bitmap = await pictureBitmap(blob, url);
     context.drawImage(bitmap, 0, 0, sampleSize, sampleSize);
     bitmap.close();
     return paletteFromPixels(context.getImageData(0, 0, sampleSize, sampleSize).data);

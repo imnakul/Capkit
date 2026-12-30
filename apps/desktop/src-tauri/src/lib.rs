@@ -539,13 +539,16 @@ async fn retry_capture_save(
 }
 
 #[tauri::command]
-fn pick_capture_color(
+async fn pick_capture_color(
     window: WebviewWindow,
-    service: tauri::State<'_, CaptureService>,
+    app: AppHandle,
     request: PickColorRequest,
 ) -> Result<PickedColorDto, SnaphubError> {
     ensure_capture_window(&window)?;
-    service.pick_color(&request)
+    // Copying can wait for another app, so not on the main thread.
+    tauri::async_runtime::spawn_blocking(move || app.state::<CaptureService>().pick_color(&request))
+        .await
+        .map_err(|error| SnaphubError::Capture(error.to_string()))?
 }
 
 #[tauri::command]
@@ -644,13 +647,14 @@ fn pinned_capture_path(
 }
 
 #[tauri::command]
-fn copy_pinned_capture(
-    service: tauri::State<'_, CaptureService>,
-    registry: tauri::State<'_, PinnedCaptureRegistry>,
-    label: String,
-) -> Result<(), SnaphubError> {
-    let path = pinned_path_for_label(&registry, &label)?;
-    service.copy_image_path(Path::new(&path))
+async fn copy_pinned_capture(app: AppHandle, label: String) -> Result<(), SnaphubError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = pinned_path_for_label(&app.state::<PinnedCaptureRegistry>(), &label)?;
+        app.state::<CaptureService>()
+            .copy_image_path(Path::new(&path))
+    })
+    .await
+    .map_err(|error| SnaphubError::Export(error.to_string()))?
 }
 
 #[tauri::command]
@@ -859,17 +863,19 @@ fn start_saved_capture_drag(
 ) -> Result<(), SnaphubError> {
     let validated = service.validated_saved_capture(Path::new(&path))?;
     let preview = service.drag_preview_path(&validated);
-    drag_file_out(&window, validated, preview)
+    drag_file_out(&window, validated, preview).map(drop)
 }
 
 /// Starts a native file drag from `window`, copying `file` wherever it is dropped.
+/// Starts a native drag. The receiver hears when it is over: Windows holds the main thread until then.
 fn drag_file_out(
     window: &WebviewWindow,
     file: PathBuf,
     preview: PathBuf,
-) -> Result<(), SnaphubError> {
+) -> Result<std::sync::mpsc::Receiver<()>, SnaphubError> {
     #[cfg(target_os = "windows")]
     {
+        let (ended, end) = std::sync::mpsc::channel();
         let dragged = window.clone();
         window
             .run_on_main_thread(move || {
@@ -886,7 +892,9 @@ fn drag_file_out(
                 if let Err(error) = result {
                     eprintln!("SH-DRAG-001: {error}");
                 }
+                let _ = ended.send(());
             })
+            .map(|()| end)
             .map_err(|error| SnaphubError::Window(error.to_string()))
     }
     #[cfg(not(target_os = "windows"))]
@@ -1017,7 +1025,7 @@ fn notes_start_drag(
         ));
     }
     let preview = service.drag_preview_path(&image);
-    drag_file_out(&window, exported, preview)
+    drag_file_out(&window, exported, preview).map(drop)
 }
 
 /// Grants the webview read access to images the user explicitly picked from disk.
@@ -1827,17 +1835,9 @@ fn create_pin_window(app: &AppHandle, path: &str) -> Result<(), SnaphubError> {
     Ok(())
 }
 
-/// What the capture overlay does with the shot: ask, or add it to the pile.
-#[derive(Clone, Copy, serde::Serialize)]
-#[serde(rename_all = "kebab-case")]
-enum CaptureMode {
-    Capture,
-    Pile,
-}
-
-fn emit_capture_request(app: &AppHandle, mode: CaptureMode) {
+fn emit_capture_request(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("capture") {
-        let _ = window.emit("snaphub://capture-requested", mode);
+        let _ = window.emit("snaphub://capture-requested", ());
     }
 }
 
@@ -3253,12 +3253,8 @@ pub fn run() {
                         .ok()
                         .and_then(|configuration| configuration.action_for(received));
                     match action {
-                        Some(ShortcutAction::Capture) => {
-                            emit_capture_request(app, CaptureMode::Capture);
-                        }
-                        Some(ShortcutAction::Pile) => {
-                            emit_capture_request(app, CaptureMode::Pile);
-                        }
+                        Some(ShortcutAction::Capture) => emit_capture_request(app),
+                        Some(ShortcutAction::Pile) => pile::toggle(app),
                         Some(ShortcutAction::Copy) => {
                             run_quick_capture(app, CompletionAction::Copy);
                         }
@@ -3401,6 +3397,13 @@ pub fn run() {
             pile::pile_open,
             pile::pile_show,
             pile::pile_watch_copies,
+            pile::pile_view,
+            pile::pile_view_open,
+            pile::pile_view_show,
+            pile::pile_view_close,
+            pile::pile_select,
+            pile::pile_drop,
+            pile::pile_hide,
             pile::pile_remove,
             pile::pile_drag,
             pile::pile_close,
@@ -3555,7 +3558,7 @@ pub fn run() {
                             }
                         });
                     }
-                    "capture" => emit_capture_request(app, CaptureMode::Capture),
+                    "capture" => emit_capture_request(app),
                     "on-screen" => toggle_on_screen_mode(app),
                     "restore-pins" => {
                         for (label, window) in app.webview_windows() {

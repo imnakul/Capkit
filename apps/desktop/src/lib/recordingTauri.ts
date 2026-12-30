@@ -15,6 +15,7 @@ import {
   toRecordingRequest,
 } from "../domain/recording";
 import { cursorTrackSchema, type CursorTrack } from "../domain/cursorTrack";
+import { svgPath } from "./svgPicture";
 
 /** Displays and windows the user can record. Empty outside the desktop shell. */
 export async function listRecordingSources(): Promise<readonly RecordingSource[]> {
@@ -258,7 +259,7 @@ export async function revealRecording(path: string): Promise<void> {
 
 /** Renderable URL for a recorded artefact. */
 export function recordingSrc(path: string): string {
-  return isTauri() ? convertFileSrc(path) : path;
+  return isTauri() ? convertFileSrc(svgPath(path)) : path;
 }
 
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pileLayout, stackDepth, stageSize, type CardPlacement, type PileCard } from "./pileLayout";
+import { pileLayout, rowLayout, stackDepth, stageSize, type CardPlacement, type PileCard } from "./pileLayout";
 
 const shapes = [[1920, 1080], [400, 900], [3000, 40], [30, 2000], [64, 64]] as const;
 function images(count: number): PileCard[] {
@@ -71,5 +71,37 @@ describe("pileLayout", () => {
 
   it("has nothing to place in an empty pile", () => {
     expect(pileLayout([], true)).toEqual({ cards: [], height: stageSize.height });
+  });
+});
+
+describe("rowLayout", () => {
+  const row = { width: 1200, height: 560 };
+
+  it("puts the current image in the middle, with smaller ones beside it and no overlaps", () => {
+    const cards = rowLayout(images(5), 2, row, 1);
+    expect(cards[2]).toMatchObject({ id: "shot-2", x: 0, scale: 1, visible: true });
+    cards.slice(1).forEach((card, index) => {
+      const before = cards[index];
+      if (before === undefined) throw new Error("missing card");
+      expect(card.x - (card.width * card.scale) / 2).toBeGreaterThan(before.x + (before.width * before.scale) / 2);
+    });
+    expect(cards[1]?.scale).toBeLessThan(1);
+  });
+
+  it("fits every image in the row and never enlarges a small one", () => {
+    for (const [index] of shapes.entries()) {
+      const card = rowLayout(images(shapes.length), index, row, 1)[index];
+      expect(card?.width).toBeLessThanOrEqual(row.width);
+      expect(card?.height).toBeLessThanOrEqual(row.height);
+    }
+    const [sharp] = rowLayout([{ id: "a", width: 600, height: 400 }], 0, row, 2);
+    expect(sharp).toMatchObject({ width: 300, height: 200 });
+  });
+
+  it("hides images that are past the edge", () => {
+    const cards = rowLayout(images(30), 0, row, 1);
+    expect(cards[0]?.visible).toBe(true);
+    expect(cards.at(-1)?.visible).toBe(false);
+    expect(rowLayout([], -1, row, 1)).toEqual([]);
   });
 });

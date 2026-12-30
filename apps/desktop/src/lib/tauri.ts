@@ -7,6 +7,7 @@ import type { AnnotationScene } from "../domain/annotations";
 import { sceneForExport } from "../domain/annotationExport";
 import type { SnaphubSettings } from "../domain/settings";
 import { updateStatusSchema, type UpdateStatus } from "../domain/updates";
+import { svgPath } from "./svgPicture";
 import {
   mediaFileSchema,
   mediaFolderSchema,
@@ -28,8 +29,6 @@ import {
   textCopyResultSchema,
   type CaptureSession,
   type ColorFormat,
-  captureModeSchema,
-  type CaptureMode,
   type CompletionAction,
   type PickedColor,
   type DetectedTarget,
@@ -437,6 +436,10 @@ export function savedCaptureToMedia(capture: SavedCapture): MediaItem {
   };
 }
 
+function mediaSrc(path: string): string {
+  return convertFileSrc(svgPath(path));
+}
+
 /**
  * Registers images the user picked from anywhere on disk and returns them with
  * renderable asset URLs. Outside the desktop shell this resolves to nothing —
@@ -445,7 +448,7 @@ export function savedCaptureToMedia(capture: SavedCapture): MediaItem {
 export async function importMediaFiles(paths: readonly string[]): Promise<readonly MediaItem[]> {
   if (!isTauri()) return [];
   const raw: unknown = await invoke("import_media_files", { paths });
-  return toMediaItems(z.array(mediaFileSchema).parse(raw), convertFileSrc);
+  return toMediaItems(z.array(mediaFileSchema).parse(raw), mediaSrc);
 }
 
 /** Lists the images inside an attached background folder, newest first. */
@@ -453,7 +456,7 @@ export async function listFolderImages(directory: string): Promise<MediaFolder> 
   if (!isTauri()) return { path: directory, name: directory, images: [] };
   const raw: unknown = await invoke("list_folder_images", { directory });
   const parsed = mediaFolderSchema.parse(raw);
-  return { path: parsed.path, name: parsed.name, images: toMediaItems(parsed.images, convertFileSrc) };
+  return { path: parsed.path, name: parsed.name, images: toMediaItems(parsed.images, mediaSrc) };
 }
 
 const packItemSchema = z.object({ id: z.string(), path: z.string().nullable() });
@@ -536,11 +539,9 @@ function toDisplayLocalTargets(
   }));
 }
 
-export async function listenForCaptureRequest(callback: (mode: CaptureMode) => void): Promise<UnlistenFn> {
+export async function listenForCaptureRequest(callback: () => void): Promise<UnlistenFn> {
   if (!isTauri()) return () => undefined;
-  return listen<unknown>("snaphub://capture-requested", (event) => {
-    callback(captureModeSchema.catch("capture").parse(event.payload));
-  });
+  return listen<unknown>("snaphub://capture-requested", () => callback());
 }
 
 function preloadImage(source: string): Promise<void> {

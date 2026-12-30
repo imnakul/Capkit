@@ -621,6 +621,7 @@ dependencies = [
  "ab_glyph",
  "arboard",
  "chrono",
+ "clipboard-win",
  "dirs 6.0.0",
  "drag",
  "dunce",
