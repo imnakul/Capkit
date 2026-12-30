@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { drawSvg, isSvg } from "./svgPicture";
+import { drawSvg, isSvg, pictureBitmap, svgPath } from "./svgPicture";
 
 const drawImage = vi.fn();
 let size = { width: 24, height: 12 };
@@ -54,6 +54,23 @@ describe("svgPicture", () => {
   it("reads a file as an SVG whatever its type says", async () => {
     await drawSvg(new Blob(["<svg/>"], { type: "text/plain" }), "logo.svg");
     expect(sources).toEqual([`data:image/svg+xml;base64,${btoa("<svg/>")}`]);
+  });
+
+  it("draws an SVG before decoding it and leaves other pictures alone", async () => {
+    const decode = vi.fn(() => Promise.resolve({}));
+    vi.stubGlobal("createImageBitmap", decode);
+    await pictureBitmap(new Blob(["<svg/>"], { type: "image/svg+xml" }), "blob:1");
+    await pictureBitmap(new Blob(["<svg/>"], { type: "text/html" }), "http://asset.localhost/Logo.SVG");
+    expect(decode.mock.calls).toEqual([[canvases[0]], [canvases[1]]]);
+    const photo = new Blob(["x"], { type: "image/png" });
+    await pictureBitmap(photo, "http://asset.localhost/photo.png");
+    expect(decode).toHaveBeenLastCalledWith(photo);
+    expect(canvases).toHaveLength(2);
+  });
+
+  it("asks for SVG files in small letters", () => {
+    expect(svgPath("D:/Art/Logo.SVG")).toBe("D:/Art/Logo.svg");
+    expect(svgPath("D:/Art/Photo.PNG")).toBe("D:/Art/Photo.PNG");
   });
 
   it("names the file it can't draw", async () => {

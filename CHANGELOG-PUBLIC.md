@@ -21,6 +21,7 @@ User-facing changes only, grouped by date under Added / Improved / Fixed.
 - Motion: export to MP4 or GIF, without sound. "Animate in Motion" starts a film from a screenshot, a recording or your Studio design.
 - AI control: let Claude Code and other AI apps on this computer use CapKit. They can take screenshots, record, and make Studio pictures, videos and Motion films. It is off until you turn it on in Settings, asks before every capture, and never changes your originals.
 
+- Open SVG files in Studio and Motion, as pictures, backgrounds or mockups. They stay sharp, even small icons.
 - Pile: press Alt+Shift+T to open a small glass tray, and every image you copy or drop on it joins, including image files and SVGs from File Explorer. SVGs become sharp PNGs. Press Q in a screenshot to add that shot instead of copying or saving it. Tick the images you want, or take them all, then copy, save, or do both. The tray stays until you close it, and the shortcut hides it without losing anything. Enlarge it to scroll through the images in the middle of the screen, or drag one into another app.
 
 ### Improved

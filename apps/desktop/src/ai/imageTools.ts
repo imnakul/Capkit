@@ -71,7 +71,7 @@ export const imageTools: readonly AiTool[] = [
   defineTool({
     name: "studio_image_open", title: "Open picture in Studio", hints: { repeatable: true },
     description: "Opens a picture from anywhere on this computer on Studio's image side, in the design that is set there. The file itself is never changed.",
-    input: z.strictObject({ path: z.string().min(1).describe("Full path of a png, jpg, webp, bmp, gif or avif file.") }),
+    input: z.strictObject({ path: z.string().min(1).describe("Full path of a png, jpg, webp, bmp, gif, avif or svg file.") }),
     run: async ({ path }, call): Promise<readonly AiContent[]> => {
       const media = await aiOpenMedia(call.request, path);
       if (media.kind !== "image") throw new AiError(`${media.name} is a video. Use studio_video_open for videos.`);

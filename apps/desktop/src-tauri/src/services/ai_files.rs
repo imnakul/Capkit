@@ -102,7 +102,7 @@ pub fn describe_media(raw: &str) -> Result<AiMediaDto, SnaphubError> {
     let path = local_path(raw)?;
     let kind = media_kind(&path).ok_or_else(|| {
         SnaphubError::Ai(format!(
-            "Only pictures (PNG, JPG, WebP, GIF, BMP, AVIF) and MP4 videos can be opened, not {raw}"
+            "Only pictures (PNG, JPG, WebP, GIF, BMP, AVIF, SVG) and MP4 videos can be opened, not {raw}"
         ))
     })?;
     describe(&path, kind)
@@ -288,6 +288,10 @@ mod tests {
         fs::create_dir(folder.0.join("folder.png")).unwrap();
         let media = describe_media(&video.to_string_lossy()).unwrap();
         assert_eq!((media.kind, media.size_bytes), (MediaKind::Video, 5));
+        let drawing = folder.0.join("Logo.SVG");
+        fs::write(&drawing, b"<svg/>").unwrap();
+        let media = describe_media(&drawing.to_string_lossy()).unwrap();
+        assert_eq!(media.kind, MediaKind::Image);
         assert!(describe_media(&text.to_string_lossy()).is_err());
         assert!(describe_media(&folder.0.join("folder.png").to_string_lossy()).is_err());
         assert!(describe_media(&folder.0.join("gone.png").to_string_lossy()).is_err());

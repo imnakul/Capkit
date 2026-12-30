@@ -9,6 +9,7 @@ import { maxCropInset, type FrameSettings, type SceneSettings } from "../domain/
 import { aiOpenMedia } from "../lib/aiTauri";
 import { decodeBackgroundImage, rememberBackgroundImage } from "../lib/backgroundLibrary";
 import { findMockupScreen, rememberMockup } from "../lib/mockupLibrary";
+import { svgPath } from "../lib/svgPicture";
 import { listStudioPacks } from "../lib/tauri";
 import type { AiCall } from "./call";
 import { AiError, isJson, mergeJson, type Json, type Range, type Ranges } from "./patch";
@@ -76,7 +77,7 @@ type Style = { readonly scene: SceneSettings; readonly frame: FrameSettings };
 async function picture(call: AiCall, path: string, what: string): Promise<{ path: string; name: string; url: string; width: number; height: number }> {
   const media = await aiOpenMedia(call.request, path);
   if (media.kind !== "image") throw new AiError(`${what} has to be a picture, and ${media.name} is a video.`);
-  const url = convertFileSrc(media.path);
+  const url = convertFileSrc(svgPath(media.path));
   const bitmap = await decodeBackgroundImage(url).catch(() => { throw new AiError(`${media.name} could not be read as a picture.`); });
   const { width, height } = bitmap;
   bitmap.close();
