@@ -35,7 +35,7 @@ use crate::{
         Rect, SavedCaptureDto, ScrollingCaptureRequest, ScrollingCaptureResult, StrokeGeometry,
         TextCopyResult, TextCopyStatus, TextRecognitionRequest,
     },
-    error::SnaphubError,
+    error::{SnaphubError, save_problem},
     platform::{
         CaptureBackend, ClipboardBackend, PermissionBackend, PinnedWindowBackend,
         ScrollingCaptureBackend, TargetDetectionBackend, TextRecognitionBackend, WebViewport,
@@ -1033,7 +1033,8 @@ impl CaptureService {
 
     fn next_save_path(&self, title: Option<&str>) -> Result<PathBuf, SnaphubError> {
         let directory = self.save_directory()?;
-        fs::create_dir_all(&directory).map_err(SnaphubError::export)?;
+        fs::create_dir_all(&directory)
+            .map_err(|error| SnaphubError::Export(save_problem(&directory, &error)))?;
         let stem = file_stem(title);
         for suffix in 0..10_000_u32 {
             let file_name = if suffix == 0 {
@@ -2042,10 +2043,17 @@ fn read_save_directory(path: &Path) -> Option<PathBuf> {
 
 fn save_atomic(image: &RgbaImage, destination: &Path) -> Result<(), SnaphubError> {
     let temporary = destination.with_extension("png.partial");
+    let problem = |error: &std::io::Error| {
+        let folder = destination.parent().unwrap_or(destination);
+        SnaphubError::Export(save_problem(folder, error))
+    };
     let result = image
         .save_with_format(&temporary, image::ImageFormat::Png)
-        .map_err(SnaphubError::export)
-        .and_then(|()| fs::rename(&temporary, destination).map_err(SnaphubError::export));
+        .map_err(|error| match error {
+            image::ImageError::IoError(error) => problem(&error),
+            error => SnaphubError::export(error),
+        })
+        .and_then(|()| fs::rename(&temporary, destination).map_err(|error| problem(&error)));
     if result.is_err() {
         let _ = fs::remove_file(temporary);
     }
@@ -2902,6 +2910,17 @@ mod tests {
         assert!(service.complete(&request).is_err());
         assert!(!directory.0.join("images").exists());
         service.cancel(&session_id).unwrap();
+    }
+
+    #[test]
+    fn a_blocked_save_says_where_and_what_to_do() {
+        let directory = TestDirectory::new("blocked-save");
+        let folder = directory.0.join("missing");
+        let error = save_atomic(&RgbaImage::new(2, 2), &folder.join("shot.png")).unwrap_err();
+        let message = error.to_string();
+        assert!(message.contains("SH-EXPORT-001"));
+        assert!(message.contains(&folder.display().to_string()));
+        assert!(message.contains("Ransomware protection"));
     }
 
     #[test]
