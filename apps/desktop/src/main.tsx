@@ -88,7 +88,7 @@ createRoot(rootElement).render(
       ) : currentWindowLabel.startsWith("pile-") ? (
         <PileTray />
       ) : currentWindowLabel.startsWith("pileview-") ? (
-        <PileViewer imageId={searchParams.get("image") ?? ""} />
+        <PileViewer />
       ) : currentWindowLabel === "dashboard" ? (
         <DashboardPanel />
       ) : currentWindowLabel === "onscreen" ? (

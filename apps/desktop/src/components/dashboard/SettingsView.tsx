@@ -789,9 +789,12 @@ export function SettingsView(): React.JSX.Element {
                 </SettingRow>
                 <SectionReset visible={changed.scrolling} onClick={() => update({ ...settings, scrolling: defaultSnaphubSettings.scrolling })} />
               </SettingsCard>
-              <SettingsCard id="pile" onToggle={toggleSection} open={openSections.pile} icon={Layers} title="Pile" summary={settings.pile.includeCopiedImages ? "Includes copied images" : "Screenshots only"} hint={`Press ${settings.shortcuts.pileCapture} to show the pile, then copy images${settings.shortcuts.captureModePile === "" ? "" : ` or press ${settings.shortcuts.captureModePile} in a screenshot`} to add them.`}>
+              <SettingsCard id="pile" onToggle={toggleSection} open={openSections.pile} icon={Layers} title="Pile" summary={settings.pile.includeCopiedImages ? "Includes copied images" : "Screenshots only"} hint={`Press ${settings.shortcuts.pileCapture} to show or hide the pile. Copy or drop images${settings.shortcuts.captureModePile === "" ? "" : ` or press ${settings.shortcuts.captureModePile} in a screenshot`} to add them.`}>
                 <SettingRow label="Add copied images" hint="While a pile is open, images you copy in other apps join it">
-                  <Switch label="Add copied images" checked={settings.pile.includeCopiedImages} onChange={(includeCopiedImages) => update({ ...settings, pile: { includeCopiedImages } })} />
+                  <Switch label="Add copied images" checked={settings.pile.includeCopiedImages} onChange={(includeCopiedImages) => update({ ...settings, pile: { ...settings.pile, includeCopiedImages } })} />
+                </SettingRow>
+                <SettingRow label="Keep pile open after copying or saving" hint="The tray and its images stay until you close it">
+                  <Switch label="Keep pile open after copying or saving" checked={settings.pile.keepOpen} onChange={(keepOpen) => update({ ...settings, pile: { ...settings.pile, keepOpen } })} />
                 </SettingRow>
                 <SectionReset visible={changed.pile} onClick={() => update({ ...settings, pile: defaultSnaphubSettings.pile })} />
               </SettingsCard>

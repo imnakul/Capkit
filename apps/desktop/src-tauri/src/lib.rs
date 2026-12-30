@@ -859,17 +859,19 @@ fn start_saved_capture_drag(
 ) -> Result<(), SnaphubError> {
     let validated = service.validated_saved_capture(Path::new(&path))?;
     let preview = service.drag_preview_path(&validated);
-    drag_file_out(&window, validated, preview)
+    drag_file_out(&window, validated, preview).map(drop)
 }
 
 /// Starts a native file drag from `window`, copying `file` wherever it is dropped.
+/// Starts a native drag. The receiver hears when it is over: Windows holds the main thread until then.
 fn drag_file_out(
     window: &WebviewWindow,
     file: PathBuf,
     preview: PathBuf,
-) -> Result<(), SnaphubError> {
+) -> Result<std::sync::mpsc::Receiver<()>, SnaphubError> {
     #[cfg(target_os = "windows")]
     {
+        let (ended, end) = std::sync::mpsc::channel();
         let dragged = window.clone();
         window
             .run_on_main_thread(move || {
@@ -886,7 +888,9 @@ fn drag_file_out(
                 if let Err(error) = result {
                     eprintln!("SH-DRAG-001: {error}");
                 }
+                let _ = ended.send(());
             })
+            .map(|()| end)
             .map_err(|error| SnaphubError::Window(error.to_string()))
     }
     #[cfg(not(target_os = "windows"))]
@@ -1017,7 +1021,7 @@ fn notes_start_drag(
         ));
     }
     let preview = service.drag_preview_path(&image);
-    drag_file_out(&window, exported, preview)
+    drag_file_out(&window, exported, preview).map(drop)
 }
 
 /// Grants the webview read access to images the user explicitly picked from disk.
@@ -3393,6 +3397,9 @@ pub fn run() {
             pile::pile_view_open,
             pile::pile_view_show,
             pile::pile_view_close,
+            pile::pile_select,
+            pile::pile_drop,
+            pile::pile_hide,
             pile::pile_remove,
             pile::pile_drag,
             pile::pile_close,

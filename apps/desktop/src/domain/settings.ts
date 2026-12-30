@@ -290,7 +290,9 @@ export const snaphubSettingsSchema = z.object({
   pile: z.object({
     /** Pictures copied in other apps join an open pile. */
     includeCopiedImages: z.boolean(),
-  }).default({ includeCopiedImages: true }),
+    /** The tray and its images stay after Copy and Save. */
+    keepOpen: z.boolean().default(true),
+  }).default({ includeCopiedImages: true, keepOpen: true }),
   scrolling: z.object({
     defaultMode: z.enum(["automatic", "manual", "choose"]),
   }).default({ defaultMode: "automatic" }),
@@ -400,7 +402,7 @@ export const defaultSnaphubSettings: SnaphubSettings = {
   },
   onScreen: defaultOnScreenSettings,
   detection: { windows: true, uiRegions: false },
-  pile: { includeCopiedImages: true },
+  pile: { includeCopiedImages: true, keepOpen: true },
   scrolling: { defaultMode: "automatic" },
   overlay: { color: "#070807", opacity: 0.64 },
   openAtStartup: false,

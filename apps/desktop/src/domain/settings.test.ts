@@ -121,7 +121,9 @@ describe("Snaphub settings", () => {
   it("adds the pile shortcut and setting to settings saved before the pile", () => {
     const parsed = savedBeforePile({});
     expect(parsed?.shortcuts.pileCapture).toBe("Alt+Shift+T");
-    expect(parsed?.pile.includeCopiedImages).toBe(true);
+    expect(parsed?.pile).toEqual({ includeCopiedImages: true, keepOpen: true });
+    const saved: unknown = { ...defaultSnaphubSettings, pile: { includeCopiedImages: false } };
+    expect(parsePersistedSnaphubSettings(saved)?.pile).toEqual({ includeCopiedImages: false, keepOpen: true });
   });
 
   it("gives the pile a free shortcut when its default is already taken", () => {

@@ -1,8 +1,10 @@
 //! The pile's tray and its large view: their windows, how the tray moves, and
 //! the commands their pages call.
 //!
-//! Each page asks to be shown once its image is ready, so nothing arrives half
-//! drawn. Every window step runs off the main thread, one at a time.
+//! Each page asks to be shown once it is ready, so nothing arrives half drawn.
+//! The large view is built hidden as soon as the tray is there and then reused:
+//! starting a page takes seconds, showing a finished one does not. Every window
+//! step runs off the main thread, one at a time.
 
 use std::{
     path::PathBuf,
@@ -40,10 +42,33 @@ const EASE: (f64, f64, f64, f64) = (0.65, 0.0, 0.15, 1.0);
 const LABEL_PREFIX: &str = "pile-";
 const VIEWER_PREFIX: &str = "pileview-";
 const CHANGED: &str = "capkit://pile-changed";
+const VIEW: &str = "capkit://pile-view";
+const NOTICE: &str = "capkit://pile-notice";
+/// A dropped file larger than this is refused instead of being read.
+const DROP_LIMIT: usize = 100 * 1024 * 1024;
 
 struct OpenTray {
     label: String,
     shown: bool,
+    /// Where the tray was when the shortcut hid it.
+    tucked: Option<TrayPosition>,
+}
+
+/// One request to show an image large. `turn` tells the page a new request from a repeated one.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct ViewDto {
+    turn: u32,
+    id: String,
+    /// The tray on that screen, in CSS pixels: the view grows out of it.
+    origin: OriginDto,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+struct OriginDto {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
 }
 
 pub(crate) struct PileTray {
@@ -51,8 +76,11 @@ pub(crate) struct PileTray {
     /// Held for a whole window step, so opening and leaving can't overlap.
     window: Mutex<Option<OpenTray>>,
     watch: Mutex<Option<Box<dyn ClipboardWatch>>>,
-    /// Held while the large view is replaced, so a double click opens only one.
-    viewer: Mutex<()>,
+    /// The label of the large view's window. Lock `window` first.
+    viewer: Mutex<Option<String>>,
+    /// What the large view shows. Commands on the main thread read it, so it is
+    /// never held during a window step.
+    view: Mutex<Option<ViewDto>>,
 }
 
 impl PileTray {
@@ -61,7 +89,8 @@ impl PileTray {
             pictures,
             window: Mutex::new(None),
             watch: Mutex::new(None),
-            viewer: Mutex::new(()),
+            viewer: Mutex::new(None),
+            view: Mutex::new(None),
         }
     }
 
@@ -69,6 +98,12 @@ impl PileTray {
         self.window
             .lock()
             .map_err(|_| SnaphubError::Pile("The pile window is unavailable".into()))
+    }
+
+    fn view(&self) -> Result<MutexGuard<'_, Option<ViewDto>>, SnaphubError> {
+        self.view
+            .lock()
+            .map_err(|_| SnaphubError::Pile("The large view is unavailable".into()))
     }
 
     fn stop_watching(&self) {
@@ -91,6 +126,15 @@ pub(crate) struct TrayPosition {
     y: i32,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct OpenedViewDto {
+    glass: bool,
+    pile: PileDto,
+    /// An image asked for while the page was still loading.
+    view: Option<ViewDto>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum PileAction {
@@ -111,6 +155,8 @@ pub(crate) struct OpenedPileDto {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct FinishedPileDto {
     count: usize,
+    /// Of those, the ones that were saved before and not saved again.
+    already_saved: usize,
     pile: PileDto,
 }
 
@@ -125,22 +171,28 @@ pub(crate) async fn add_shot(app: &AppHandle, path: PathBuf) -> Result<(), Snaph
     .await
 }
 
-/// The pile shortcut: opens a pile to collect into, or closes the open one.
+/// The pile shortcut: opens a pile to collect into, hides it with its images,
+/// or brings it back.
 pub(crate) fn toggle(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let pile = app.state::<PileService>();
         // Its images are being copied or saved, or another press is still at work.
-        let Ok(_run) = pile.begin() else {
+        let Ok(run) = pile.begin() else {
             return;
         };
-        let result = if pile.is_open() {
-            pile.close().and_then(|()| announce(&app))
+        let result = if pile.is_collecting() {
+            put_away(&app)
         } else {
+            let was_open = pile.is_open();
             pile.open().and_then(|()| {
+                // Free again before the tray slides in, so its buttons work at once.
+                drop(run);
                 present(&app).inspect_err(|_| {
-                    // Without a tray, an open pile would collect unseen.
-                    let _ = pile.close();
+                    // Without a tray, a new pile would collect unseen.
+                    if !was_open {
+                        let _ = pile.close();
+                    }
                 })
             })
         };
@@ -150,14 +202,45 @@ pub(crate) fn toggle(app: &AppHandle) {
     });
 }
 
-/// The window was asked to close (Alt+F4): the same as the Close button, or,
-/// when the pile is already closed, the end of the time to undo.
+/// Hides the tray and keeps its images. An empty pile has none, so it closes.
+fn put_away(app: &AppHandle) -> Result<(), SnaphubError> {
+    let tray = app.state::<PileTray>();
+    let mut open = tray.window()?;
+    let pile = app.state::<PileService>();
+    let Some((current, window)) = open
+        .as_mut()
+        .filter(|open| open.shown && open.tucked.is_none())
+        .and_then(|open| {
+            let window = app.get_webview_window(&open.label)?;
+            Some((open, window))
+        })
+    else {
+        return Ok(());
+    };
+    if !pile.hide()? {
+        pile.close()?;
+        return announce(app);
+    }
+    tray.close_viewer(app);
+    announce(app)?;
+    let frame = window_frame(&window)?;
+    slide_out(app, &window, frame, !animations_enabled())?;
+    window.hide().map_err(window_error)?;
+    current.tucked = Some(TrayPosition {
+        x: frame.x,
+        y: frame.y,
+    });
+    Ok(())
+}
+
+/// The window was asked to close (Alt+F4): the tray is put away, or, when the
+/// pile is already closed, the time to undo ends.
 pub(crate) fn close_requested(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let pile = app.state::<PileService>();
         let result = if pile.is_open() {
-            pile.close().and_then(|()| announce(&app))
+            pile.begin().and_then(|_run| put_away(&app))
         } else {
             leave(&app, true).map(|_| ())
         };
@@ -202,28 +285,17 @@ pub(crate) async fn pile_show(
     on_worker(move || {
         let tray = app.state::<PileTray>();
         let mut open = tray.window()?;
-        let Some(open) = open
+        let Some(current) = open
             .as_mut()
             .filter(|open| open.label == window.label() && !open.shown)
         else {
             return Ok(());
         };
-        let screens = screens(&app)?;
-        let (frame, screen) = place_tray(position, &screens, cursor_screen(&app, &screens));
-        // Position first: the size has to be set at the scale of the screen it is on.
-        window
-            .set_position(PhysicalPosition::new(frame.x, frame.y))
-            .and_then(|()| window.set_size(PhysicalSize::new(frame.width, frame.height)))
-            .map_err(window_error)?;
-        let target = (frame.x, frame.y);
-        let start = if reduced_motion {
-            target
-        } else {
-            entry_start(frame, screen, &screens)
-        };
-        reveal(&window, start)?;
-        slide(&window, start, target, ENTER);
-        open.shown = true;
+        arrive(&app, &window, position, reduced_motion)?;
+        current.shown = true;
+        drop(open);
+        // Now, so building it can't disturb the slide.
+        prepare_viewer(&app);
         Ok(())
     })
     .await
@@ -264,7 +336,7 @@ pub(crate) async fn pile_watch_copies(
     .await
 }
 
-/// Opens one image large, over the whole screen the tray is on.
+/// Opens the large view at one image, on the screen the tray is on.
 #[tauri::command]
 pub(crate) async fn pile_view(
     window: WebviewWindow,
@@ -273,7 +345,7 @@ pub(crate) async fn pile_view(
 ) -> Result<(), SnaphubError> {
     ensure_tray(&window)?;
     on_worker(move || {
-        static NEXT: AtomicU32 = AtomicU32::new(1);
+        static TURN: AtomicU32 = AtomicU32::new(1);
 
         if !app.state::<PileService>().contains(&id) {
             return Err(SnaphubError::Pile(
@@ -281,37 +353,32 @@ pub(crate) async fn pile_view(
             ));
         }
         let tray = app.state::<PileTray>();
-        let _viewer = tray
-            .viewer
-            .lock()
-            .map_err(|_| SnaphubError::Pile("The large view is unavailable".into()))?;
-        close_viewers(&app);
+        let _open = tray.window()?;
+        let viewer = viewer_window(&app)?;
+        if viewer.is_visible().map_err(window_error)? {
+            return Ok(());
+        }
+        let frame = window_frame(&window)?;
         let screens = screens(&app)?;
-        let screen = screens[screen_of(window_frame(&window)?, &screens).unwrap_or(0)].bounds;
-        let label = format!("{VIEWER_PREFIX}{}", NEXT.fetch_add(1, Ordering::Relaxed));
-        let viewer = WebviewWindowBuilder::new(
-            &app,
-            &label,
-            // The id was just matched against the pile, so it is one of its UUIDs.
-            WebviewUrl::App(format!("index.html?image={id}").into()),
-        )
-        .title("CapKit Pile image")
-        .decorations(false)
-        .transparent(true)
-        .resizable(false)
-        .skip_taskbar(true)
-        .always_on_top(true)
-        .shadow(false)
-        .visible(false)
-        .build()
-        .map_err(window_error)?;
+        let screen = screens[screen_of(frame, &screens).unwrap_or(0)];
+        let bounds = screen.bounds;
         viewer
-            .set_position(PhysicalPosition::new(screen.x, screen.y))
-            .and_then(|()| viewer.set_size(PhysicalSize::new(screen.width, screen.height)))
-            .map_err(|error| {
-                let _ = viewer.destroy();
-                window_error(error)
-            })
+            .set_position(PhysicalPosition::new(bounds.x, bounds.y))
+            .and_then(|()| viewer.set_size(PhysicalSize::new(bounds.width, bounds.height)))
+            .map_err(window_error)?;
+        let view = ViewDto {
+            turn: TURN.fetch_add(1, Ordering::Relaxed),
+            id,
+            origin: origin_on(screen, frame),
+        };
+        // A page that is still loading reads it when it opens.
+        *tray.view()? = Some(view.clone());
+        app.emit_to(
+            tauri::EventTarget::webview_window(viewer.label()),
+            VIEW,
+            view,
+        )
+        .map_err(window_error)
     })
     .await
 }
@@ -322,7 +389,8 @@ pub(crate) fn pile_view_open(
     window: WebviewWindow,
     recording: tauri::State<'_, RecordingService>,
     pile: tauri::State<'_, PileService>,
-) -> Result<OpenedPileDto, SnaphubError> {
+    tray: tauri::State<'_, PileTray>,
+) -> Result<OpenedViewDto, SnaphubError> {
     ensure_viewer(&window)?;
     let mut glass = false;
     if let Ok(handle) = window.hwnd() {
@@ -332,49 +400,126 @@ pub(crate) fn pile_view_open(
             glass = crate::platform::windows_glass::apply_blur(handle.0);
         }
     }
-    Ok(OpenedPileDto {
+    let view = tray.view()?.clone();
+    Ok(OpenedViewDto {
         glass,
         pile: pile.snapshot()?,
+        view,
     })
 }
 
 /// Shows the large view and gives it the keyboard, for Escape and the arrows.
 #[tauri::command]
-pub(crate) fn pile_view_show(window: WebviewWindow) -> Result<(), SnaphubError> {
+pub(crate) fn pile_view_show(
+    window: WebviewWindow,
+    tray: tauri::State<'_, PileTray>,
+    turn: u32,
+) -> Result<(), SnaphubError> {
     ensure_viewer(&window)?;
+    if tray.view()?.as_ref().is_none_or(|view| view.turn != turn) {
+        return Ok(());
+    }
     window
         .show()
         .and_then(|()| window.set_focus())
         .map_err(window_error)
 }
 
+/// Hides the large view and keeps it ready for the next image.
 #[tauri::command]
-pub(crate) fn pile_view_close(window: WebviewWindow) -> Result<(), SnaphubError> {
+pub(crate) fn pile_view_close(
+    window: WebviewWindow,
+    tray: tauri::State<'_, PileTray>,
+) -> Result<(), SnaphubError> {
     ensure_viewer(&window)?;
-    window.destroy().map_err(window_error)
+    *tray.view()? = None;
+    window.hide().map_err(window_error)
+}
+
+/// Ticks or unticks images, for the tray and the large view alike.
+#[tauri::command]
+pub(crate) fn pile_select(
+    window: WebviewWindow,
+    app: AppHandle,
+    pile: tauri::State<'_, PileService>,
+    ids: Vec<String>,
+    selected: bool,
+) -> Result<PileDto, SnaphubError> {
+    ensure_pile_window(&window)?;
+    pile.select(&ids, selected)?;
+    announce(&app)?;
+    pile.snapshot()
+}
+
+/// Adds one image dropped on the tray. The body is the file; the page sends its name.
+#[tauri::command]
+pub(crate) async fn pile_drop(
+    window: WebviewWindow,
+    app: AppHandle,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), SnaphubError> {
+    ensure_tray(&window)?;
+    let name = request
+        .headers()
+        .get("x-capkit-name")
+        .and_then(|value| value.to_str().ok())
+        // JSON with everything outside ASCII escaped, because headers cannot carry it.
+        .and_then(|value| serde_json::from_str::<String>(value).ok());
+    let (Some(name), tauri::ipc::InvokeBody::Raw(bytes)) = (name, request.body()) else {
+        return Err(SnaphubError::Pile("That image could not be read".into()));
+    };
+    if bytes.len() > DROP_LIMIT {
+        return Err(SnaphubError::Pile(format!("{name} is larger than 100 MB")));
+    }
+    let bytes = bytes.clone();
+    on_worker(move || {
+        app.state::<PileService>().add_dropped(&name, &bytes)?;
+        present(&app)
+    })
+    .await
+}
+
+/// Hides the tray and keeps its images. The shortcut brings it back.
+#[tauri::command]
+pub(crate) async fn pile_hide(window: WebviewWindow, app: AppHandle) -> Result<(), SnaphubError> {
+    ensure_tray(&window)?;
+    on_worker(move || {
+        let pile = app.state::<PileService>();
+        let _run = pile.begin()?;
+        put_away(&app)
+    })
+    .await
 }
 
 #[tauri::command]
 pub(crate) fn pile_remove(
     window: WebviewWindow,
+    app: AppHandle,
     pile: tauri::State<'_, PileService>,
     id: String,
 ) -> Result<PileDto, SnaphubError> {
-    ensure_tray(&window)?;
+    ensure_pile_window(&window)?;
     pile.remove(&id)?;
+    announce(&app)?;
     pile.snapshot()
 }
 
-/// Drags one image out as a file. It stays in the pile.
+/// Drags one image out as a file. It stays in the pile. Returns when the drag is
+/// over, so the tray knows its own image when it is dropped back.
 #[tauri::command]
-pub(crate) fn pile_drag(
+pub(crate) async fn pile_drag(
     window: WebviewWindow,
-    pile: tauri::State<'_, PileService>,
+    app: AppHandle,
     id: String,
 ) -> Result<(), SnaphubError> {
     ensure_tray(&window)?;
-    let item = pile.share(&id)?;
-    drag_file_out(&window, item.path, item.preview)
+    on_worker(move || {
+        let item = app.state::<PileService>().share(&id)?;
+        let end = drag_file_out(&window, item.path, item.preview)?;
+        let _ = end.recv();
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -397,26 +542,30 @@ pub(crate) fn pile_undo_close(
     pile.snapshot()
 }
 
-/// Copies or saves every image, then takes them out of the pile. On failure
-/// everything stays for another try.
+/// Copies or saves the ticked images, or all without any. They stay when the pile
+/// is kept open, and leave it otherwise. On failure everything stays for another try.
 #[tauri::command]
 pub(crate) async fn pile_finish(
     window: WebviewWindow,
     app: AppHandle,
     action: PileAction,
+    keep_open: bool,
 ) -> Result<FinishedPileDto, SnaphubError> {
-    ensure_tray(&window)?;
+    ensure_pile_window(&window)?;
     on_worker(move || {
         let pile = app.state::<PileService>();
         let _run = pile.begin()?;
-        if !matches!(action, PileAction::Copy) {
-            save_all(&app, &pile.items()?)?;
-        }
-        // Read again: saving recorded where each image went.
-        let items = pile.items()?;
-        let finished: Vec<PileItem> = items
+        let chosen = pile.chosen()?;
+        let already_saved = if matches!(action, PileAction::Copy) {
+            0
+        } else {
+            save_all(&app, &chosen)?
+        };
+        // Read again: saving recorded where each image went, and one may have been removed.
+        let finished: Vec<PileItem> = pile
+            .items()?
             .into_iter()
-            .filter(|item| matches!(action, PileAction::Copy) || item.saved.is_some())
+            .filter(|item| chosen.iter().any(|other| other.id == item.id))
             .collect();
         if finished.is_empty() {
             return Err(SnaphubError::Pile("The pile is empty".into()));
@@ -424,9 +573,11 @@ pub(crate) async fn pile_finish(
         if !matches!(action, PileAction::Save) {
             copy_all(&app, &finished)?;
         }
-        pile.finish(&finished)?;
+        pile.finish(&finished, keep_open)?;
+        announce(&app)?;
         Ok(FinishedPileDto {
             count: finished.len(),
+            already_saved,
             pile: pile.snapshot()?,
         })
     })
@@ -445,11 +596,14 @@ pub(crate) async fn pile_dismiss(
     on_worker(move || leave(&app, reduced_motion)).await
 }
 
-fn save_all(app: &AppHandle, items: &[PileItem]) -> Result<(), SnaphubError> {
+/// Saves the images that have no saved file yet and returns how many already had one.
+fn save_all(app: &AppHandle, items: &[PileItem]) -> Result<usize, SnaphubError> {
     let capture = app.state::<CaptureService>();
     let pile = app.state::<PileService>();
+    let mut already_saved = 0;
     for (index, item) in items.iter().enumerate() {
-        if item.saved.is_some() {
+        if item.saved_file().is_some() {
+            already_saved += 1;
             continue;
         }
         let saved = image::open(&item.path)
@@ -464,7 +618,7 @@ fn save_all(app: &AppHandle, items: &[PileItem]) -> Result<(), SnaphubError> {
         pile.mark_saved(&item.id, &saved)?;
         emit_capture_saved(app, &saved.to_string_lossy());
     }
-    Ok(())
+    Ok(already_saved)
 }
 
 fn copy_all(app: &AppHandle, items: &[PileItem]) -> Result<(), SnaphubError> {
@@ -475,8 +629,8 @@ fn copy_all(app: &AppHandle, items: &[PileItem]) -> Result<(), SnaphubError> {
     let pile = app.state::<PileService>();
     let mut paths = Vec::with_capacity(items.len());
     for item in items {
-        match item.saved.as_ref().filter(|saved| saved.is_file()) {
-            Some(saved) => paths.push(saved.clone()),
+        match item.saved_file() {
+            Some(saved) => paths.push(saved.to_path_buf()),
             // The clipboard only names the file, so it has to outlive the pile.
             None => paths.push(pile.share(&item.id)?.path),
         }
@@ -489,7 +643,7 @@ fn collect_copied(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let pile = app.state::<PileService>();
-        if !pile.is_open() {
+        if !pile.is_collecting() {
             return;
         }
         let added =
@@ -498,9 +652,14 @@ fn collect_copied(app: &AppHandle) {
                 .read_pictures()
                 .and_then(|copied| match copied {
                     CopiedPictures::Picture(picture) => pile.add_copied(picture),
-                    CopiedPictures::Files(paths) => {
-                        pile.add_copied_files(&paths).map(|added| added > 0)
-                    }
+                    CopiedPictures::Files(paths) => pile
+                        .add_copied_files(&paths)
+                        .inspect(|added| {
+                            if added.full {
+                                notify(&app, pile.ensure_room());
+                            }
+                        })
+                        .map(|added| added.count > 0),
                 });
         match added {
             Ok(true) => {
@@ -509,25 +668,47 @@ fn collect_copied(app: &AppHandle) {
                 }
             }
             Ok(false) => {}
-            Err(error) => eprintln!("SH-PILE-COPIED-001: {error}"),
+            Err(error) => {
+                eprintln!("SH-PILE-COPIED-001: {error}");
+                notify(&app, Err(error));
+            }
         }
     });
 }
 
-/// Updates the open tray, or builds one. Never call from the main thread or an
+/// Tells the tray why something didn't join.
+fn notify(app: &AppHandle, result: Result<(), SnaphubError>) {
+    if let Err(error) = result {
+        let _ = app.emit_filter(
+            NOTICE,
+            error.to_string(),
+            |target| matches!(target, tauri::EventTarget::WebviewWindow { label } if is_tray(label)),
+        );
+    }
+}
+
+/// Updates the open tray, brings a hidden one back, or builds one. Never call from the main thread or an
 /// event handler: building a WebView window there deadlocks on Windows.
 fn present(app: &AppHandle) -> Result<(), SnaphubError> {
     static NEXT: AtomicU32 = AtomicU32::new(1);
 
     let tray = app.state::<PileTray>();
     let mut open = tray.window()?;
-    if let Some(current) = open.as_ref()
+    // Under the lock: hiding may have finished just before this.
+    app.state::<PileService>().unhide()?;
+    if let Some(current) = open.as_mut()
         && let Some(window) = app.get_webview_window(&current.label)
     {
-        if current.shown {
+        announce(app)?;
+        if let Some(place) = current.tucked {
+            arrive(app, &window, Some(place), !animations_enabled())?;
+            current.tucked = None;
+            drop(open);
+            prepare_viewer(app);
+        } else if current.shown {
             keep_on_screen(app, &window)?;
         }
-        return announce(app);
+        return Ok(());
     }
     // A new label each time: the previous window may still be shutting down.
     let label = format!("{LABEL_PREFIX}{}", NEXT.fetch_add(1, Ordering::Relaxed));
@@ -542,11 +723,14 @@ fn present(app: &AppHandle) -> Result<(), SnaphubError> {
         .shadow(false)
         .focused(false)
         .visible(false)
+        // Tauri's own handler takes files only; the page also takes images from a browser.
+        .disable_drag_drop_handler()
         .build()
         .map_err(window_error)?;
     *open = Some(OpenTray {
         label,
         shown: false,
+        tucked: None,
     });
     Ok(())
 }
@@ -561,12 +745,115 @@ fn announce(app: &AppHandle) -> Result<(), SnaphubError> {
     .map_err(window_error)
 }
 
-fn close_viewers(app: &AppHandle) {
-    for (label, window) in app.webview_windows() {
-        if is_viewer(&label) {
+/// Builds the large view ahead of time. Without it the first click builds it.
+fn prepare_viewer(app: &AppHandle) {
+    let tray = app.state::<PileTray>();
+    let result = tray.window().and_then(|open| {
+        // The tray may have left or been hidden meanwhile.
+        if open.as_ref().is_some_and(|open| open.tucked.is_none()) {
+            viewer_window(app).map(drop)
+        } else {
+            Ok(())
+        }
+    });
+    if let Err(error) = result {
+        eprintln!("SH-PILE-VIEW-001: {error}");
+    }
+}
+
+/// The large view's window, built if needed. Call with the tray's window locked.
+fn viewer_window(app: &AppHandle) -> Result<WebviewWindow, SnaphubError> {
+    static NEXT: AtomicU32 = AtomicU32::new(1);
+
+    let tray = app.state::<PileTray>();
+    let mut viewer = tray
+        .viewer
+        .lock()
+        .map_err(|_| SnaphubError::Pile("The large view is unavailable".into()))?;
+    if let Some(window) = viewer
+        .as_ref()
+        .and_then(|label| app.get_webview_window(label))
+    {
+        return Ok(window);
+    }
+    let label = format!("{VIEWER_PREFIX}{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
+        .title("CapKit Pile image")
+        .decorations(false)
+        .transparent(true)
+        .resizable(false)
+        .skip_taskbar(true)
+        .always_on_top(true)
+        .shadow(false)
+        .focused(false)
+        .visible(false)
+        .build()
+        .map_err(window_error)?;
+    *viewer = Some(label);
+    Ok(window)
+}
+
+impl PileTray {
+    /// Ends the large view, so a hidden pile leaves no page running for it.
+    fn close_viewer(&self, app: &AppHandle) {
+        if let Ok(mut view) = self.view() {
+            *view = None;
+        }
+        let label = self.viewer.lock().ok().and_then(|mut viewer| viewer.take());
+        if let Some(window) = label.and_then(|label| app.get_webview_window(&label)) {
             let _ = window.destroy();
         }
     }
+}
+
+/// Places a hidden tray and slides it in.
+fn arrive(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    position: Option<TrayPosition>,
+    reduced_motion: bool,
+) -> Result<(), SnaphubError> {
+    let screens = screens(app)?;
+    let (frame, screen) = place_tray(position, &screens, cursor_screen(app, &screens));
+    // Position first: the size has to be set at the scale of the screen it is on.
+    window
+        .set_position(PhysicalPosition::new(frame.x, frame.y))
+        .and_then(|()| window.set_size(PhysicalSize::new(frame.width, frame.height)))
+        .map_err(window_error)?;
+    let target = (frame.x, frame.y);
+    let start = if reduced_motion {
+        target
+    } else {
+        entry_start(frame, screen, &screens)
+    };
+    reveal(window, start)?;
+    slide(window, start, target, ENTER);
+    Ok(())
+}
+
+fn slide_out(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    frame: PhysicalRect,
+    reduced_motion: bool,
+) -> Result<(), SnaphubError> {
+    if !reduced_motion {
+        let screens = screens(app)?;
+        let screen = screen_of(frame, &screens).unwrap_or(0);
+        let end = entry_start(frame, screen, &screens);
+        slide(window, (frame.x, frame.y), end, LEAVE);
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn animations_enabled() -> bool {
+    crate::platform::windows_float::animations_enabled()
+}
+
+#[cfg(not(target_os = "windows"))]
+fn animations_enabled() -> bool {
+    true
 }
 
 fn leave(app: &AppHandle, reduced_motion: bool) -> Result<bool, SnaphubError> {
@@ -578,16 +865,13 @@ fn leave(app: &AppHandle, reduced_motion: bool) -> Result<bool, SnaphubError> {
     }
     pile.forget_closed()?;
     tray.stop_watching();
-    close_viewers(app);
+    tray.close_viewer(app);
     if let Some(window) = open
         .take()
         .and_then(|open| app.get_webview_window(&open.label))
     {
-        if !reduced_motion && let Ok(frame) = window_frame(&window) {
-            let screens = screens(app)?;
-            let screen = screen_of(frame, &screens).unwrap_or(0);
-            let end = entry_start(frame, screen, &screens);
-            slide(&window, (frame.x, frame.y), end, LEAVE);
+        if let Ok(frame) = window_frame(&window) {
+            slide_out(app, &window, frame, reduced_motion)?;
         }
         window.destroy().map_err(window_error)?;
     }
@@ -626,6 +910,14 @@ fn ensure_tray(window: &WebviewWindow) -> Result<(), SnaphubError> {
         Err(SnaphubError::Window(
             "Only the pile can use this command".into(),
         ))
+    }
+}
+
+fn ensure_pile_window(window: &WebviewWindow) -> Result<(), SnaphubError> {
+    if is_viewer(window.label()) {
+        Ok(())
+    } else {
+        ensure_tray(window)
     }
 }
 
@@ -815,6 +1107,16 @@ fn screen_of(frame: PhysicalRect, screens: &[Screen]) -> Option<usize> {
         .position(|screen| contains(screen.bounds, middle))
 }
 
+/// `frame` as a page covering `screen` sees it.
+fn origin_on(screen: Screen, frame: PhysicalRect) -> OriginDto {
+    OriginDto {
+        x: f64::from(frame.x - screen.bounds.x) / screen.scale,
+        y: f64::from(frame.y - screen.bounds.y) / screen.scale,
+        width: f64::from(frame.width) / screen.scale,
+        height: f64::from(frame.height) / screen.scale,
+    }
+}
+
 fn tray_size(scale: f64) -> (u32, u32) {
     let physical = |logical: f64| (logical * scale).round() as u32;
     (physical(TRAY_SIZE.0), physical(TRAY_SIZE.1))
@@ -929,6 +1231,19 @@ mod tests {
         let saved = TrayPosition { x: -1900, y: -150 };
         let (frame, index) = place_tray(Some(saved), &screens, 0);
         assert_eq!((frame.x, frame.y, index), (-1900, -150, 1));
+    }
+
+    #[test]
+    fn the_large_view_grows_from_the_tray_on_its_own_screen() {
+        let frame = PhysicalRect {
+            x: -396,
+            y: 400,
+            width: 396,
+            height: 426,
+        };
+        let origin = origin_on(screen(-1920, -200, 1.5), frame);
+        assert_eq!((origin.x, origin.y), (1016.0, 400.0));
+        assert_eq!((origin.width, origin.height), (264.0, 284.0));
     }
 
     #[test]

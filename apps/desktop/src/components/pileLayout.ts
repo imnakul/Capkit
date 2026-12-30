@@ -99,3 +99,45 @@ export function pileLayout(images: readonly PileCard[], spread: boolean): PileLa
   });
   return { cards, height };
 }
+
+export type RowCard = CardSize & {
+  id: string;
+  /** Centre of the card, from the middle of the row. */
+  x: number;
+  scale: number;
+  /** Near enough to the middle to be seen. */
+  visible: boolean;
+};
+
+const rowGap = 28;
+const neighbourScale = 0.45;
+/** Room for the tick and the remove button on the smallest image. */
+const smallestRowCard = { width: 88, height: 64 } as const;
+
+/** The large view's row: the current image in the middle, smaller ones on both sides. */
+export function rowLayout(images: readonly PileCard[], current: number, row: CardSize, pixelRatio: number): readonly RowCard[] {
+  const box = { width: row.width * 0.62, height: row.height };
+  const sizes = images.map((image): CardSize => {
+    // Never larger than the image's own pixels, so a small shot stays sharp.
+    const scale = Math.min(box.width / image.width, box.height / image.height, 1 / pixelRatio);
+    return {
+      width: Math.max(smallestRowCard.width, Math.round(image.width * scale)),
+      height: Math.max(smallestRowCard.height, Math.round(image.height * scale)),
+    };
+  });
+  const middles = new Map<number, number>([[current, 0]]);
+  for (const direction of [-1, 1]) {
+    let edge = (sizes[current]?.width ?? 0) / 2;
+    for (let index = current + direction; index >= 0 && index < images.length; index += direction) {
+      const width = (sizes[index]?.width ?? 0) * neighbourScale;
+      middles.set(index, direction * (edge + rowGap + width / 2));
+      edge += rowGap + width;
+    }
+  }
+  return images.map((image, index) => {
+    const size = sizes[index] ?? smallestRowCard;
+    const scale = index === current ? 1 : neighbourScale;
+    const x = middles.get(index) ?? 0;
+    return { id: image.id, width: size.width, height: size.height, x, scale, visible: Math.abs(x) - (size.width * scale) / 2 < row.width / 2 };
+  });
+}

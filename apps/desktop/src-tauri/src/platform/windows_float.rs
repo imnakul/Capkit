@@ -8,8 +8,9 @@ use windows::Win32::{
         DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmFlush, DwmSetWindowAttribute,
     },
     UI::WindowsAndMessaging::{
-        GetWindowRect, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-        SWP_SHOWWINDOW, SetWindowPos,
+        GetWindowRect, HWND_TOPMOST, SPI_GETCLIENTAREAANIMATION, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+        SetWindowPos, SystemParametersInfoW,
     },
 };
 
@@ -66,6 +67,21 @@ pub(crate) fn position(hwnd: isize) -> Option<(i32, i32)> {
     // SAFETY: `rect` outlives the call.
     unsafe { GetWindowRect(HWND(hwnd as *mut c_void), &raw mut rect) }.ok()?;
     Some((rect.left, rect.top))
+}
+
+/// The same Windows setting ("Animation effects") that pages see as reduced motion.
+pub(crate) fn animations_enabled() -> bool {
+    let mut enabled = windows::core::BOOL(1);
+    // SAFETY: this query writes one BOOL, and `enabled` outlives the call.
+    let _ = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some((&raw mut enabled).cast::<c_void>()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    enabled.as_bool()
 }
 
 /// Waits until the screen has drawn the current frame.
